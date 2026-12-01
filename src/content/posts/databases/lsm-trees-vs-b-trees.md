@@ -27,7 +27,7 @@ InnoDB and Postgres heap+B-tree indexes update a page, then worry about WAL, che
 
 A B-tree point write is often a page read-modify-write. Random writes hurt spinning disks and, at high rates, even flash (write amplification, lock on the page). An LSM write is an append to a log plus an insert into an in-memory tree. Durability is the WAL; the memtable is a cache of recent keys. When the memtable fills, it becomes an SST (sorted string table) on disk.
 
-Reads in an LSM may check the memtable, then several levels of files, usually with Bloom filters to skip files that cannot contain the key. That is why a poorly compacted LSM makes reads worse as the database "ages" — too many files, too many random touches.
+Reads in an LSM may check the memtable, then several levels of files, usually with Bloom filters to skip files that cannot contain the key. That is why a poorly compacted LSM makes reads worse as the database "ages": too many files, too many random touches.
 
 ```text
 Write path (LSM):  WAL → memtable → flush L0 → compact to L1…Ln
@@ -64,7 +64,7 @@ Assuming LSM is always faster.
 
 ## When this is the wrong tool
 
-If your load is a typical CRUD app, Postgres B-trees are the default. LSM is the wrong tool for huge range scans that want clustered row locality like a B-tree heap — know the engine. Do not pick Cassandra because of an LSM blog when you need joins. In-memory data is neither. Hybrid engines exist; do not cargo-cult a 2012 talk.
+If your load is a typical CRUD app, Postgres B-trees are the default. LSM is the wrong tool for huge range scans that want clustered row locality like a B-tree heap: know the engine. Do not pick Cassandra because of an LSM blog when you need joins. In-memory data is neither. Hybrid engines exist; do not cargo-cult a 2012 talk.
 
 ## A worked failure mode
 

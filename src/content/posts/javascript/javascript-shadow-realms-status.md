@@ -45,4 +45,4 @@ const result = await r.evaluate('1 + 1');
 
 Until that is standard everywhere, this snippet is a wish.
 
-Read the proposal README for the current stage and the SES docs if you need compartmentalization now. Then put untrusted code in a worker or a process. Language-level realms are coming for a reason; shipping eval in the page global is still the bug. Status pages age fast — verify the stage before you design a plugin system around the constructor name.
+Read the proposal README for the current stage and the SES docs if you need compartmentalization now. Then put untrusted code in a worker or a process. Language-level realms are coming for a reason; shipping eval in the page global is still the bug. Status pages age fast: verify the stage before you design a plugin system around the constructor name.

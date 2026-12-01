@@ -12,7 +12,59 @@ tags:
   - Embeddings
 ---
 
-Pure vector search is worse than keyword search at exactly the queries that matter most in technical and enterprise settings: exact identifiers, error codes, product SKUs, acronyms, and rare proper nouns. Embedding models are trained to capture semantic meaning, and a string like "ERR_429_RATE_LIMIT" doesn't have much semantic meaning to compress — it's an identifier, and identifiers are what keyword search was built for. Hybrid search exists because these two methods fail on complementary query types.
+Pure vector search is worse than keyword search at exactly the queries that matter most in technical and enterprise settings: exact identifiers, error codes, product SKUs, acronyms, and rare proper nouns. Embedding models are trained to capture semantic meaning, and a string like "ERR_429_RATE_LIMIT" doesn't have much semantic meaning to compress. It's an identifier, and identifiers are what keyword search was built for. Hybrid search exists because these two methods fail on complementary query types.
+
+```flow
+{
+ "title": "Hybrid search: keywords plus meaning",
+ "nodes": {
+  "q": "🙋 \"error E-4012 refund\"@0,50",
+  "bm": "📚 BM25 keywords@45,12",
+  "vec": "🧠 Vector search@45,88",
+  "fuse": "🔀 Merge ranks@95,50"
+ },
+ "steps": [
+  {
+   "t": "Two kinds of match",
+   "s": "The query has an exact code, E-4012, and an idea, refunds.",
+   "add": "q"
+  },
+  {
+   "t": "Keyword search finds the code",
+   "s": "BM25 matches exact words, so it finds the doc mentioning E-4012.",
+   "go": [
+    [
+     "q>bm: tokens"
+    ],
+    [
+     "bm>fuse: doc 17, doc 3"
+    ]
+   ]
+  },
+  {
+   "t": "Vector search finds the meaning",
+   "s": "Embeddings find documents about refunds even if they say *money back*. But they often miss exact codes.",
+   "go": [
+    [
+     "q>vec: embedding"
+    ],
+    [
+     "vec>fuse: doc 8, doc 17"
+    ]
+   ]
+  },
+  {
+   "t": "Merge the lists",
+   "tag": "result",
+   "s": "Combine both rankings, for example with reciprocal rank fusion. Doc 17 is high in both, so it comes first.",
+   "note": {
+    "fuse": "+doc 17, 8, 3"
+   },
+   "k": "Keywords catch exact terms, vectors catch meaning; production search usually needs both."
+  }
+ ]
+}
+```
 
 ## Why embeddings struggle with exact terms
 
@@ -30,7 +82,7 @@ Neither ranking alone is reliable across a typical query mix that includes both 
 
 ## Score fusion: don't just average raw scores
 
-BM25 scores and cosine similarity scores live on entirely different scales and distributions, so naively averaging them is meaningless — a BM25 score of 8.2 and a cosine similarity of 0.82 aren't comparable numbers. Reciprocal Rank Fusion (RRF) sidesteps this by combining rank position instead of raw score, which makes it robust to the scale mismatch without needing to calibrate anything.
+BM25 scores and cosine similarity scores live on entirely different scales and distributions, so naively averaging them is meaningless. A BM25 score of 8.2 and a cosine similarity of 0.82 aren't comparable numbers. Reciprocal Rank Fusion (RRF) sidesteps this by combining rank position instead of raw score, which makes it robust to the scale mismatch without needing to calibrate anything.
 
 ```python
 def reciprocal_rank_fusion(bm25_results, vector_results, k=60):
@@ -42,7 +94,7 @@ def reciprocal_rank_fusion(bm25_results, vector_results, k=60):
     return sorted(scores.items(), key=lambda x: x[1], reverse=True)
 ```
 
-The constant `k` (commonly 60) dampens the influence of any single ranking's top result dominating the fused score — it's a reasonable default, but worth sanity-checking against your own query set rather than assuming it transfers.
+The constant `k` (commonly 60) dampens the influence of any single ranking's top result dominating the fused score. It's a reasonable default, but worth sanity-checking against your own query set rather than assuming it transfers.
 
 ## When to weight one signal higher than the other
 
@@ -55,9 +107,9 @@ Straight RRF treats both signals equally, but query intent often tells you which
 | Acronyms and domain jargon | BM25 |
 | Paraphrased or conceptual question | Vector similarity |
 
-## It's not free — index and maintain both
+## It's not free: index and maintain both
 
-Hybrid search means running and maintaining two indexes, keeping them in sync on every document update, and adding the fusion step to your query latency budget. For corpora that are almost entirely natural-language prose with no meaningful identifiers, the lift from adding BM25 may not be worth the operational overhead. For anything with technical content, product catalogs, or exact-match-sensitive queries, the recall improvement is usually large enough to justify it — measure it directly on your own golden query set rather than assuming either way.
+Hybrid search means running and maintaining two indexes, keeping them in sync on every document update, and adding the fusion step to your query latency budget. For corpora that are almost entirely natural-language prose with no meaningful identifiers, the lift from adding BM25 may not be worth the operational overhead. For anything with technical content, product catalogs, or exact-match-sensitive queries, the recall improvement is usually large enough to justify it: measure it directly on your own golden query set rather than assuming either way.
 
 ## A worked failure mode
 

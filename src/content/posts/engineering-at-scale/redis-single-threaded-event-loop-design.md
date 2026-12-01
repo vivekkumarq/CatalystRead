@@ -1,7 +1,7 @@
 ---
 title: "Redis's Single-Threaded Event Loop: Simplicity as a Scaling Story (Until I/O Threads)"
 slug: "redis-single-threaded-event-loop-design"
-description: "How Redis kept a single-threaded command loop to make operations atomic and latency predictable — and where that design still bites under big keys and slow commands."
+description: "How Redis kept a single-threaded command loop to make operations atomic and latency predictable, and where that design still bites under big keys and slow commands."
 publishedAt: "2026-09-16"
 updatedAt: "2026-09-16"
 category: "Redis"
@@ -37,7 +37,7 @@ Persistence and replication are where the simple loop meets disks and networks. 
 
 The concrete failure is a `SORT` or a huge `SMEMBERS` from a debug session that pauses a 20 GB cache used as a session store. Mid-size steal: `rename-command` for dangerous ops, timeouts, and Redis as a fleet of small instances rather than one heroic box.
 
-Operational gotcha: using Redis as a primary database with objects larger than your p99 budget. Another is hot keys: clustering does not help if everyone hits the same slot. Replicate that key or break it up. Fork-based BGSAVE on a memory-saturated host OOMs. Know your overcommit settings. Lua scripts that call `time` and then sleep are still occupying the loop if you wait inside them — don't. If you enable I/O threads and then run CPU-heavy commands, you will believe you "scaled Redis" and you have not. Measure command stats (`latency history`, `slowlog`). Steal the atomicity idea for your own in-process caches: a single writer can be faster than a locked skip list. Do not steal `KEYS`. Use `SCAN`. When Redis is used for distributed locks, remember the loop does not make your lock safe across a pause or a partitioned replica; the Redlock debate exists because single-threaded is not a consensus algorithm.
+Operational gotcha: using Redis as a primary database with objects larger than your p99 budget. Another is hot keys: clustering does not help if everyone hits the same slot. Replicate that key or break it up. Fork-based BGSAVE on a memory-saturated host OOMs. Know your overcommit settings. Lua scripts that call `time` and then sleep are still occupying the loop if you wait inside them: don't. If you enable I/O threads and then run CPU-heavy commands, you will believe you "scaled Redis" and you have not. Measure command stats (`latency history`, `slowlog`). Steal the atomicity idea for your own in-process caches: a single writer can be faster than a locked skip list. Do not steal `KEYS`. Use `SCAN`. When Redis is used for distributed locks, remember the loop does not make your lock safe across a pause or a partitioned replica; the Redlock debate exists because single-threaded is not a consensus algorithm.
 
 ## What you can borrow
 

@@ -19,13 +19,13 @@ sources:
     url: "https://www.hashicorp.com/blog"
 ---
 
-The classic privileged-access design is a bastion host, a shared SSH key in a password manager, and a security questionnaire that asks whether you rotate it. The bastion becomes a hotel for credentials: everyone who ever needed production has a way in, network policies treat the jump box as trusted, and session logs — if they exist — are shell history on a box that attackers would love to own. HashiCorp Boundary was built as a broker, not a hotel. Users authenticate to a control plane, get authorization to a target, and workers stitch a session that does not require the user's laptop to hold the target's long-lived key.
+The classic privileged-access design is a bastion host, a shared SSH key in a password manager, and a security questionnaire that asks whether you rotate it. The bastion becomes a hotel for credentials: everyone who ever needed production has a way in, network policies treat the jump box as trusted, and session logs, if they exist, are shell history on a box that attackers would love to own. HashiCorp Boundary was built as a broker, not a hotel. Users authenticate to a control plane, get authorization to a target, and workers stitch a session that does not require the user's laptop to hold the target's long-lived key.
 
 ## Controllers, workers, targets
 
 Boundary splits control and data. Controllers store identity, grants, and target catalogs; they are the policy brain. Workers are the points that can actually reach private networks. A user never needs a VPN full of routes to every VPC if a worker already lives there. The session is the unit: it starts, it is recorded or not according to policy, and it ends. Credentials can be injected from Vault for the duration of the session rather than copied into the engineer's agent.
 
-That model maps onto the identity story Vault already tells. A human is an OIDC subject, not an SSH user cloned onto fifty boxes. Host catalogs can come from cloud APIs so the target list is not a wiki of IPs. The alternative — updating a bastion's `authorized_keys` on every join and leave — is why jump boxes rot.
+That model maps onto the identity story Vault already tells. A human is an OIDC subject, not an SSH user cloned onto fifty boxes. Host catalogs can come from cloud APIs so the target list is not a wiki of IPs. The alternative: updating a bastion's `authorized_keys` on every join and leave: is why jump boxes rot.
 
 ## Just-in-time beats standing privilege
 

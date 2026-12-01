@@ -13,7 +13,7 @@ tags:
   - Data Modeling
 ---
 
-"Schemaless" is the word that gets MongoDB adopted, and the word that gets it blamed for a mess two years later. MongoDB doesn't remove the need for schema design — it moves the decision from "what does the constraint allow" to "what does my application actually query for," a different design process, not an absence of one.
+"Schemaless" is the word that gets MongoDB adopted, and the word that gets it blamed for a mess two years later. MongoDB doesn't remove the need for schema design. It moves the decision from "what does the constraint allow" to "what does my application actually query for," a different design process, not an absence of one.
 
 ## Model around access patterns, not entities
 
@@ -45,7 +45,7 @@ ORDER BY c.created_at;
 
 ## Embed vs. reference: the actual decision criteria
 
-The embed-versus-reference choice comes down to three questions: how large can the embedded array grow, is the embedded data ever queried or updated independently of its parent, and does more than one parent document need the same data. A product's reviews can run into the thousands, pushing toward MongoDB's 16MB document limit and slow updates as the array grows — a signal to reference instead. A shipping address embedded into every order is different: updating it on one order shouldn't change past orders, since a historical order should reflect the address it actually shipped to, not the customer's current one.
+The embed-versus-reference choice comes down to three questions: how large can the embedded array grow, is the embedded data ever queried or updated independently of its parent, and does more than one parent document need the same data. A product's reviews can run into the thousands, pushing toward MongoDB's 16MB document limit and slow updates as the array grows. A signal to reference instead. A shipping address embedded into every order is different: updating it on one order shouldn't change past orders, since a historical order should reflect the address it actually shipped to, not the customer's current one.
 
 ```javascript
 // Referenced: comments live in their own collection once the post
@@ -61,11 +61,11 @@ db.comments.createIndex({ postId: 1 });
 
 ### The mistake that looks like a feature: unbounded arrays
 
-An array field that grows without bound — "add every event a user triggers to their user document" — is the single most common MongoDB design mistake. It looks convenient early (one document, one read) and becomes a real problem later: documents nearing the 16MB limit, every update rewriting the whole document on disk, index performance degrading as arrays grow. The fix is the one relational design already knows: once a collection of related items is unbounded, it belongs in its own collection with a reference back to its parent, not an ever-growing array.
+An array field that grows without bound ("add every event a user triggers to their user document") is the single most common MongoDB design mistake. It looks convenient early (one document, one read) and becomes a real problem later: documents nearing the 16MB limit, every update rewriting the whole document on disk, index performance degrading as arrays grow. The fix is the one relational design already knows: once a collection of related items is unbounded, it belongs in its own collection with a reference back to its parent, not an ever-growing array.
 
 ## Indexing still matters exactly as much as in SQL
 
-The absence of a schema doesn't mean the absence of query planning — MongoDB has its own `explain()`, its own equivalent of a B-tree index, and the same fundamental rule that a query without a matching index means a collection scan.
+The absence of a schema doesn't mean the absence of query planning: MongoDB has its own `explain()`, its own equivalent of a B-tree index, and the same fundamental rule that a query without a matching index means a collection scan.
 
 ```javascript
 db.orders.createIndex({ customerId: 1, createdAt: -1 });
@@ -76,7 +76,7 @@ Compound index field order matters here exactly the way it does in a relational 
 
 ## The actual principle
 
-Treat the flexibility MongoDB gives you as a tool for matching document shape to read pattern, not as permission to skip modeling. Teams that get burned let the schema emerge accidentally from whatever got inserted first; teams that do well design the document shape as deliberately as a relational schema, just optimizing for a different variable — access pattern instead of normalization.
+Treat the flexibility MongoDB gives you as a tool for matching document shape to read pattern, not as permission to skip modeling. Teams that get burned let the schema emerge accidentally from whatever got inserted first; teams that do well design the document shape as deliberately as a relational schema, just optimizing for a different variable: access pattern instead of normalization.
 
 ## A worked failure mode
 

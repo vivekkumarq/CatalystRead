@@ -19,11 +19,11 @@ sources:
     url: "https://datatracker.ietf.org/doc/html/rfc8216"
 ---
 
-A YouTube upload is not a file the player streams. It is a job that fans out into many encoded versions — resolutions, codecs (H.264, VP9, AV1 over the years), sometimes HDR vs. SDR, audio tracks — stored on a CDN. The player then runs adaptive bitrate (ABR) logic: pick a rendition whose encoded bitrate fits the current throughput and buffer, switch at segment boundaries when conditions change, and avoid stalling. That pipeline is why a 4K upload still plays on a congested mobile link, and why encoding cost, not only storage, dominates the economics of a video site.
+A YouTube upload is not a file the player streams. It is a job that fans out into many encoded versions: resolutions, codecs (H.264, VP9, AV1 over the years), sometimes HDR vs. SDR, audio tracks: stored on a CDN. The player then runs adaptive bitrate (ABR) logic: pick a rendition whose encoded bitrate fits the current throughput and buffer, switch at segment boundaries when conditions change, and avoid stalling. That pipeline is why a 4K upload still plays on a congested mobile link, and why encoding cost, not only storage, dominates the economics of a video site.
 
 ## The ladder is a product and a bill
 
-Too few rungs and users on middling networks stall or look blocky. Too many rungs and you pay encode CPU and multiplies of storage for videos that will never be watched in 1440p. YouTube's ladder has evolved with codecs that are more expensive to encode and cheaper to deliver per quality point (AV1). Per-title or per-shot encoding — Netflix popularized the vocabulary; YouTube-scale systems do analogous work — spends more bits on complex scenes and fewer on static ones, instead of a one-bitrate-fits-all ladder.
+Too few rungs and users on middling networks stall or look blocky. Too many rungs and you pay encode CPU and multiplies of storage for videos that will never be watched in 1440p. YouTube's ladder has evolved with codecs that are more expensive to encode and cheaper to deliver per quality point (AV1). Per-title or per-shot encoding (Netflix popularized the vocabulary; YouTube-scale systems do analogous work) spends more bits on complex scenes and fewer on static ones, instead of a one-bitrate-fits-all ladder.
 
 Encoding is a batch system with SLOs: a short clip should be playable quickly (a fast preview encode), while the full ladder fills in. A backup of the mezzanine (high-quality intermediate) lets you re-encode when a new codec is worth the fleet CPU. Without a mezzanine, you cannot economically migrate the corpus.
 

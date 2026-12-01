@@ -19,7 +19,79 @@ sources:
     url: "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-browser-based-apps"
 ---
 
-A **public client** cannot keep a client secret. Anything in a mobile app binary or a JavaScript bundle is extractable. The old workaround, implicit flow, put access tokens in URL fragments and hoped interceptors would not look. **PKCE** (RFC 7636) keeps the **authorization code** flow — tokens come from a token endpoint POST — and adds a per-login secret the client generates in memory: the `code_verifier`.
+A **public client** cannot keep a client secret. Anything in a mobile app binary or a JavaScript bundle is extractable. The old workaround, implicit flow, put access tokens in URL fragments and hoped interceptors would not look. **PKCE** (RFC 7636) keeps the **authorization code** flow (tokens come from a token endpoint POST) and adds a per-login secret the client generates in memory: the `code_verifier`.
+
+```flow
+{
+ "title": "Login with PKCE",
+ "nodes": {
+  "app": "📱 Mobile app@0,50",
+  "auth": "🔑 Auth server@50,12",
+  "api": "🖥️ API@50,88",
+  "thief": "🦹 Intercepting app@100,50"
+ },
+ "steps": [
+  {
+   "t": "Make a secret",
+   "s": "The app makes a random **code verifier** and keeps it. It sends only its hash, the **challenge**, when starting login.",
+   "go": [
+    [
+     "app>auth: login, challenge=hash(v)"
+    ]
+   ]
+  },
+  {
+   "t": "User logs in",
+   "s": "The user signs in at the auth server, which sends back a one-time **code** via redirect.",
+   "go": [
+    [
+     "auth>app: code"
+    ]
+   ]
+  },
+  {
+   "t": "A stolen code is useless",
+   "tag": "problem",
+   "s": "If another app grabs the code, it can't swap it for tokens because it doesn't have the verifier.",
+   "go": [
+    [
+     "auth>thief!: code stolen"
+    ],
+    [
+     "thief>auth!: no verifier"
+    ]
+   ]
+  },
+  {
+   "t": "Swap code + verifier",
+   "tag": "fix",
+   "s": "The real app sends the code with the original verifier. The server hashes it, matches the challenge, and issues tokens.",
+   "go": [
+    [
+     "app>auth: code + verifier"
+    ],
+    [
+     "auth>app: access token"
+    ]
+   ]
+  },
+  {
+   "t": "Call the API",
+   "tag": "result",
+   "s": "The app calls the API with the access token.",
+   "go": [
+    [
+     "app>api: Bearer token"
+    ],
+    [
+     "api>app: 200"
+    ]
+   ],
+   "k": "PKCE ties the code to the app that started the login."
+  }
+ ]
+}
+```
 
 ## Challenge at authorize, verifier at token
 
@@ -36,7 +108,7 @@ Authorization servers should **require** PKCE for public clients and reject `cod
 
 ## Redirect URIs are still load-bearing
 
-PKCE does not fix an open redirect. If `redirect_uri` can be steered to an attacker page, the attacker gets the code **and** if they also tricked the user into using the attacker's verifier, the game is different — but the usual theft is a leaked code on a hijacked URI scheme. Register exact redirect URIs. On mobile, use claimed HTTPS URLs (App Links / Universal Links) rather than custom schemes when you can. On SPAs, follow the current browser-based apps draft: a backend-for-frontend or a worker that holds tokens beats dumping access tokens in `localStorage` if you have that option.
+PKCE does not fix an open redirect. If `redirect_uri` can be steered to an attacker page, the attacker gets the code **and** if they also tricked the user into using the attacker's verifier, the game is different, but the usual theft is a leaked code on a hijacked URI scheme. Register exact redirect URIs. On mobile, use claimed HTTPS URLs (App Links / Universal Links) rather than custom schemes when you can. On SPAs, follow the current browser-based apps draft: a backend-for-frontend or a worker that holds tokens beats dumping access tokens in `localStorage` if you have that option.
 
 Do not mix PKCE with implicit (`response_type=token`). Do not send the verifier on the authorize request. Do not reuse verifiers across logins.
 

@@ -39,13 +39,13 @@ function useDelayedLoading(isLoading, delay = 200) {
 
 ## Optimistic UI and honest rollback
 
-Optimistic updates assume the mutation will succeed and update the UI immediately, reconciling with the server response afterward. A like button that toggles instantly, a comment that appears before the network round trip completes, a drag-and-drop reorder that commits visually before the backend confirms — these make an app feel instant because the user's action and the visual result are no longer separated by a network hop.
+Optimistic updates assume the mutation will succeed and update the UI immediately, reconciling with the server response afterward. A like button that toggles instantly, a comment that appears before the network round trip completes, a drag-and-drop reorder that commits visually before the backend confirms. These make an app feel instant because the user's action and the visual result are no longer separated by a network hop.
 
 The part teams skip is the rollback path. If the mutation fails, the UI has to revert cleanly and tell the user what happened, not just silently snap back and leave them confused about whether their action registered. Keep the previous state around long enough to restore it, and surface a toast or inline error rather than a silent failure. Optimistic UI without a rollback story is a bug generator, not a performance win.
 
 ## Progress indicators that don't lie
 
-Determinate progress bars are only honest when you actually know the total. Faking a progress bar that crawls to 90% and stalls trains users to distrust it. If you don't have real progress data — bytes transferred, steps completed — use an indeterminate indicator instead of fabricating numbers.
+Determinate progress bars are only honest when you actually know the total. Faking a progress bar that crawls to 90% and stalls trains users to distrust it. If you don't have real progress data (bytes transferred, steps completed) use an indeterminate indicator instead of fabricating numbers.
 
 For genuinely long operations, break the work into stages and report which stage is active: "Uploading," then "Processing," then "Finalizing." Discrete stage labels give users a mental model of what's happening even without a precise percentage, and they make it obvious when something has stalled versus when it's just a naturally slow stage.
 
@@ -53,7 +53,7 @@ The common thread across all three techniques is the same: perceived performance
 
 ## A worked example
 
-Article page: skeleton with reserved image height (no CLS), then content. Like button: optimistic increment, rollback on 409. Upload: determinate progress from `xhr.upload`. You never use a looping skeleton for a 200ms API — it flickers. Prefer showing stale cache (stale-while-revalidate) over a blank.
+Article page: skeleton with reserved image height (no CLS), then content. Like button: optimistic increment, rollback on 409. Upload: determinate progress from `xhr.upload`. You never use a looping skeleton for a 200ms API. It flickers. Prefer showing stale cache (stale-while-revalidate) over a blank.
 
 A/B: time-to-first-meaningful-paint vs completion rate, not only LCP.
 
@@ -65,7 +65,7 @@ Cached optimistic state after logout.
 
 ## When this is the wrong tool
 
-A bank transfer confirmation should wait for the server. Skeletons will not hide a 10s query forever — users need a message. Do not optimistic-delete a record with heavy side effects. Games and video have their own loading. If the issue is JS parse time, split the bundle; skeletons on a white screen of no JS do nothing. Avoid fake progress as a lie for legal operations.
+A bank transfer confirmation should wait for the server. Skeletons will not hide a 10s query forever: users need a message. Do not optimistic-delete a record with heavy side effects. Games and video have their own loading. If the issue is JS parse time, split the bundle; skeletons on a white screen of no JS do nothing. Avoid fake progress as a lie for legal operations.
 
 ## A worked failure mode
 
@@ -73,4 +73,4 @@ Optimistic UI marks a payment succeeded; the API fails; the UI never reconciles 
 
 Perceived-performance tricks are the wrong tool if the request is actually broken. Do not fake success on money. Use them to hide unavoidable waits you still measure honestly.
 
-A second, quieter failure is operational: the idea is copied from a talk into a path that has no rollback, no owner, and no metric that would show the invariant breaking. For "Perceived Performance: Skeletons, Optimistic UI, and Progress", that usually means a Friday deploy with production as the first realistic test. Write down the user-visible symptom, the invariant, and the revert before you scale the pattern. If revert is a data rewrite, you do not have a revert—you have a project. Practice the failure in staging with production-sized data at least once, or you will practice it on customers.
+A second, quieter failure is operational: the idea is copied from a talk into a path that has no rollback, no owner, and no metric that would show the invariant breaking. For "Perceived Performance: Skeletons, Optimistic UI, and Progress", that usually means a Friday deploy with production as the first realistic test. Write down the user-visible symptom, the invariant, and the revert before you scale the pattern. If revert is a data rewrite, you do not have a revert. You have a project. Practice the failure in staging with production-sized data at least once, or you will practice it on customers.

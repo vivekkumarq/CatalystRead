@@ -1,7 +1,7 @@
 ---
 title: "OnPush Change Detection: What It Actually Skips"
 slug: "angular-onpush-change-detection-performance"
-description: "OnPush doesn't make a component faster on its own — it changes when Angular bothers to check it at all. Understanding the difference matters."
+description: "OnPush doesn't make a component faster on its own. It changes when Angular bothers to check it at all. Understanding the difference matters."
 publishedAt: "2026-04-07"
 updatedAt: "2026-09-16"
 category: "Angular"
@@ -12,7 +12,7 @@ tags:
   - Frontend Engineering
 ---
 
-The default change detection strategy checks every component, every time, on every event Angular knows about — a click, a timer, an HTTP response. For most apps this is fine, because each check is cheap. It stops being fine once a component tree grows past a few hundred nodes and every keystroke in a search box triggers a full top-to-bottom sweep. `OnPush` is Angular's answer, and it works by narrowing exactly when a component is eligible to be checked at all.
+The default change detection strategy checks every component, every time, on every event Angular knows about. A click, a timer, an HTTP response. For most apps this is fine, because each check is cheap. It stops being fine once a component tree grows past a few hundred nodes and every keystroke in a search box triggers a full top-to-bottom sweep. `OnPush` is Angular's answer, and it works by narrowing exactly when a component is eligible to be checked at all.
 
 ## The Three Triggers, and Only Three
 
@@ -33,7 +33,7 @@ export class PriceTag {
 }
 ```
 
-If `PriceTag`'s parent re-renders but passes the exact same object reference for `price`, Angular skips this component's check entirely — not just skips updating the DOM, skips running the check in the first place. That's the performance win: fewer components visited per change detection cycle, not faster per-component checks.
+If `PriceTag`'s parent re-renders but passes the exact same object reference for `price`, Angular skips this component's check entirely, not just skips updating the DOM, skips running the check in the first place. That's the performance win: fewer components visited per change detection cycle, not faster per-component checks.
 
 ## Where This Breaks: Mutation
 
@@ -51,11 +51,11 @@ addItem(item: CartItem) {
 }
 ```
 
-This is exactly why immutable update patterns and `OnPush` are always discussed together — one is meaningless without the other. Teams that adopt `OnPush` without an immutability discipline usually end up sprinkling `markForCheck()` calls everywhere to compensate, which defeats most of the benefit.
+This is exactly why immutable update patterns and `OnPush` are always discussed together. One is meaningless without the other. Teams that adopt `OnPush` without an immutability discipline usually end up sprinkling `markForCheck()` calls everywhere to compensate, which defeats most of the benefit.
 
 ## Signals Make This Automatic
 
-Signal-based components sidestep the mutation trap for template-read state, because a signal's `set`/`update` always produces a change notification regardless of whether the underlying value is a primitive or object — and templates reading a signal register that dependency directly:
+Signal-based components sidestep the mutation trap for template-read state, because a signal's `set`/`update` always produces a change notification regardless of whether the underlying value is a primitive or object, and templates reading a signal register that dependency directly:
 
 ```typescript
 @Component({
@@ -75,11 +75,11 @@ Signals don't eliminate the need for immutable updates on the array itself, but 
 
 ## Measuring Before Committing
 
-`OnPush` is not free to introduce — it changes behavior, and applying it broadly across an app that relies on mutation patterns will produce visible bugs (stale UI) before it produces a measurable performance win. Use Angular DevTools' profiler to find components that show up frequently in change detection cycles despite rarely changing visually; those are the actual candidates. A component that already re-renders rarely, or one whose render is trivially cheap, gains nothing from `OnPush` beyond one more thing to get wrong.
+`OnPush` is not free to introduce. It changes behavior, and applying it broadly across an app that relies on mutation patterns will produce visible bugs (stale UI) before it produces a measurable performance win. Use Angular DevTools' profiler to find components that show up frequently in change detection cycles despite rarely changing visually; those are the actual candidates. A component that already re-renders rarely, or one whose render is trivially cheap, gains nothing from `OnPush` beyond one more thing to get wrong.
 
 ## The Practical Default for 2026
 
-For new components built with signal inputs (`input()`) and `signal()`/`computed()` for state, `OnPush` is close to free — the mutation trap mostly doesn't apply because the signal APIs push you toward immutable updates by construction. Set it as the default in new code, and treat retrofitting it onto older, mutation-heavy components as a deliberate refactor, not a drive-by optimization.
+For new components built with signal inputs (`input()`) and `signal()`/`computed()` for state, `OnPush` is close to free. The mutation trap mostly doesn't apply because the signal APIs push you toward immutable updates by construction. Set it as the default in new code, and treat retrofitting it onto older, mutation-heavy components as a deliberate refactor, not a drive-by optimization.
 
 ## A worked failure mode
 

@@ -12,11 +12,11 @@ tags:
   - Architecture
 ---
 
-The Java Platform Module System, delivered in Java 9, has a reputation problem: most developers' first contact with it was an `IllegalAccessException` from a library doing reflection into JDK internals, or a build that suddenly failed after an upgrade. That rocky introduction obscures what JPMS is actually good at — real, enforced encapsulation between components, something the classpath never provided at all.
+The Java Platform Module System, delivered in Java 9, has a reputation problem: most developers' first contact with it was an `IllegalAccessException` from a library doing reflection into JDK internals, or a build that suddenly failed after an upgrade. That rocky introduction obscures what JPMS is actually good at: real, enforced encapsulation between components, something the classpath never provided at all.
 
 ## The Problem JPMS Solves
 
-Before modules, "public" meant public to the entire application, forever. Any class on the classpath could reach into any other class's public API, regardless of whether that API was meant for internal use within a library or genuinely part of its contract. `public` was the only privacy boundary bigger than "package", and packages themselves offered no real protection either — anyone could add a class to the same package name and get package-private access, a trick reflection-heavy frameworks used constantly.
+Before modules, "public" meant public to the entire application, forever. Any class on the classpath could reach into any other class's public API, regardless of whether that API was meant for internal use within a library or genuinely part of its contract. `public` was the only privacy boundary bigger than "package", and packages themselves offered no real protection either: anyone could add a class to the same package name and get package-private access, a trick reflection-heavy frameworks used constantly.
 
 ```java
 // module-info.java
@@ -59,7 +59,7 @@ Most Spring Boot and similar framework-heavy applications still run on the class
 
 ## A Practical Adoption Path
 
-You don't need to modularize everything to get value. A common, lower-risk pattern: keep the application itself unmodularized (running on the classpath, as an "unnamed module"), but modularize a handful of internal libraries with real encapsulation needs — a shared internal utility library, a core domain model — where hiding implementation packages from the rest of the org actually matters.
+You don't need to modularize everything to get value. A common, lower-risk pattern: keep the application itself unmodularized (running on the classpath, as an "unnamed module"), but modularize a handful of internal libraries with real encapsulation needs (a shared internal utility library, a core domain model) where hiding implementation packages from the rest of the org actually matters.
 
 ```java
 module com.example.core.domain {
@@ -79,4 +79,4 @@ A library splits into 20 JPMS modules and `exports` nothing useful; users fall b
 
 JPMS is the wrong tool to fix cyclic spaghetti by renaming folders. It is painful with many reflection frameworks. Do not modularize a weekend app. Adopt modules when you need strong encapsulation and will maintain launch scripts.
 
-A worked anti-pattern: the team ships the architecture, then staffs it like a toy. "The Java Module System in Real Projects" needs boring operations—backups, timeouts, ownership, and a budget for the tax the idea always charges (compaction, replay, dual writes, extra latency, extra types). Unstaffed taxes come due at 2am. Put the tax in the design doc's cost section. If leadership wants the benefit without the tax, the honest answer is a smaller idea, not a heroic on-call rotation.
+A worked anti-pattern: the team ships the architecture, then staffs it like a toy. "The Java Module System in Real Projects" needs boring operations: backups, timeouts, ownership, and a budget for the tax the idea always charges (compaction, replay, dual writes, extra latency, extra types). Unstaffed taxes come due at 2am. Put the tax in the design doc's cost section. If leadership wants the benefit without the tax, the honest answer is a smaller idea, not a heroic on-call rotation.

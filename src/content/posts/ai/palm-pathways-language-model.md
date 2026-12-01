@@ -16,7 +16,7 @@ sources:
     url: "https://arxiv.org/abs/2204.02311"
 ---
 
-PaLM is what happens when you take the GPT-3 recipe — dense decoder-only transformers, next-token prediction — and push it to 540 billion parameters on Google's Pathways system. Chowdhery and colleagues report not only benchmark tables but the training infrastructure: how to keep a huge TPU pod busy, how they configured parallelism, and which evaluation tasks showed smooth scaling versus jumps.
+PaLM is what happens when you take the GPT-3 recipe (dense decoder-only transformers, next-token prediction) and push it to 540 billion parameters on Google's Pathways system. Chowdhery and colleagues report not only benchmark tables but the training infrastructure: how to keep a huge TPU pod busy, how they configured parallelism, and which evaluation tasks showed smooth scaling versus jumps.
 
 The jump that got cited was chain-of-thought style reasoning and certain BIG-bench tasks that looked nearly flat until the largest model. That is a planning warning. If you only train the 8B cousin and conclude "this task is impossible for LMs," you may be measuring a size threshold, not a law of nature. Conversely, if you only read the 540B numbers, you will spec a model you cannot serve.
 

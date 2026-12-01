@@ -19,13 +19,13 @@ sources:
     url: "https://developer.nvidia.com/tensorrt"
 ---
 
-Training frameworks optimize for flexibility and backward passes. Production inference wants maximum tokens or images per second at a quality bar, on a specific GPU, often in FP16 or INT8. NVIDIA TensorRT is a compiler and runtime for that job: ingest ONNX (or framework graphs), apply layer fusion, kernel auto-tuning, and precision calibration, then emit an engine bound to a GPU architecture. The same ResNet or Transformer that trained in PyTorch can run several times faster once it is an engine — if you accept the workflow of building engines per SKU and validating accuracy after quantization.
+Training frameworks optimize for flexibility and backward passes. Production inference wants maximum tokens or images per second at a quality bar, on a specific GPU, often in FP16 or INT8. NVIDIA TensorRT is a compiler and runtime for that job: ingest ONNX (or framework graphs), apply layer fusion, kernel auto-tuning, and precision calibration, then emit an engine bound to a GPU architecture. The same ResNet or Transformer that trained in PyTorch can run several times faster once it is an engine: if you accept the workflow of building engines per SKU and validating accuracy after quantization.
 
 ## Fusion, tactics, and why the builder takes minutes
 
 TensorRT's builder searches a space of "tactics" (kernel implementations) for each layer given the target GPU, batch size, and precision. That search is why engine build is slow and why you persist engines as artifacts in CI rather than building on every box at boot. Fusion reduces memory round trips: a conv-bias-relu becomes one kernel. Transformers add attention fusions and later sparse or FP8 paths on new architectures. Dynamic shapes complicate the search; you give optimization profiles (min/opt/max) so the engine can handle variable sequence lengths without a rebuild per request.
 
-INT8 calibration uses a representative dataset to pick scale factors. A bad calibration set (wrong domain) produces a fast, wrong model. Teams must measure the product metric — not only top-1 ImageNet — on the engine, not on the PyTorch fp32 graph. Mixed precision (FP16) is easier but still not bit-exact. Some layers stay FP32 because they are numerically brittle.
+INT8 calibration uses a representative dataset to pick scale factors. A bad calibration set (wrong domain) produces a fast, wrong model. Teams must measure the product metric, not only top-1 ImageNet, on the engine, not on the PyTorch fp32 graph. Mixed precision (FP16) is easier but still not bit-exact. Some layers stay FP32 because they are numerically brittle.
 
 ## Deployment: Triton, plugins, and the ONNX gap
 

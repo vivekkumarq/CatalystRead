@@ -23,7 +23,7 @@ Akamai's edge is thousands of servers inside and beside ISP networks, holding ca
 
 ## Placement beats a bigger origin
 
-If the object is at the edge, SureRoute does not matter. Hit ratio is still the first optimization. Akamai's configuration model (metadata, behaviors, cache keys, purge) is notoriously powerful and notoriously easy to get wrong. The edge platform also does image transformation, WAF, bot management, and streaming — each a product that can accidentally `no-store` your cache. The systems lesson is that an edge is a composition of features sharing a request context. A WAF rule that hashes sessions onto unique cache keys will silently disable the CDN.
+If the object is at the edge, SureRoute does not matter. Hit ratio is still the first optimization. Akamai's configuration model (metadata, behaviors, cache keys, purge) is notoriously powerful and notoriously easy to get wrong. The edge platform also does image transformation, WAF, bot management, and streaming, each a product that can accidentally `no-store` your cache. The systems lesson is that an edge is a composition of features sharing a request context. A WAF rule that hashes sessions onto unique cache keys will silently disable the CDN.
 
 When the object is a miss, the cost is RTT to origin plus origin think time. Persistent connections from edge to origin, request collapsing, and parent/tiered cache hierarchies reduce duplicate misses. SureRoute then tries to make the remaining RTT the real best path.
 

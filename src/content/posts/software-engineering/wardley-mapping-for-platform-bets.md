@@ -23,7 +23,7 @@ A strategy deck that lists "AI" and "Kubernetes" as strengths is not a map. **Wa
 
 ## How to draw one in an afternoon
 
-Anchor: who is the user (internal developer, end customer). Need: "ship a service with observability." Components: CI, clusters, golden images, secrets, the actual product code. Position CI: if GitHub Actions is fine, it is **product/commodity**. If you run a unique regulated pipeline, it may sit left — **and that is a cost**. Invisible components (power, AWS) sit near commodity.
+Anchor: who is the user (internal developer, end customer). Need: "ship a service with observability." Components: CI, clusters, golden images, secrets, the actual product code. Position CI: if GitHub Actions is fine, it is **product/commodity**. If you run a unique regulated pipeline, it may sit left: **and that is a cost**. Invisible components (power, AWS) sit near commodity.
 
 ```text
 Need: Deploy service
@@ -39,7 +39,7 @@ Climatic patterns: everything evolves; inertia (old contracts, skills) slows you
 
 Build a paved road when many stream teams duplicate **custom** work. Do not build a private cloud that clones EC2 unless you have a reason that survives the map (air gap, cost at insane scale). Buy observability if it is product; build the **glue** to your domain if that glue is still custom.
 
-Maps are wrong; they are **less wrong** than a SWOT. Redraw quarterly. Fight about position (is our feature store genesis or product?) — that fight is the strategy conversation.
+Maps are wrong; they are **less wrong** than a SWOT. Redraw quarterly. Fight about position (is our feature store genesis or product?): that fight is the strategy conversation.
 
 ## Pitfalls
 

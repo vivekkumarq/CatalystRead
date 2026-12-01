@@ -41,6 +41,6 @@ Single-shard transactions (all rows the same tenant) behave like Postgres. Multi
 
 Multi-tenant apps with a strict tenant key, real-time analytics where you can pre-aggregate per shard, and teams that already know Postgres. Wrong: a social graph with unpredictable joins, or a workload that needs SERIALIZABLE across all tenants every request.
 
-Managed Hyperscale / Cosmos DB for PostgreSQL (the Azure Citus offering) and self-hosted Citus share the model. Design the distribution key as if you will never change it — resharding is a project. Start with tenant_id, reference-table the rest of the small stuff, and ban cross-tenant joins in the application.
+Managed Hyperscale / Cosmos DB for PostgreSQL (the Azure Citus offering) and self-hosted Citus share the model. Design the distribution key as if you will never change it: resharding is a project. Start with tenant_id, reference-table the rest of the small stuff, and ban cross-tenant joins in the application.
 
 Read the Citus SQL reference for what is supported, not a conference demo. Then take your top 20 queries and mark each as single-shard or scatter. If most are scatter, you bought a coordinator for a warehouse-shaped job; a columnar warehouse might be cheaper than sharded row Postgres.

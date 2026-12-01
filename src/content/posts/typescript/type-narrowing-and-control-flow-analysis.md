@@ -12,7 +12,7 @@ tags:
   - Type Safety
 ---
 
-TypeScript's control flow analysis is doing more work than most people give it credit for. It's not just matching `typeof x === "string"` against a type — it's tracking assignments, early returns, and branches through your actual control flow to figure out, at every point in a function, exactly what a variable could be. Understanding how far that tracking goes, and where it stops, saves you from both unnecessary type assertions and narrowing bugs that only show up at runtime.
+TypeScript's control flow analysis is doing more work than most people give it credit for. It's not just matching `typeof x === "string"` against a type. It's tracking assignments, early returns, and branches through your actual control flow to figure out, at every point in a function, exactly what a variable could be. Understanding how far that tracking goes, and where it stops, saves you from both unnecessary type assertions and narrowing bugs that only show up at runtime.
 
 ## The guards you already use
 
@@ -54,7 +54,7 @@ function render(result: Result) {
 }
 ```
 
-This is worth designing types around deliberately — it's the reason discriminated unions beat a flat object with optional fields for anything state-shaped.
+This is worth designing types around deliberately. It's the reason discriminated unions beat a flat object with optional fields for anything state-shaped.
 
 ## Writing your own guards
 
@@ -140,4 +140,4 @@ Closures capturing a narrowed variable that later assigns (TS may or may not tra
 
 ## When this is the wrong tool
 
-Zod parse at the boundary beats a pile of `typeof` in the core. Do not write 12 guards for a JSON blob — parse once. Narrowing cannot fix `any`. If you need runtime exhaustive checks in JS without TS, use a map of handlers. `as` is not narrowing. For DOM, `instanceof HTMLElement` is the right guard, not `tagName` string compares you forget to maintain.
+Zod parse at the boundary beats a pile of `typeof` in the core. Do not write 12 guards for a JSON blob: parse once. Narrowing cannot fix `any`. If you need runtime exhaustive checks in JS without TS, use a map of handlers. `as` is not narrowing. For DOM, `instanceof HTMLElement` is the right guard, not `tagName` string compares you forget to maintain.

@@ -16,7 +16,7 @@ Most memory leaks in long-running JavaScript apps aren't exotic. They're a `Map`
 
 ## Why WeakMap instead of Map
 
-A regular `Map` holds a strong reference to every key. If you use an object as a key, that object cannot be garbage collected as long as the `Map` exists, even if nothing else in your program references it. For a cache that's supposed to be tied to an object's lifetime — say, storing computed metadata about a DOM element or a request context — that's backwards. `WeakMap` holds its keys weakly: once nothing else references the key object, the entry is eligible for collection along with it.
+A regular `Map` holds a strong reference to every key. If you use an object as a key, that object cannot be garbage collected as long as the `Map` exists, even if nothing else in your program references it. For a cache that's supposed to be tied to an object's lifetime (say, storing computed metadata about a DOM element or a request context) that's backwards. `WeakMap` holds its keys weakly: once nothing else references the key object, the entry is eligible for collection along with it.
 
 ```javascript
 const metadataCache = new WeakMap();
@@ -32,9 +32,9 @@ function getMetadata(element) {
 // its entry in metadataCache disappears too — no manual cleanup needed.
 ```
 
-This is also the standard pattern for simulating private fields before native `#field` syntax existed, and it's still useful for attaching data to objects you don't control — third-party class instances, DOM nodes, or objects passed in by a plugin API — without polluting the object itself or leaking memory.
+This is also the standard pattern for simulating private fields before native `#field` syntax existed, and it's still useful for attaching data to objects you don't control (third-party class instances, DOM nodes, or objects passed in by a plugin API) without polluting the object itself or leaking memory.
 
-The tradeoff is that `WeakMap` isn't iterable and has no `size`. That's not an oversight — if you could enumerate its keys, you'd be able to observe garbage collection timing, which the spec deliberately prevents. If you need to iterate, you need a regular `Map` and an eviction strategy.
+The tradeoff is that `WeakMap` isn't iterable and has no `size`. That's not an oversight: if you could enumerate its keys, you'd be able to observe garbage collection timing, which the spec deliberately prevents. If you need to iterate, you need a regular `Map` and an eviction strategy.
 
 ## WeakRef and FinalizationRegistry: rarely the right tool
 
@@ -50,7 +50,7 @@ registry.register(obj, "obj-label");
 obj = null; // eligible for GC, callback may run — eventually, or maybe not soon
 ```
 
-The callback timing is entirely up to the engine. It might run milliseconds after collection or it might not run before the process exits. You cannot use it for anything time-sensitive — closing a file handle, releasing a lock, flushing a buffer — because "eventually, maybe" isn't a contract you can build correctness on. The TC39 spec explicitly recommends against relying on finalizers for program logic. The legitimate use cases are narrow: instrumentation and debugging tools that want to detect leaks, or low-level library code managing external resources (WASM memory, native handles) where an *eventual* cleanup is a safety net on top of explicit disposal, not a replacement for it.
+The callback timing is entirely up to the engine. It might run milliseconds after collection or it might not run before the process exits. You cannot use it for anything time-sensitive (closing a file handle, releasing a lock, flushing a buffer) because "eventually, maybe" isn't a contract you can build correctness on. The TC39 spec explicitly recommends against relying on finalizers for program logic. The legitimate use cases are narrow: instrumentation and debugging tools that want to detect leaks, or low-level library code managing external resources (WASM memory, native handles) where an *eventual* cleanup is a safety net on top of explicit disposal, not a replacement for it.
 
 ## The actual leak checklist
 
@@ -58,13 +58,13 @@ Before reaching for any of these APIs, check the boring stuff first: event liste
 
 ## A worked example
 
-A `WeakMap<object, Metadata>` stores extra data for DOM nodes without preventing GC when the node is gone. A library uses `WeakMap` for private fields on objects it does not own. `FinalizationRegistry` logs in diagnostics when a cache entry is collected — not for business logic.
+A `WeakMap<object, Metadata>` stores extra data for DOM nodes without preventing GC when the node is gone. A library uses `WeakMap` for private fields on objects it does not own. `FinalizationRegistry` logs in diagnostics when a cache entry is collected, not for business logic.
 
 `WeakRef` to a large image bitmap: re-fetch if `deref()` is undefined.
 
 ## Failure modes
 
-Using `WeakMap` with string keys (illegal). Expecting deterministic collection. `FinalizationRegistry` for closing sockets — too late and racy. Holding a strong reference elsewhere, so WeakMap "leaks" from your point of view. `WeakRef` in a Map you never prune of empty refs — the Map still grows.
+Using `WeakMap` with string keys (illegal). Expecting deterministic collection. `FinalizationRegistry` for closing sockets: too late and racy. Holding a strong reference elsewhere, so WeakMap "leaks" from your point of view. `WeakRef` in a Map you never prune of empty refs. The Map still grows.
 
 Debugging GC with `WeakRef` in tests that fail under different heap sizes.
 

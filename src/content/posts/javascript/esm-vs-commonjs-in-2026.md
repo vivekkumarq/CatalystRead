@@ -12,11 +12,11 @@ tags:
   - Frontend Engineering
 ---
 
-The module wars are mostly over, but the battlefield left scars. Node has supported ESM natively for years now, most major frameworks default to it, and yet dual-package hazards, half-migrated dependency trees, and `require()` of ESM still show up in real incident reports. If you're starting a new package or app in 2026, the decision isn't "which format is better" — it's "which format minimizes the number of ways your users can shoot themselves in the foot."
+The module wars are mostly over, but the battlefield left scars. Node has supported ESM natively for years now, most major frameworks default to it, and yet dual-package hazards, half-migrated dependency trees, and `require()` of ESM still show up in real incident reports. If you're starting a new package or app in 2026, the decision isn't "which format is better". It's "which format minimizes the number of ways your users can shoot themselves in the foot."
 
 ## The dual-package hazard hasn't gone away
 
-When a package ships both a CJS and an ESM build, Node resolves them independently based on how the consumer imports it. If your library keeps module-level state (a cache, a singleton, a registry), a project that pulls in both entry points — directly and transitively through a different dependency — ends up with two disconnected copies of that state. This is still the single most common cause of "it works in isolation but not in my app" bug reports for library authors who ship dual builds.
+When a package ships both a CJS and an ESM build, Node resolves them independently based on how the consumer imports it. If your library keeps module-level state (a cache, a singleton, a registry), a project that pulls in both entry points (directly and transitively through a different dependency) ends up with two disconnected copies of that state. This is still the single most common cause of "it works in isolation but not in my app" bug reports for library authors who ship dual builds.
 
 ```javascript
 // package.json for a dual-format library
@@ -34,11 +34,11 @@ When a package ships both a CJS and an ESM build, Node resolves them independent
 }
 ```
 
-If your library has no shared mutable state across the two builds, dual-publishing is safe. If it does — even something as innocuous as a `WeakMap` cache — pick one format and stop trying to please everyone.
+If your library has no shared mutable state across the two builds, dual-publishing is safe. If it does, even something as innocuous as a `WeakMap` cache: pick one format and stop trying to please everyone.
 
 ## Interop still has sharp edges
 
-`require()` of an ES module works in current Node for synchronous, side-effect-free modules, but it fails outright the moment the module has top-level `await` or certain circular dependency shapes. Going the other direction — `import` of a CommonJS module from ESM — is more forgiving: Node synthesizes a default export and does its best with named exports via static analysis, but that analysis isn't perfect for dynamically assigned `module.exports` properties.
+`require()` of an ES module works in current Node for synchronous, side-effect-free modules, but it fails outright the moment the module has top-level `await` or certain circular dependency shapes. Going the other direction — `import` of a CommonJS module from ESM, is more forgiving: Node synthesizes a default export and does its best with named exports via static analysis, but that analysis isn't perfect for dynamically assigned `module.exports` properties.
 
 ```javascript
 // Works: importing CJS from ESM
@@ -53,7 +53,7 @@ The safe default when consuming an older CJS dependency from ESM code is to impo
 
 ## Bundlers still disagree with Node
 
-Webpack, esbuild, and Rollup each have their own interop shims for CJS/ESM boundaries, and they don't all match Node's runtime behavior exactly — particularly around `__esModule` interop flags and how a CJS module's `exports.default` gets treated. Code that behaves identically under `node` and under your bundler's dev server can diverge once it hits a build step with different interop settings. If you maintain a library, test it under at least Node's native loader and whatever bundler your primary consumers use — don't assume one implies the other.
+Webpack, esbuild, and Rollup each have their own interop shims for CJS/ESM boundaries, and they don't all match Node's runtime behavior exactly: particularly around `__esModule` interop flags and how a CJS module's `exports.default` gets treated. Code that behaves identically under `node` and under your bundler's dev server can diverge once it hits a build step with different interop settings. If you maintain a library, test it under at least Node's native loader and whatever bundler your primary consumers use: don't assume one implies the other.
 
 ## What to actually do for a new project
 
@@ -75,12 +75,12 @@ Shipping `"type": "module"` with `.js` files that use `require`.
 
 ## When this is the wrong tool
 
-A 50-line CLI already in CJS does not need a conversion project. Do not rewrite Next.js internals. Bundled browser apps already flatten modules — the dual-package problem is for Node libraries. Avoid "universal" packages that use `eval` to detect the system. If all consumers are bundlers, ship ESM only.
+A 50-line CLI already in CJS does not need a conversion project. Do not rewrite Next.js internals. Bundled browser apps already flatten modules. The dual-package problem is for Node libraries. Avoid "universal" packages that use `eval` to detect the system. If all consumers are bundlers, ship ESM only.
 
 ## A worked failure mode
 
 A package is `"type": "module"` but tests run in CJS Jest without transform; `require` of ESM throws. Dual publishing with a broken `exports` map means bundlers resolve CJS in the browser and Node resolves a different file, splitting the singleton. The failure is the `exports` contract. One graph per environment, test both, and avoid dual packages unless you must.
 
-Dual ESM/CJS is the wrong tool for an app you fully control—pick ESM. Do not keep CJS for fashion if your runtime is ESM-only. Use CJS only at edges you cannot yet leave.
+Dual ESM/CJS is the wrong tool for an app you fully control: pick ESM. Do not keep CJS for fashion if your runtime is ESM-only. Use CJS only at edges you cannot yet leave.
 
-A worked anti-pattern: the team ships the architecture, then staffs it like a toy. "ESM vs CommonJS in 2026: What Actually Matters Now" needs boring operations—backups, timeouts, ownership, and a budget for the tax the idea always charges (compaction, replay, dual writes, extra latency, extra types). Unstaffed taxes come due at 2am. Put the tax in the design doc's cost section. If leadership wants the benefit without the tax, the honest answer is a smaller idea, not a heroic on-call rotation.
+A worked anti-pattern: the team ships the architecture, then staffs it like a toy. "ESM vs CommonJS in 2026: What Actually Matters Now" needs boring operations, backups, timeouts, ownership, and a budget for the tax the idea always charges (compaction, replay, dual writes, extra latency, extra types). Unstaffed taxes come due at 2am. Put the tax in the design doc's cost section. If leadership wants the benefit without the tax, the honest answer is a smaller idea, not a heroic on-call rotation.

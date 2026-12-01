@@ -28,7 +28,7 @@ Incoming request: `extract` headers into context, start a child span, make that 
 traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
 ```
 
-**Baggage** is a separate W3C header for key-value pairs you choose to propagate (tenant, experiment). It is not a secret channel. Every hop may log it. Do not put PII in baggage. Sampling flags in `traceparent` must stay consistent or a child may be recorded while the parent was dropped — backends differ in how they stitch that.
+**Baggage** is a separate W3C header for key-value pairs you choose to propagate (tenant, experiment). It is not a secret channel. Every hop may log it. Do not put PII in baggage. Sampling flags in `traceparent` must stay consistent or a child may be recorded while the parent was dropped: backends differ in how they stitch that.
 
 ## Messaging and async
 

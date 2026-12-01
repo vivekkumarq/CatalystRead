@@ -19,11 +19,11 @@ sources:
     url: "https://blog.x.com/engineering"
 ---
 
-Twitter's real-time infrastructure needed to process continuous streams of events — tweets, engagement signals, ad metrics — with results available in seconds, not after a batch job ran. Apache Storm, which Twitter acquired through BackType and open sourced in 2011, became the standard way to write these streaming jobs, expressed as topologies of spouts and bolts. As Storm usage spread across more teams and topologies at Twitter, though, its architecture started showing structural limits that no amount of tuning could fully fix.
+Twitter's real-time infrastructure needed to process continuous streams of events (tweets, engagement signals, ad metrics) with results available in seconds, not after a batch job ran. Apache Storm, which Twitter acquired through BackType and open sourced in 2011, became the standard way to write these streaming jobs, expressed as topologies of spouts and bolts. As Storm usage spread across more teams and topologies at Twitter, though, its architecture started showing structural limits that no amount of tuning could fully fix.
 
 ## Where Storm's model broke down
 
-Storm packed multiple independent tasks into shared worker JVM processes, which meant a resource-hungry or crashing task could degrade or take down unrelated tasks sharing its process. Debugging was painful for the same reason: logs from many logically separate tasks interleaved inside one process, making it hard to isolate what a single misbehaving piece of a topology was actually doing. Storm also had no real backpressure mechanism — if a downstream bolt fell behind, queues upstream could overflow, causing topologies to drop data or fail outright rather than degrade gracefully.
+Storm packed multiple independent tasks into shared worker JVM processes, which meant a resource-hungry or crashing task could degrade or take down unrelated tasks sharing its process. Debugging was painful for the same reason: logs from many logically separate tasks interleaved inside one process, making it hard to isolate what a single misbehaving piece of a topology was actually doing. Storm also had no real backpressure mechanism: if a downstream bolt fell behind, queues upstream could overflow, causing topologies to drop data or fail outright rather than degrade gracefully.
 
 ## Heron: same API, different internals
 
@@ -31,7 +31,7 @@ Twitter built Heron as a replacement that kept full compatibility with Storm's t
 
 ## Running on shared infrastructure
 
-Rather than building its own cluster manager the way Storm had, Heron ran as a set of scheduled containers on Twitter's existing Mesos/Aurora infrastructure, the same shared scheduling layer used for long-running services and batch jobs elsewhere at the company. That let stream-processing workloads share hardware with everything else instead of requiring dedicated Storm clusters, and it meant Heron inherited Aurora's operational tooling — health checks, rolling restarts, resource quotas — instead of reimplementing equivalents inside the stream processor itself.
+Rather than building its own cluster manager the way Storm had, Heron ran as a set of scheduled containers on Twitter's existing Mesos/Aurora infrastructure, the same shared scheduling layer used for long-running services and batch jobs elsewhere at the company. That let stream-processing workloads share hardware with everything else instead of requiring dedicated Storm clusters, and it meant Heron inherited Aurora's operational tooling (health checks, rolling restarts, resource quotas) instead of reimplementing equivalents inside the stream processor itself.
 
 ## Operational payoff
 
@@ -48,5 +48,5 @@ Operational gotcha: backpressure that looks like "the topology is slow" when a d
 - Give logically independent units of work their own process or container instead of packing many into one, even if it costs more overhead.
 - Treat backpressure as a required design element in any streaming system, not something to add after the first outage.
 - When replacing core infrastructure, preserve the existing API so callers don't have to rewrite against the new system.
-- Make debuggability — clean logs, isolated profiling — a stated design requirement, not an incidental property.
+- Make debuggability (clean logs, isolated profiling) a stated design requirement, not an incidental property.
 - Run specialized workloads (like stream processing) on the same shared scheduler as everything else rather than standing up bespoke cluster management.

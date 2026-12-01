@@ -3,6 +3,7 @@ import path from 'node:path';
 import matter from 'gray-matter';
 import { Marked } from 'marked';
 import hljs from 'highlight.js';
+import { Flow } from '../../src/app/shared/flow-engine.ts';
 
 export const CONTENT_DIR = path.resolve('src/content/posts');
 export const GENERATED_DIR = path.resolve('src/app/generated');
@@ -19,6 +20,22 @@ export function slugify(value) {
     .replace(/[̀-ͯ]/g, '')
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
+}
+
+/* A ```flow block becomes a moving walkthrough in the browser (article-detail
+   mounts it). The prerendered page keeps the steps as a plain list, so the
+   content reads without JavaScript and is indexed. A broken block fails the
+   build with the player's own error message. */
+function flowBlock(text) {
+  const def = JSON.parse(text);
+  Flow.parse(def);
+  const plain = (s) => escapeHtml(String(s ?? '').replace(/\*\*|`/g, ''));
+  const steps = def.steps.map((s) => `<li><strong>${plain(s.t)}.</strong> ${plain(s.s)}</li>`).join('');
+  return (
+    `<div class="cr-flow" data-flow="${escapeHtml(JSON.stringify(def))}">` +
+    `<p class="cr-flow-fallback-title">${plain(def.title)}</p>` +
+    `<ol class="cr-flow-fallback">${steps}</ol></div>\n`
+  );
 }
 
 function escapeHtml(value) {
@@ -63,6 +80,7 @@ function renderMarkdown(markdown) {
       },
       code({ text, lang }) {
         const requested = (lang ?? '').trim().split(/\s+/)[0].toLowerCase();
+        if (requested === 'flow') return flowBlock(text);
         const language = requested && hljs.getLanguage(requested) ? requested : '';
         const body = language
           ? hljs.highlight(text, { language }).value
@@ -101,7 +119,9 @@ function renderMarkdown(markdown) {
 }
 
 function readingTimeMinutes(markdown) {
-  const words = markdown.trim().split(/\s+/).filter(Boolean).length;
+  /* A walkthrough's JSON is not prose; leave it out of the word count. */
+  const prose = markdown.replace(/```flow[\s\S]*?```/g, '');
+  const words = prose.trim().split(/\s+/).filter(Boolean).length;
   return Math.max(1, Math.round(words / WORDS_PER_MINUTE));
 }
 

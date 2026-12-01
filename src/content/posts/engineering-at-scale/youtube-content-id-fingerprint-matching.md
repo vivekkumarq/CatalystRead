@@ -23,7 +23,7 @@ Copyright on a site that accepts unrestricted uploads cannot be a room of listen
 
 ## Fingerprints are not file hashes
 
-MD5 fails as soon as the encoder changes. Content ID-style audio fingerprinting extracts features (spectral peaks, landmarks — the academic lineage includes papers like Wang's Shazam work) that remain stable under typical YouTube re-encodes. Video fingerprints similarly look for temporal-visual structure, not pixels. Indexes are not a linear scan; they are retrieval systems: extract query fingerprints from the upload, look up candidate references, then run a more expensive alignment to confirm time offset and duration of overlap.
+MD5 fails as soon as the encoder changes. Content ID-style audio fingerprinting extracts features (spectral peaks, landmarks, the academic lineage includes papers like Wang's Shazam work) that remain stable under typical YouTube re-encodes. Video fingerprints similarly look for temporal-visual structure, not pixels. Indexes are not a linear scan; they are retrieval systems: extract query fingerprints from the upload, look up candidate references, then run a more expensive alignment to confirm time offset and duration of overlap.
 
 Scale is the product. The reference catalog is huge; the upload rate is huge. False positives have legal and creator-trust costs (a claim on original audio that happens to share a chord progression). False negatives have rights-holder costs. Thresholds, segment duration minimums, and human appeal flows are part of the system. YouTube publishes that matches can be disputed; the pipeline must keep evidence (what matched, where) for that dispute.
 

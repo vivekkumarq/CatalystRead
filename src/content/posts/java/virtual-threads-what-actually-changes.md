@@ -12,7 +12,7 @@ tags:
   - JVM
 ---
 
-Virtual threads landed as a standard feature in JDK 21, and the pitch was simple: write blocking, imperative code and get the throughput of async without the callback soup. That pitch is mostly true, but "mostly" is doing a lot of work. Understanding exactly what the JVM changed — and what it deliberately left alone — is the difference between using virtual threads well and shipping a service that mysteriously stalls under load.
+Virtual threads landed as a standard feature in JDK 21, and the pitch was simple: write blocking, imperative code and get the throughput of async without the callback soup. That pitch is mostly true, but "mostly" is doing a lot of work. Understanding exactly what the JVM changed (and what it deliberately left alone) is the difference between using virtual threads well and shipping a service that mysteriously stalls under load.
 
 ## The Problem They Actually Solve
 
@@ -32,12 +32,12 @@ try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
 }
 ```
 
-That `fetchInventoryStatus` call can make a synchronous HTTP request, and it's fine — one virtual thread per order, blocking naturally, no reactive pipeline required.
+That `fetchInventoryStatus` call can make a synchronous HTTP request, and it's fine. One virtual thread per order, blocking naturally, no reactive pipeline required.
 
 ## What Changes in Practice
 
 - **Thread-per-task is viable again.** You can spin up a virtual thread per request, per row, per outbound call, without exhausting the OS thread table.
-- **Blocking I/O stops being expensive.** `Thread.sleep`, `Socket.read`, JDBC calls — all of these now yield the carrier thread instead of parking it.
+- **Blocking I/O stops being expensive.** `Thread.sleep`, `Socket.read`, JDBC calls, all of these now yield the carrier thread instead of parking it.
 - **Thread pools for I/O-bound work become pointless.** Pooling exists to amortize thread creation cost and cap concurrency. Virtual threads are cheap to create and near-instant to discard, so you generally create a new one per task instead of reusing one from a pool.
 
 ## What Stays Exactly the Same
@@ -62,7 +62,7 @@ The fix is usually mechanical: swap `synchronized` for `java.util.concurrent.loc
 
 ## A worked failure mode
 
-Virtual threads are enabled; a `synchronized` block calls JDBC and pins, then a pool of 10 million virtual threads is created with a semaphore of 8 around the DB—except one path forgets the semaphore and the database melts. Thread locals from a MDC library bloat per task. The failure is "unlimited threads" without bounding the blocking resources. Virtual threads change the cost of waiting, not the capacity of Postgres. Bound I/O, avoid pinning, and treat thread-locals carefully.
+Virtual threads are enabled; a `synchronized` block calls JDBC and pins, then a pool of 10 million virtual threads is created with a semaphore of 8 around the DB: except one path forgets the semaphore and the database melts. Thread locals from a MDC library bloat per task. The failure is "unlimited threads" without bounding the blocking resources. Virtual threads change the cost of waiting, not the capacity of Postgres. Bound I/O, avoid pinning, and treat thread-locals carefully.
 
 ## When this is the wrong tool
 

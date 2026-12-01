@@ -12,7 +12,7 @@ tags:
   - REST APIs
 ---
 
-Stateless JWT auth is popular because it removes server-side session storage from the equation, which simplifies horizontal scaling and gets you out of the sticky-session business. It also introduces a set of problems session-based auth never had — token revocation chief among them — so it's worth building the mechanics correctly and being honest about the trade-off up front.
+Stateless JWT auth is popular because it removes server-side session storage from the equation, which simplifies horizontal scaling and gets you out of the sticky-session business. It also introduces a set of problems session-based auth never had (token revocation chief among them) so it's worth building the mechanics correctly and being honest about the trade-off up front.
 
 ## Wiring the Filter Chain
 
@@ -64,7 +64,7 @@ If Spring Security's own OAuth2 resource server support fits your setup, `spring
 
 ## Claims Worth Keeping Small
 
-Resist the urge to stuff a full user profile into the token. Keep it to what authorization decisions actually need — subject, roles, tenant ID, expiry — and fetch anything else from a database or downstream service using the subject claim as the lookup key. Every byte in the JWT rides along on every request header, and a bloated token is a habit that's hard to walk back once clients depend on its shape.
+Resist the urge to stuff a full user profile into the token. Keep it to what authorization decisions actually need (subject, roles, tenant ID, expiry) and fetch anything else from a database or downstream service using the subject claim as the lookup key. Every byte in the JWT rides along on every request header, and a bloated token is a habit that's hard to walk back once clients depend on its shape.
 
 ```java
 String token = Jwts.builder()
@@ -82,8 +82,8 @@ String token = Jwts.builder()
 Statelessness cuts both ways: the server can't force-expire a token it never stored a reference to. If an account is compromised or a user is deactivated, a JWT issued five minutes ago remains valid until it naturally expires, regardless of what the database says. Three practical mitigations, usually combined:
 
 - **Short access-token lifetimes** (5–15 minutes) paired with a refresh token, so the blast radius of a leaked access token is small.
-- **A denylist** for the rare but real case of a token that must die immediately — store revoked token IDs (`jti` claim) in Redis with a TTL matching the token's remaining lifetime, and check it in the filter.
-- **A `tokenVersion` claim** tied to the user record — bump it on password change or deactivation, and reject any token whose version doesn't match current state.
+- **A denylist** for the rare but real case of a token that must die immediately: store revoked token IDs (`jti` claim) in Redis with a TTL matching the token's remaining lifetime, and check it in the filter.
+- **A `tokenVersion` claim** tied to the user record: bump it on password change or deactivation, and reject any token whose version doesn't match current state.
 
 None of these bring back true statelessness, but they bound the damage without reintroducing a full session store, which is usually the actual goal behind choosing JWTs in the first place.
 

@@ -1,7 +1,7 @@
 ---
 title: "WiredTiger: The Storage Engine That Made MongoDB's Document Model Fast Enough"
 slug: "mongodb-wiredtiger-storage-engine"
-description: "How MongoDB's WiredTiger engine brought document-level concurrency, compression, and checkpointing — replacing MMAPv1's collection-level locks."
+description: "How MongoDB's WiredTiger engine brought document-level concurrency, compression, and checkpointing, replacing MMAPv1's collection-level locks."
 publishedAt: "2026-09-16"
 updatedAt: "2026-09-16"
 category: "MongoDB"
@@ -25,7 +25,7 @@ MongoDB's early MMAPv1 engine mapped files and took collection-level (and earlie
 
 WiredTiger keeps a cache of pages in process memory (separate from the OS page cache story, though they interact). Readers see a snapshot; writers do not block all readers. History (in newer versions, a history store) supports longer reads and snapshot isolation behaviors. Cache pressure is the operational center: if the working set does not fit, you evict, you checkpoint, you stall. The famous "WiredTiger dirty eviction" graphs are how MongoDB on-call lives.
 
-Compression (snappy, zstd) trades CPU for disk. For many document workloads it is a win. For tiny, already-random documents it can be a wash. Indexes have their own compression. The engine also supports encryption at rest as a layer — another CPU tax you should measure.
+Compression (snappy, zstd) trades CPU for disk. For many document workloads it is a win. For tiny, already-random documents it can be a wash. Indexes have their own compression. The engine also supports encryption at rest as a layer: another CPU tax you should measure.
 
 ## Checkpoints vs the journal
 

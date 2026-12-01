@@ -23,7 +23,7 @@ That is why long-context training became plausible on the same chips, and why al
 
 ## Tiling, online softmax, and exactness
 
-The kernel loads blocks of Q, K, and V into on-chip SRAM, computes a block of scores, and updates the output incrementally using an online softmax that tracks running maxima and sums. Because softmax is numerically sensitive to the max, the algorithm has to be careful — it is not "just loop in tiles." The paper's contribution is showing you can do this without changing the mathematical result.
+The kernel loads blocks of Q, K, and V into on-chip SRAM, computes a block of scores, and updates the output incrementally using an online softmax that tracks running maxima and sums. Because softmax is numerically sensitive to the max, the algorithm has to be careful. It is not "just loop in tiles." The paper's contribution is showing you can do this without changing the mathematical result.
 
 Approximate attention (Linformer, Performer, sparse patterns) tried to dodge the quadratic cost by changing the function. FlashAttention kept the function and changed the **memory traffic**. For many production sequence lengths, that was the better trade: you still pay quadratic compute, but you stop paying quadratic HBM writes.
 
@@ -43,13 +43,13 @@ When enabling a vendor kernel, lock versions: a silent fallback to math attentio
 
 ## Failure modes
 
-Assuming FlashAttention changed complexity class — it is still quadratic compute. Mixed precision softmax numerical edge cases on extreme score ranges. Custom masks that the kernel does not support falling back slowly. Training with sequence packing where padding tokens still participate because the mask was not passed into the fused kernel. Inference decode bottlenecks on KV cache bandwidth while someone "turns on FlashAttention" and expects decode tokens/s to double.
+Assuming FlashAttention changed complexity class. It is still quadratic compute. Mixed precision softmax numerical edge cases on extreme score ranges. Custom masks that the kernel does not support falling back slowly. Training with sequence packing where padding tokens still participate because the mask was not passed into the fused kernel. Inference decode bottlenecks on KV cache bandwidth while someone "turns on FlashAttention" and expects decode tokens/s to double.
 
 Compiling for one GPU arch and running on another silently uses a worse kernel.
 
 ## When this is the wrong tool
 
-Tiny sequences (hundreds of tokens) may already be compute-bound; fusion wins less. Approximate attention may still be required at 1M context if you cannot pay quadratic FLOPs. FlashAttention does not replace model architecture choices (GQA, sliding window) for memory at extreme length. CPU inference and tiny edge NPUs need different kernels. If you cannot measure HBM traffic, do not argue from the paper title alone — measure bytes and time.
+Tiny sequences (hundreds of tokens) may already be compute-bound; fusion wins less. Approximate attention may still be required at 1M context if you cannot pay quadratic FLOPs. FlashAttention does not replace model architecture choices (GQA, sliding window) for memory at extreme length. CPU inference and tiny edge NPUs need different kernels. If you cannot measure HBM traffic, do not argue from the paper title alone: measure bytes and time.
 
 ## Review checklist
 

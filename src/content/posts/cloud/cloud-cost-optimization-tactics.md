@@ -16,7 +16,7 @@ Cloud cost optimization projects tend to swing between two extremes: an unfocuse
 
 ## Rightsizing before anything else
 
-The highest-leverage, lowest-risk optimization is almost always rightsizing — matching instance and resource requests to what workloads actually use, rather than what was provisioned defensively at launch. Cloud provider cost tools surface this directly:
+The highest-leverage, lowest-risk optimization is almost always rightsizing: matching instance and resource requests to what workloads actually use, rather than what was provisioned defensively at launch. Cloud provider cost tools surface this directly:
 
 ```bash
 aws ce get-rightsizing-recommendation \
@@ -24,7 +24,7 @@ aws ce get-rightsizing-recommendation \
   --configuration '{"RecommendationTarget":"SAME_INSTANCE_FAMILY"}'
 ```
 
-In Kubernetes clusters specifically, pod resource requests are a frequent source of waste — a request set to `2` CPU "to be safe" when actual usage sits at 300m means the scheduler reserves capacity that's never used, inflating node count. Tools like the Vertical Pod Autoscaler in recommendation-only mode surface this gap without automatically applying changes:
+In Kubernetes clusters specifically, pod resource requests are a frequent source of waste. A request set to `2` CPU "to be safe" when actual usage sits at 300m means the scheduler reserves capacity that's never used, inflating node count. Tools like the Vertical Pod Autoscaler in recommendation-only mode surface this gap without automatically applying changes:
 
 ```yaml
 apiVersion: autoscaling.k8s.io/v1
@@ -42,7 +42,7 @@ spec:
 
 ## Commitment discounts for predictable baseline load
 
-For workloads with a stable, predictable floor — not the peak, the floor — reserved instances or savings plans trade a commitment for a substantial discount, often 30-50% versus on-demand pricing:
+For workloads with a stable, predictable floor (not the peak, the floor) reserved instances or savings plans trade a commitment for a substantial discount, often 30-50% versus on-demand pricing:
 
 ```bash
 aws ce get-savings-plans-purchase-recommendation \
@@ -51,7 +51,7 @@ aws ce get-savings-plans-purchase-recommendation \
   --payment-option NO_UPFRONT
 ```
 
-The key discipline is committing only to the floor, not the peak — sizing the commitment against your minimum sustained usage over the last few months, and covering the variable portion above that with on-demand or spot capacity. Over-committing based on a temporary traffic spike locks in cost for capacity you may not keep using.
+The key discipline is committing only to the floor, not the peak: sizing the commitment against your minimum sustained usage over the last few months, and covering the variable portion above that with on-demand or spot capacity. Over-committing based on a temporary traffic spike locks in cost for capacity you may not keep using.
 
 ## Spot instances for interruption-tolerant workloads
 
@@ -84,7 +84,7 @@ aws ce get-cost-and-usage \
   --group-by Type=DIMENSION,Key=USAGE_TYPE
 ```
 
-Grouping cost explorer output by usage type, rather than just by service, is usually what surfaces these — a line item for `DataTransfer-Regional-Bytes` that's a meaningful fraction of total EC2 spend is a signal worth investigating architecturally, not just accepting as a fixed cost of doing business.
+Grouping cost explorer output by usage type, rather than just by service, is usually what surfaces these. A line item for `DataTransfer-Regional-Bytes` that's a meaningful fraction of total EC2 spend is a signal worth investigating architecturally, not just accepting as a fixed cost of doing business.
 
 ## A worked example
 
@@ -100,7 +100,7 @@ FinOps dashboards nobody owns.
 
 ## When this is the wrong tool
 
-Cost cuts during an incident. Do not optimize a $20 sandbox. Premature Graviton rewrites without a perf test. If the product is unused, turn it off — that beats kube tuning. Negotiating enterprise discounts is not an engineer-only tactic. Avoid "move to serverless" as a cost story without measuring.
+Cost cuts during an incident. Do not optimize a $20 sandbox. Premature Graviton rewrites without a perf test. If the product is unused, turn it off: that beats kube tuning. Negotiating enterprise discounts is not an engineer-only tactic. Avoid "move to serverless" as a cost story without measuring.
 
 ## A worked failure mode
 

@@ -19,13 +19,13 @@ sources:
     url: "https://kafka.apache.org/documentation/streams/"
 ---
 
-Confluent's ksqlDB sits on Kafka Streams: a SQL layer that declares persistent queries — `CREATE STREAM`, `CREATE TABLE`, joins, windowed aggregations — and runs them as distributed stream processors that read and write topics. The pitch is that a data engineer can maintain a pipeline without compiling a Flink job. The reality is that SQL hides state stores, repartition topics, and watermarks until something is late, skewed, or reprocessed. Used well, ksqlDB is a fast path from topic to derived topic. Used as "Postgres on Kafka," it is a disappointment.
+Confluent's ksqlDB sits on Kafka Streams: a SQL layer that declares persistent queries — `CREATE STREAM`, `CREATE TABLE`, joins, windowed aggregations, and runs them as distributed stream processors that read and write topics. The pitch is that a data engineer can maintain a pipeline without compiling a Flink job. The reality is that SQL hides state stores, repartition topics, and watermarks until something is late, skewed, or reprocessed. Used well, ksqlDB is a fast path from topic to derived topic. Used as "Postgres on Kafka," it is a disappointment.
 
 ## Streams vs tables
 
 A stream is unbounded events. A table is the latest value per key (a changelog). That duality is Kafka Streams' core, and ksqlDB exposes it. `SELECT` from a table looks like a lookup; it is a materialized state store backed by a changelog topic. Restarts rebuild from the changelog (or from snapshots, depending on config). If you treat a table as a database without a compaction policy, the changelog grows without bound.
 
-Joins require co-partitioning. If two streams do not share the same key and partition count, ksqlDB will repartition — extra topics, extra latency. Windowed joins need grace periods. Late data after grace is dropped or sent to a dead letter, not magically included.
+Joins require co-partitioning. If two streams do not share the same key and partition count, ksqlDB will repartition: extra topics, extra latency. Windowed joins need grace periods. Late data after grace is dropped or sent to a dead letter, not magically included.
 
 ## Persistent queries are jobs
 

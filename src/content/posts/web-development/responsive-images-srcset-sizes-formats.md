@@ -12,7 +12,7 @@ tags:
   - Web Development
 ---
 
-Serving one image file to every device means either shipping a desktop-resolution image to a phone on a metered connection, or capping quality for everyone to keep mobile payloads reasonable. `srcset` and `sizes` let the browser make that decision itself, per device, using information — actual viewport width, pixel density, connection speed on some browsers — that isn't available at build time.
+Serving one image file to every device means either shipping a desktop-resolution image to a phone on a metered connection, or capping quality for everyone to keep mobile payloads reasonable. `srcset` and `sizes` let the browser make that decision itself, per device, using information (actual viewport width, pixel density, connection speed on some browsers) that isn't available at build time.
 
 ## srcset with width descriptors
 
@@ -32,11 +32,11 @@ The most common pattern describes several source files by their intrinsic width,
 />
 ```
 
-`sizes` is the part people skip, and skipping it breaks the whole mechanism — without it, the browser assumes the image renders at 100% viewport width and picks accordingly, which is wrong for anything narrower, like a half-width column on desktop. The `sizes` value above tells the browser: below 600px viewport, this image renders at full viewport width; below 1200px, at half; otherwise, a fixed 800px. The browser combines that with its own device pixel ratio and viewport width to pick the best-matching `srcset` candidate — you're not choosing the image, you're describing layout so the browser can choose correctly.
+`sizes` is the part people skip, and skipping it breaks the whole mechanism, without it, the browser assumes the image renders at 100% viewport width and picks accordingly, which is wrong for anything narrower, like a half-width column on desktop. The `sizes` value above tells the browser: below 600px viewport, this image renders at full viewport width; below 1200px, at half; otherwise, a fixed 800px. The browser combines that with its own device pixel ratio and viewport width to pick the best-matching `srcset` candidate. You're not choosing the image, you're describing layout so the browser can choose correctly.
 
 ## Density descriptors for fixed-size images
 
-When an image renders at a fixed CSS size regardless of viewport — an avatar, a logo — density descriptors (`1x`, `2x`) are simpler than width descriptors, since there's no layout variation to describe:
+When an image renders at a fixed CSS size regardless of viewport (an avatar, a logo) density descriptors (`1x`, `2x`) are simpler than width descriptors, since there's no layout variation to describe:
 
 ```html
 <img
@@ -78,7 +78,7 @@ img {
 <img src="below-fold.jpg" loading="lazy" alt="Supplementary chart" width="600" height="400" />
 ```
 
-`loading="lazy"` defers offscreen image requests until the user scrolls near them, native to the browser with no library required — reserve it for genuinely below-the-fold images, since applying it to a hero image or anything near the initial viewport delays a paint that should have started immediately, directly hurting Largest Contentful Paint.
+`loading="lazy"` defers offscreen image requests until the user scrolls near them, native to the browser with no library required: reserve it for genuinely below-the-fold images, since applying it to a hero image or anything near the initial viewport delays a paint that should have started immediately, directly hurting Largest Contentful Paint.
 
 ## A worked example
 
@@ -112,4 +112,4 @@ Tiny icons should be SVG or a sprite, not five raster srcsets. Do not srcset a 2
 
 Responsive images are the wrong tool for a 12kb SVG icon. Do not generate 20 variants for a tiny thumbnail. Use them when photographic bytes dominate LCP.
 
-A second, quieter failure is operational: the idea is copied from a talk into a path that has no rollback, no owner, and no metric that would show the invariant breaking. For "Responsive Images: srcset, sizes, and Modern Formats", that usually means a Friday deploy with production as the first realistic test. Write down the user-visible symptom, the invariant, and the revert before you scale the pattern. If revert is a data rewrite, you do not have a revert—you have a project. Practice the failure in staging with production-sized data at least once, or you will practice it on customers.
+A second, quieter failure is operational: the idea is copied from a talk into a path that has no rollback, no owner, and no metric that would show the invariant breaking. For "Responsive Images: srcset, sizes, and Modern Formats", that usually means a Friday deploy with production as the first realistic test. Write down the user-visible symptom, the invariant, and the revert before you scale the pattern. If revert is a data rewrite, you do not have a revert. You have a project. Practice the failure in staging with production-sized data at least once, or you will practice it on customers.

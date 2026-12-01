@@ -19,7 +19,7 @@ sources:
     url: "https://apple.github.io/coremltools/"
 ---
 
-A camera shutter cannot wait on a WAN round trip. Apple's on-device features — scene classification, on-device dictation pieces, image subject lifting, keyboard next-word — run through Core ML: a model package (`.mlmodel` / `.mlpackage`) compiled for the device, executed by a runtime that assigns operators to CPU, GPU (Metal), or the Neural Engine (ANE). `coremltools` converts from PyTorch or ONNX, with quantization and op-mapping as the actual work. The product bet is latency, privacy (pixels stay on device), and offline function. The engineering bet is that a converted graph will match training numerics closely enough that QA will not reject the feature.
+A camera shutter cannot wait on a WAN round trip. Apple's on-device features (scene classification, on-device dictation pieces, image subject lifting, keyboard next-word) run through Core ML: a model package (`.mlmodel` / `.mlpackage`) compiled for the device, executed by a runtime that assigns operators to CPU, GPU (Metal), or the Neural Engine (ANE). `coremltools` converts from PyTorch or ONNX, with quantization and op-mapping as the actual work. The product bet is latency, privacy (pixels stay on device), and offline function. The engineering bet is that a converted graph will match training numerics closely enough that QA will not reject the feature.
 
 ## Conversion is the product
 

@@ -34,7 +34,7 @@ Custom events should be **duration events** around a repository call, not a log 
 
 ## What to look at first in a dump
 
-GC pause events versus application threads parked. Allocation samples pointing at a deserializer. Socket read durations that match a dependency. Class loading in a hot loop (still happens). Virtual thread pinning shows up in more recent JFR event sets — if you are on Loom, use a JDK that records it.
+GC pause events versus application threads parked. Allocation samples pointing at a deserializer. Socket read durations that match a dependency. Class loading in a hot loop (still happens). Virtual thread pinning shows up in more recent JFR event sets: if you are on Loom, use a JDK that records it.
 
 JFR will not always give you a perfect wall-clock flame graph of native code. Mix tools. Do not run three profilers at once on the incident JVM without knowing they share signal (safepoints, signals).
 

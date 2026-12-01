@@ -20,7 +20,7 @@ A class is genuinely immutable only when all of the following hold:
 
 1. All fields are `final`.
 2. The class itself is `final`, or its constructors are otherwise not overridable in a way that breaks invariants.
-3. No method mutates state after construction — no setters, no in-place `add`/`remove`.
+3. No method mutates state after construction. No setters, no in-place `add`/`remove`.
 4. Any mutable object referenced by a field is either never exposed, or exposed only as a defensive copy.
 
 Condition 4 is where most "immutable" classes actually fail:
@@ -47,7 +47,7 @@ mutable.add("TOK");           // mutates the itinerary from outside, unnoticed
 trip.stops().add("PARIS");    // mutates it again, through the "immutable" object itself
 ```
 
-Both bugs come from the same root cause: never having made a copy. The fix is defensive copying at both boundaries — in and out.
+Both bugs come from the same root cause: never having made a copy. The fix is defensive copying at both boundaries, in and out.
 
 ```java
 public final class Itinerary {
@@ -63,7 +63,7 @@ public final class Itinerary {
 }
 ```
 
-`List.copyOf` both copies and wraps the result in an unmodifiable view, so any attempt to mutate it later — from either direction — throws `UnsupportedOperationException` immediately instead of corrupting state silently.
+`List.copyOf` both copies and wraps the result in an unmodifiable view, so any attempt to mutate it later, from either direction, throws `UnsupportedOperationException` immediately instead of corrupting state silently.
 
 ## Records Don't Automatically Solve This
 
@@ -77,7 +77,7 @@ public record Itinerary(List<String> stops) {
 }
 ```
 
-Without that compact constructor, `new Itinerary(mutableList).stops()` returns the same mutable list the caller passed in, and the record's immutability is cosmetic — the fields can't be reassigned, but the object graph underneath one of them still can be mutated freely.
+Without that compact constructor, `new Itinerary(mutableList).stops()` returns the same mutable list the caller passed in, and the record's immutability is cosmetic. The fields can't be reassigned, but the object graph underneath one of them still can be mutated freely.
 
 ## Why This Is Worth the Effort
 
@@ -92,7 +92,7 @@ The thread-safety benefit alone is usually the strongest argument in a service h
 
 ## A Practical Default
 
-For value objects — configuration, DTOs, domain value types — default to immutable and require a specific reason to introduce mutability, rather than the other way around. Use `List.copyOf`, `Map.copyOf`, and `Set.copyOf` at construction boundaries as a habit, not an afterthought reached for only after a bug report. The cost is a handful of copy calls; the payoff is an entire category of concurrency and aliasing bugs that simply can't happen.
+For value objects (configuration, DTOs, domain value types) default to immutable and require a specific reason to introduce mutability, rather than the other way around. Use `List.copyOf`, `Map.copyOf`, and `Set.copyOf` at construction boundaries as a habit, not an afterthought reached for only after a bug report. The cost is a handful of copy calls; the payoff is an entire category of concurrency and aliasing bugs that simply can't happen.
 
 ## A worked example
 
@@ -108,4 +108,4 @@ Calling it immutable because there is no setter but a `getMap()` returns the raw
 
 ## When this is the wrong tool
 
-A 1 GB buffer you cannot copy. Entities with JPA identity and dirty checking. Builders for two fields. If performance requires mutation in a hot loop, mutate locally then publish an immutable result. Do not freeze objects that are DTOs for a single thread. Kotlin `data class` val is a different language's tool — in Java, records cover many cases.
+A 1 GB buffer you cannot copy. Entities with JPA identity and dirty checking. Builders for two fields. If performance requires mutation in a hot loop, mutate locally then publish an immutable result. Do not freeze objects that are DTOs for a single thread. Kotlin `data class` val is a different language's tool, in Java, records cover many cases.

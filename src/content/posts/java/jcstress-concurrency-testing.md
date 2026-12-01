@@ -43,7 +43,7 @@ If you mark `v` volatile, `1, 0` should disappear. That is the whole methodology
 
 Use the jcstress fat jar or the Maven plugin. Run on the CPU you care about (AArch64 and x64 reorder differently). Do not run under a tiny `-Xint` only; you want C2 compiled actors. Interpret `INTERESTING` outcomes as "the harness saw something you should classify." Flaky forbidden outcomes are still bugs.
 
-jcstress is a poor fit for "this servlet should return 200." It is a good fit for custom concurrent queues, object pools, lazy init, and any `Unsafe`/`VarHandle` you were dared to write. If you only use `ConcurrentHashMap` and `synchronized`, you may never need it — until you write a cache with a plain `HashMap` and a boolean flag.
+jcstress is a poor fit for "this servlet should return 200." It is a good fit for custom concurrent queues, object pools, lazy init, and any `Unsafe`/`VarHandle` you were dared to write. If you only use `ConcurrentHashMap` and `synchronized`, you may never need it: until you write a cache with a plain `HashMap` and a boolean flag.
 
 ## Complementary tools
 

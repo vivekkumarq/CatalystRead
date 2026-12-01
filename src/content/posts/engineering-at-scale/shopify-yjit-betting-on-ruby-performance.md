@@ -20,9 +20,9 @@ Rewrites of a mature, revenue-critical monolith carry enormous risk: months or y
 
 ## Building a JIT that respects how Ruby is actually written
 
-YJIT takes a "lazy basic block versioning" approach: it compiles small units of code incrementally as they actually execute, specializing compiled code for the types and shapes it observes at runtime, and falling back gracefully when assumptions don't hold. This mattered because Rails applications lean heavily on Ruby's dynamic features — method_missing, metaprogramming, monkey-patched core classes — that make aggressive, whole-program optimization difficult. Instead of trying to out-clever those patterns, YJIT was tuned against production-representative benchmarks pulled from real Rails applications, including Shopify's own.
+YJIT takes a "lazy basic block versioning" approach: it compiles small units of code incrementally as they actually execute, specializing compiled code for the types and shapes it observes at runtime, and falling back gracefully when assumptions don't hold. This mattered because Rails applications lean heavily on Ruby's dynamic features (method_missing, metaprogramming, monkey-patched core classes) that make aggressive, whole-program optimization difficult. Instead of trying to out-clever those patterns, YJIT was tuned against production-representative benchmarks pulled from real Rails applications, including Shopify's own.
 
-YJIT shipped as experimental in Ruby 3.1 and became production-ready enough that Shopify turned it on for its own storefront and checkout traffic, reporting meaningful reductions in response times and infrastructure needs without touching application code. Because it lived upstream in CRuby rather than as a Shopify-only fork, every Rails shop running a modern Ruby version got the same speedup for free — a deliberate choice to fix the ecosystem rather than build a private advantage.
+YJIT shipped as experimental in Ruby 3.1 and became production-ready enough that Shopify turned it on for its own storefront and checkout traffic, reporting meaningful reductions in response times and infrastructure needs without touching application code. Because it lived upstream in CRuby rather than as a Shopify-only fork, every Rails shop running a modern Ruby version got the same speedup for free. A deliberate choice to fix the ecosystem rather than build a private advantage.
 
 ```ruby
 # No application code changes needed —
@@ -45,7 +45,7 @@ The concrete failure mode is enabling the JIT globally, watching average CPU dro
 
 ## What you can borrow
 
-- Before rewriting a critical system in a "faster" language, measure whether the actual bottleneck is the language or the architecture around it — often it's the latter.
+- Before rewriting a critical system in a "faster" language, measure whether the actual bottleneck is the language or the architecture around it, often it's the latter.
 - Investing upstream, in the language or framework your stack depends on, can pay off broader than a private fork or workaround.
 - Benchmark against your own representative workloads, not synthetic suites; dynamic languages behave very differently under real metaprogramming-heavy code.
 - Treat performance work as continuous infrastructure with its own roadmap, not a single project with a finish line.

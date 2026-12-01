@@ -57,4 +57,4 @@ Report mean accepted length, target forwards per output token, and end-to-end ms
 - Track mean accepted tokens as the health metric.
 - Colocate a compatible drafter; tokenizer and template are part of compatibility.
 - Use speculation on latency-bound, small-batch decode, not as a universal throughput hammer.
-- Skip it when a well-distilled 7B already meets quality — serving one model is simpler.
+- Skip it when a well-distilled 7B already meets quality: serving one model is simpler.

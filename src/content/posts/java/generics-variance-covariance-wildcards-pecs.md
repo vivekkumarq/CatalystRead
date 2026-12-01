@@ -12,11 +12,11 @@ tags:
   - API Design
 ---
 
-`List<? extends Number>` and `List<? super Number>` look nearly identical and mean almost opposite things, which is why wildcard generics have a reputation for being the part of Java's type system developers memorize a rule for rather than truly reason about. The rule — PECS, "Producer Extends, Consumer Super" — is genuinely mechanical once the underlying problem is clear, and it's worth understanding the problem before the mnemonic.
+`List<? extends Number>` and `List<? super Number>` look nearly identical and mean almost opposite things, which is why wildcard generics have a reputation for being the part of Java's type system developers memorize a rule for rather than truly reason about. The rule (PECS, "Producer Extends, Consumer Super") is genuinely mechanical once the underlying problem is clear, and it's worth understanding the problem before the mnemonic.
 
 ## Why List<Integer> Isn't a List<Number>
 
-The instinct that `List<Integer>` should be usable wherever `List<Number>` is expected feels obviously safe — every `Integer` is a `Number`. But Java generics are deliberately *invariant* by default: `List<Integer>` is not a subtype of `List<Number>`, and the reason is mutation.
+The instinct that `List<Integer>` should be usable wherever `List<Number>` is expected feels obviously safe. Every `Integer` is a `Number`. But Java generics are deliberately *invariant* by default: `List<Integer>` is not a subtype of `List<Number>`, and the reason is mutation.
 
 ```java
 List<Integer> ints = new ArrayList<>();
@@ -28,7 +28,7 @@ If that assignment were legal, the second line would insert a `Double` into what
 
 ## Producer Extends: Reading Safely
 
-`? extends T` means "some unknown subtype of T" — you can safely *read* a `T` out of it (every element genuinely is at least a `T`), but you cannot safely *add* to it, because the compiler doesn't know the concrete type and any object you'd add might not match it.
+`? extends T` means "some unknown subtype of T". You can safely *read* a `T` out of it (every element genuinely is at least a `T`), but you cannot safely *add* to it, because the compiler doesn't know the concrete type and any object you'd add might not match it.
 
 ```java
 static double sum(List<? extends Number> numbers) {
@@ -46,7 +46,7 @@ sum(List.of(1.5, 2.5));      // List<Double> accepted too
 
 ## Consumer Super: Writing Safely
 
-`? super T` means "some unknown supertype of T" — the reverse trade-off. You can safely *add* a `T` (any supertype's list can legally hold a `T`), but reading gives you only `Object`, since the compiler doesn't know how far up the hierarchy the actual type sits.
+`? super T` means "some unknown supertype of T". The reverse trade-off. You can safely *add* a `T` (any supertype's list can legally hold a `T`), but reading gives you only `Object`, since the compiler doesn't know how far up the hierarchy the actual type sits.
 
 ```java
 static void addNumbers(List<? super Integer> list) {
@@ -73,7 +73,7 @@ addNumbers(numbers);   // List<Number> accepted, since Number is a supertype of 
 public static <T> void copy(List<? super T> dest, List<? extends T> src)
 ```
 
-`src` only ever gets read from — it's a producer of `T`, so `extends`. `dest` only ever gets written to — it's a consumer of `T`, so `super`. Once you're naming parameters by the role they play (does this argument hand data *out*, or take data *in*?) rather than trying to reason about subtyping directly, PECS stops being a mnemonic you look up and becomes the obvious shape of the method signature.
+`src` only ever gets read from. It's a producer of `T`, so `extends`. `dest` only ever gets written to. It's a consumer of `T`, so `super`. Once you're naming parameters by the role they play (does this argument hand data *out*, or take data *in*?) rather than trying to reason about subtyping directly, PECS stops being a mnemonic you look up and becomes the obvious shape of the method signature.
 
 ## A worked example
 
@@ -89,7 +89,7 @@ Raw types. `List<List<?>>` confusion. Arrays of parameterized types. `Class<T>` 
 
 ## When this is the wrong tool
 
-If all types are the same concrete class, skip wildcards. Reflection-heavy code will fight generics. Do not PECS a public API into unreadability for one call site. Kotlin declaration-site variance is not Java — do not copy the syntax. If you need heterogeneous trees, visitors or sealed types may be clearer than `?`.
+If all types are the same concrete class, skip wildcards. Reflection-heavy code will fight generics. Do not PECS a public API into unreadability for one call site. Kotlin declaration-site variance is not Java: do not copy the syntax. If you need heterogeneous trees, visitors or sealed types may be clearer than `?`.
 
 ## A worked failure mode
 

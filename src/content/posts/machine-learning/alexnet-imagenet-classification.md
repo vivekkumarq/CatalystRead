@@ -47,7 +47,7 @@ You train AlexNet-sized dense heads on 2k images. It memorizes. The 2012 system 
 
 ## What a 2012 winner still teaches a 2026 team
 
-AlexNet's depth is modest by ResNet standards, but the jump versus hand-crafted features was a systems jump: GPUs, ReLU, dropout, and a dataset that could feed them. If your current project is stuck on features you engineered by hand, the 2012 lesson is to put capacity next to data and regularization, not to clone five conv layers. Conversely, if you already have a pretrained 2024 encoder, reimplementing AlexNet for production vision is nostalgia. Use the paper in postmortems when someone proposes a shallow custom net with no aug on a million images — that is leaving the 2012 trick on the table.
+AlexNet's depth is modest by ResNet standards, but the jump versus hand-crafted features was a systems jump: GPUs, ReLU, dropout, and a dataset that could feed them. If your current project is stuck on features you engineered by hand, the 2012 lesson is to put capacity next to data and regularization, not to clone five conv layers. Conversely, if you already have a pretrained 2024 encoder, reimplementing AlexNet for production vision is nostalgia. Use the paper in postmortems when someone proposes a shallow custom net with no aug on a million images: that is leaving the 2012 trick on the table.
 
 Local response normalization is a museum piece. Do not add it because it appears in a diagram you copied from a tutorial.
 

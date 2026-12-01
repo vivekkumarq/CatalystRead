@@ -31,7 +31,7 @@ Tooltips, dropdowns, and teaching callouts used to mean `getBoundingClientRect` 
 }
 ```
 
-`position-area` (and earlier `anchor-center` style APIs — check the shipped syntax) describe which side to sit on. **Fallbacks** (`position-try-fallbacks` / `@position-try`) flip to `top` when the viewport clips the bottom. That is the feature you used Popper.js for.
+`position-area` (and earlier `anchor-center` style APIs: check the shipped syntax) describe which side to sit on. **Fallbacks** (`position-try-fallbacks` / `@position-try`) flip to `top` when the viewport clips the bottom. That is the feature you used Popper.js for.
 
 Anchors can be implicit with `anchor=""` attributes in HTML for popover APIs in some implementations. Pair with **Popover** (`popover=`) so top-layer and light dismiss work.
 
@@ -45,4 +45,4 @@ Browser support is rolling. Provide a JS positioning fallback for older engines,
 
 Positioning is not keyboard behavior. Focus trap, aria-expanded, and Escape are still yours (or the Popover API's). A visually anchored tooltip that is not in DOM order can confuse reading sequence; prefer `popover` semantics.
 
-Read the CSSWG draft's examples and MDN for the properties your target browsers ship. Then delete a `resize` listener that only exists to move a tooltip. If it still janks, you are measuring for a reason the CSS model doesn't cover yet — not because anchor positioning is fake. The loop was the smell.
+Read the CSSWG draft's examples and MDN for the properties your target browsers ship. Then delete a `resize` listener that only exists to move a tooltip. If it still janks, you are measuring for a reason the CSS model doesn't cover yet, not because anchor positioning is fake. The loop was the smell.

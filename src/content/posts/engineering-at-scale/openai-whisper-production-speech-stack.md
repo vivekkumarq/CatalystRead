@@ -20,7 +20,7 @@ sources:
     url: "https://github.com/openai/whisper"
 ---
 
-Automatic speech recognition used to mean a carefully licensed corpus and a model that broke on accents, noise, and languages it had never been funded to collect. OpenAI's Whisper trained an encoder-decoder Transformer on hundreds of thousands of hours of weakly labeled web audio — transcripts of varying quality, many languages, messy conditions — and showed that scale plus diversity beat a lot of specialist architecture for robustness. The 2022 paper, and the open weights that followed, made "good enough transcription" a library import. Production stacks then discovered that a research forward-pass is not a product: files are hours long, users want streaming captions, timestamps drift, and hallucination on silence is a support ticket.
+Automatic speech recognition used to mean a carefully licensed corpus and a model that broke on accents, noise, and languages it had never been funded to collect. OpenAI's Whisper trained an encoder-decoder Transformer on hundreds of thousands of hours of weakly labeled web audio (transcripts of varying quality, many languages, messy conditions) and showed that scale plus diversity beat a lot of specialist architecture for robustness. The 2022 paper, and the open weights that followed, made "good enough transcription" a library import. Production stacks then discovered that a research forward-pass is not a product: files are hours long, users want streaming captions, timestamps drift, and hallucination on silence is a support ticket.
 
 ## Weak supervision is a data pipeline
 
@@ -30,7 +30,7 @@ The open weights created a fork in serving: call OpenAI's API, or run `whisper` 
 
 ## Chunking, timestamps, and the silence hallucination
 
-Long-form audio is sliced. Naive slicing cuts words; overlapping windows and VAD (voice activity detection) are the usual repair. Whisper's timestamp tokens help alignment but can fail on music, overlapping speakers, and long pauses. A known failure is emitting plausible sentences when the input is silence or hum — the decoder language model prior winning over acoustics. Production systems add energy gates, repetition detection, and sometimes a second pass. Word-error-rate on LibriSpeech will not catch that.
+Long-form audio is sliced. Naive slicing cuts words; overlapping windows and VAD (voice activity detection) are the usual repair. Whisper's timestamp tokens help alignment but can fail on music, overlapping speakers, and long pauses. A known failure is emitting plausible sentences when the input is silence or hum. The decoder language model prior winning over acoustics. Production systems add energy gates, repetition detection, and sometimes a second pass. Word-error-rate on LibriSpeech will not catch that.
 
 Latency requirements split the design. Offline meeting notes can use large models and beam search. Live captions need streaming or small models, partial hypotheses, and a UI that can revise. Punctuation and inverse text normalization (numbers, dates) are often a separate layer; raw Whisper output is not what a legal transcript should look like.
 

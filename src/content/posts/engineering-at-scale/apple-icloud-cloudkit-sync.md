@@ -31,7 +31,7 @@ A CloudKit private database is per iCloud account. Custom zones let you group re
 
 Shared databases and CKShare let a user grant access to a record subgraph. That is a permissions product: revocation, participant lists, and the difference between public database (app-wide, carefully used) and private. Abuse of the public database is why Apple rate-limits and why "just put it in public" is not a backend strategy.
 
-Quotas and privacy are the operational frame. Developers do not get a dump of all users' private data — by design. Debugging sync therefore depends on device logs, CloudKit Dashboard for development containers, and user-initiated reports. Production incidents are often schema changes (adding a field is easy; changing a type or index is not) and notification storms. Subscriptions that fire too broadly wake millions of devices.
+Quotas and privacy are the operational frame. Developers do not get a dump of all users' private data, by design. Debugging sync therefore depends on device logs, CloudKit Dashboard for development containers, and user-initiated reports. Production incidents are often schema changes (adding a field is easy; changing a type or index is not) and notification storms. Subscriptions that fire too broadly wake millions of devices.
 
 The mid-size steal if you are not on Apple's stack: structured records with incremental tokens, push invalidation, and explicit conflict tags beat "the whole JSON document is the file." If you are on Apple's stack: treat CloudKit as a database with offline merge, not as a fire-and-forget disk in the sky.
 

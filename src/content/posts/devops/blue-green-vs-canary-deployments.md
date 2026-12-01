@@ -12,7 +12,85 @@ tags:
   - Infrastructure
 ---
 
-Both blue-green and canary deployments exist to solve the same underlying problem — releasing new code without a hard cutover that instantly exposes every user to a bad build — but they trade off risk exposure, infrastructure cost, and rollback speed in different ways. Picking between them isn't about which is "more modern"; it's about which failure mode you're more willing to accept.
+Both blue-green and canary deployments exist to solve the same underlying problem (releasing new code without a hard cutover that instantly exposes every user to a bad build) but they trade off risk exposure, infrastructure cost, and rollback speed in different ways. Picking between them isn't about which is "more modern"; it's about which failure mode you're more willing to accept.
+
+```flow
+{
+ "title": "A canary release",
+ "metrics": [
+  "Traffic on v2",
+  "Error rate"
+ ],
+ "nodes": {
+  "u": "👥 Users@0,50",
+  "lb": "⚖️ Router@40,50",
+  "v1": "🖥️ v1@90,12",
+  "v2": "🖥️ v2@90,88"
+ },
+ "steps": [
+  {
+   "t": "Everything on v1",
+   "s": "All traffic goes to the current version.",
+   "go": [
+    [
+     "u>lb"
+    ],
+    [
+     "lb>v1: 100%"
+    ]
+   ],
+   "m": {
+    "Traffic on v2": "0%",
+    "Error rate": "0.1%"
+   }
+  },
+  {
+   "t": "Send 5% to v2",
+   "s": "Deploy v2 next to v1 and route a small slice of users to it.",
+   "go": [
+    [
+     "lb>v1: 95%",
+     "lb>v2: 5%"
+    ]
+   ],
+   "m": {
+    "Traffic on v2": "5%"
+   }
+  },
+  {
+   "t": "Errors climb",
+   "tag": "problem",
+   "s": "v2's error rate jumps. Only 5% of users are affected.",
+   "note": {
+    "v2": "!errors"
+   },
+   "m": {
+    "Error rate": "!2.4%"
+   }
+  },
+  {
+   "t": "Roll back in seconds",
+   "tag": "fix",
+   "s": "Send all traffic back to v1. No redeploy needed.",
+   "go": [
+    [
+     "lb>v1: 100%"
+    ]
+   ],
+   "m": {
+    "Traffic on v2": "0%",
+    "Error rate": "+0.1%"
+   }
+  },
+  {
+   "t": "Blue-green, by contrast",
+   "tag": "result",
+   "s": "Blue-green switches 100% at once to a full second environment. Faster switch, but no gradual check.",
+   "k": "Canary limits how many users a bad release can reach."
+  }
+ ]
+}
+```
 
 ## Blue-green: instant cutover, instant rollback
 
@@ -33,7 +111,7 @@ spec:
       targetPort: 8080
 ```
 
-The appeal is rollback speed: if green misbehaves, flipping the selector back to blue is immediate, with zero redeploy time, because blue never stopped running. The cost is that you're running two full production-sized environments simultaneously during every release, which roughly doubles compute spend for the deployment window and complicates anything stateful — database migrations in particular need to be backward-compatible with both versions until the cutover completes.
+The appeal is rollback speed: if green misbehaves, flipping the selector back to blue is immediate, with zero redeploy time, because blue never stopped running. The cost is that you're running two full production-sized environments simultaneously during every release, which roughly doubles compute spend for the deployment window and complicates anything stateful: database migrations in particular need to be backward-compatible with both versions until the cutover completes.
 
 ## Canary: gradual exposure, gradual confidence
 
@@ -57,15 +135,15 @@ spec:
       stableService: api-stable
 ```
 
-Argo Rollouts (or similar controllers for other platforms) can wire this to automated analysis — querying Prometheus for the canary's error rate at each step and aborting the rollout automatically if it exceeds a threshold, without a human needing to watch a dashboard in real time.
+Argo Rollouts (or similar controllers for other platforms) can wire this to automated analysis: querying Prometheus for the canary's error rate at each step and aborting the rollout automatically if it exceeds a threshold, without a human needing to watch a dashboard in real time.
 
-The trade-off is exposure time and complexity: a bad canary still affects some percentage of real users during the ramp-up window, and rollback isn't instantaneous — it means shifting weight back to zero, which can take a few minutes rather than one atomic switch. Canary also requires request-level routing granularity (a service mesh or ingress controller that supports weighted traffic splitting), which blue-green doesn't need at all.
+The trade-off is exposure time and complexity: a bad canary still affects some percentage of real users during the ramp-up window, and rollback isn't instantaneous. It means shifting weight back to zero, which can take a few minutes rather than one atomic switch. Canary also requires request-level routing granularity (a service mesh or ingress controller that supports weighted traffic splitting), which blue-green doesn't need at all.
 
 ## When each one actually fits
 
-Blue-green suits services where a bad deploy is catastrophic and needs to be reversible in seconds — payment processing, authentication — and where the infrastructure cost of running two full environments is acceptable. It's a poor fit for services with expensive-to-duplicate state, like a large stateful cache that would need to be warmed twice.
+Blue-green suits services where a bad deploy is catastrophic and needs to be reversible in seconds (payment processing, authentication) and where the infrastructure cost of running two full environments is acceptable. It's a poor fit for services with expensive-to-duplicate state, like a large stateful cache that would need to be warmed twice.
 
-Canary suits high-traffic services where a statistically meaningful signal (error rate, latency percentiles) can be gathered from a small slice of traffic quickly, and where the team has invested in the traffic-splitting and automated-analysis tooling to make the ramp-up actually safer than a straight cutover, not just slower. For a low-traffic internal service, a 10% canary might see so few requests that a genuine regression doesn't show up as statistically significant until it's already at 100% weight — in that case, blue-green's clean binary switch is often the more honest safety mechanism.
+Canary suits high-traffic services where a statistically meaningful signal (error rate, latency percentiles) can be gathered from a small slice of traffic quickly, and where the team has invested in the traffic-splitting and automated-analysis tooling to make the ramp-up actually safer than a straight cutover, not just slower. For a low-traffic internal service, a 10% canary might see so few requests that a genuine regression doesn't show up as statistically significant until it's already at 100% weight, in that case, blue-green's clean binary switch is often the more honest safety mechanism.
 
 Plenty of mature platforms run both: blue-green for a handful of critical, stateful services, canary for the high-volume stateless ones where gradual exposure actually earns its complexity.
 

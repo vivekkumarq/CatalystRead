@@ -12,7 +12,7 @@ tags:
   - Performance
 ---
 
-Most frontend work should stay on message passing: `postMessage`, structured clone, transferable `ArrayBuffer`. SharedArrayBuffer exists for the remaining cases — audio graphs, WASM heaps, codecs, lock-free ring buffers — where copying every frame is the bottleneck. It is also how you accidentally invent data races in a language that spent years pretending threads were not its problem.
+Most frontend work should stay on message passing: `postMessage`, structured clone, transferable `ArrayBuffer`. SharedArrayBuffer exists for the remaining cases (audio graphs, WASM heaps, codecs, lock-free ring buffers) where copying every frame is the bottleneck. It is also how you accidentally invent data races in a language that spent years pretending threads were not its problem.
 
 ## Isolation first, then the headers
 
@@ -34,7 +34,7 @@ Atomics.wait(i32, 0, 0); // park until not 0
 const ready = Atomics.load(i32, 0);
 ```
 
-`wait` on the main thread is forbidden for good reason — it would freeze the page. Use `waitAsync` or keep waiting on a worker.
+`wait` on the main thread is forbidden for good reason. It would freeze the page. Use `waitAsync` or keep waiting on a worker.
 
 ## A mutex you can actually review
 
@@ -46,7 +46,7 @@ Use shared memory when profiling said copies were the tax. Use messages when a r
 
 ## A worked SPSC ring
 
-Producer worker writes samples into a `Float32Array` view on SAB. Head and tail are `Int32` indexes updated with `Atomics`. Producer advances tail after the payload is written; consumer waits with `Atomics.wait` on a seq word, then `load`s tail, copies a chunk out, advances head, `notify`s the producer if the buffer was full. No mutex. Two producers on the same ring is undefined — that is the “single” in SPSC.
+Producer worker writes samples into a `Float32Array` view on SAB. Head and tail are `Int32` indexes updated with `Atomics`. Producer advances tail after the payload is written; consumer waits with `Atomics.wait` on a seq word, then `load`s tail, copies a chunk out, advances head, `notify`s the producer if the buffer was full. No mutex. Two producers on the same ring is undefined: that is the “single” in SPSC.
 
 Document byte offsets in one comment block. Tests should run two workers in Node (`worker_threads`) with a deterministic fill pattern and assert no torn reads (a sequence number next to the payload, or wrap the payload in a checksum for the test).
 
@@ -64,7 +64,7 @@ Document byte offsets in one comment block. Tests should run two workers in Node
 
 ## When not to use SAB
 
-UI state, Redux stores, DOM nodes — message passing. Anything where a race is a security or money bug and you have not written a memory-model review. If copies of 128-byte messages are not in the profile, skip shared memory. If you cannot set isolation headers because of third-party iframes, you do not have SAB in the browser; use workers + transferables.
+UI state, Redux stores, DOM nodes: message passing. Anything where a race is a security or money bug and you have not written a memory-model review. If copies of 128-byte messages are not in the profile, skip shared memory. If you cannot set isolation headers because of third-party iframes, you do not have SAB in the browser; use workers + transferables.
 
 ## Review checklist
 
@@ -81,4 +81,4 @@ A SAB is used as a lock without `Atomics.wait`/`notify`; a spin loop burns a cor
 
 SharedArrayBuffer is the wrong tool for passing JSON to a worker; `postMessage` is enough. Do not invent a mutex if a queue message would do. Use SAB for high-rate numeric pipelines you can prove correct.
 
-A worked anti-pattern: the team ships the architecture, then staffs it like a toy. "SharedArrayBuffer and Atomics: Shared Memory Without Inventing a Mutex Wrong" needs boring operations—backups, timeouts, ownership, and a budget for the tax the idea always charges (compaction, replay, dual writes, extra latency, extra types). Unstaffed taxes come due at 2am. Put the tax in the design doc's cost section. If leadership wants the benefit without the tax, the honest answer is a smaller idea, not a heroic on-call rotation.
+A worked anti-pattern: the team ships the architecture, then staffs it like a toy. "SharedArrayBuffer and Atomics: Shared Memory Without Inventing a Mutex Wrong" needs boring operations, backups, timeouts, ownership, and a budget for the tax the idea always charges (compaction, replay, dual writes, extra latency, extra types). Unstaffed taxes come due at 2am. Put the tax in the design doc's cost section. If leadership wants the benefit without the tax, the honest answer is a smaller idea, not a heroic on-call rotation.

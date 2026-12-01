@@ -16,13 +16,13 @@ sources:
     url: "https://arxiv.org/abs/1506.02640"
 ---
 
-R-CNN-family detectors proposed regions, then classified them. YOLO said: divide the image into an S×S grid, let each cell predict bounding boxes and class scores in one forward pass, train with a multi-part loss on box coordinates, objectness, and classification. Redmon et al. optimized for real-time — 45 FPS in the original paper's setting — and accepted that a coarse grid struggles with small objects and unusual aspect ratios.
+R-CNN-family detectors proposed regions, then classified them. YOLO said: divide the image into an S×S grid, let each cell predict bounding boxes and class scores in one forward pass, train with a multi-part loss on box coordinates, objectness, and classification. Redmon et al. optimized for real-time (45 FPS in the original paper's setting) and accepted that a coarse grid struggles with small objects and unusual aspect ratios.
 
 That trade is the paper. If you need every distant pedestrian, a two-stage detector or a later multi-scale YOLO may win. If you need a camera loop on an embedded GPU, single-shot grid detection is still the shape of the solution, even if the 2016 backbone is gone.
 
 ## The loss is a pile of heuristics
 
-Coordinates, sqrt-of-width tricks, objectness versus class, λ weights for box vs empty cells — the original loss is a carefully unbalanced sum because most cells are empty. If you reimplement YOLO and "simplify to cross-entropy," you will train a classifier that ignores boxes. Read the loss section like production code.
+Coordinates, sqrt-of-width tricks, objectness versus class, λ weights for box vs empty cells. The original loss is a carefully unbalanced sum because most cells are empty. If you reimplement YOLO and "simplify to cross-entropy," you will train a classifier that ignores boxes. Read the loss section like production code.
 
 Non-max suppression is part of the system. The net's many overlapping boxes are not a bug. If you skip NMS, you will count three people. If you NMS too aggressively, you will merge two. Thresholds belong in the eval, not only in a demo GIF.
 

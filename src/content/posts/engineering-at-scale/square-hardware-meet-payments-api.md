@@ -23,7 +23,7 @@ Most payments APIs assume a browser or a server. Square's original trick was a p
 
 ## The reader is an untrusted, intermittent computer
 
-A Square reader captures PAN data in a PCI-shaped boundary, encrypts it, and hands a payload to the POS app, which should never see raw card numbers. That payload is not a completed payment. It is an intent that the cloud and the acquiring stack must authorize. Offline mode — store-and-forward when the cafe has no uplink — is a product feature that is also a risk feature. You have taken on deferred authorization. Declines that happen later are a merchant-education problem and a ledger problem.
+A Square reader captures PAN data in a PCI-shaped boundary, encrypts it, and hands a payload to the POS app, which should never see raw card numbers. That payload is not a completed payment. It is an intent that the cloud and the acquiring stack must authorize. Offline mode (store-and-forward when the cafe has no uplink) is a product feature that is also a risk feature. You have taken on deferred authorization. Declines that happen later are a merchant-education problem and a ledger problem.
 
 Firmware versions fragment the fleet. A protocol change between reader and app must be backward compatible or you brick a farmer's market on Saturday. Square's developer docs for Readers and Terminal APIs exist because third-party POS software is now in that handshake. The hardware is a platform.
 
@@ -37,7 +37,7 @@ Inventory and catalog sync sit next to payments because a coffee shop thinks in 
 
 The concrete failure is a client that treats a reader timeout as a failure and starts a new payment without the same idempotency key. The cardholder sees two holds. Mid-size steal: one client-generated idempotency key for the whole tap-to-completion lifecycle, stored on device before the reader is invoked, surviving app restart.
 
-Operational gotcha: offline queues that never drain, then dump a day's charges into the network at once and trip velocity fraud rules — including Square's own. Pace the replay. Another is clock skew on the device so "offline authorized at 2 a.m." looks fraudulent. Use server time as soon as you reconnect. Firmware that allows a debug interface in production readers is a PCI incident. Signed firmware and a rollback plan matter as much as API versioning. If you build hardware+API, run a lab that includes packet loss to the cloud, BLE flakiness, and a killed app mid-tap. Contract tests between firmware and API schemas belong in CI. Do not let the POS invent a second payment identifier that support cannot search. The dashboard should find the charge by the same id the receipt shows.
+Operational gotcha: offline queues that never drain, then dump a day's charges into the network at once and trip velocity fraud rules, including Square's own. Pace the replay. Another is clock skew on the device so "offline authorized at 2 a.m." looks fraudulent. Use server time as soon as you reconnect. Firmware that allows a debug interface in production readers is a PCI incident. Signed firmware and a rollback plan matter as much as API versioning. If you build hardware+API, run a lab that includes packet loss to the cloud, BLE flakiness, and a killed app mid-tap. Contract tests between firmware and API schemas belong in CI. Do not let the POS invent a second payment identifier that support cannot search. The dashboard should find the charge by the same id the receipt shows.
 
 ## What you can borrow
 

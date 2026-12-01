@@ -23,13 +23,13 @@ Software can encrypt. Software can also be paged, debugged, and exploited. Apple
 
 ## A second computer with a smaller job
 
-The Enclave boots from its own signed firmware. It has a unique UID that even Apple's factories are designed not to extract; device keys are derived from it. Biometric templates live in the Enclave, not as images in iOS shared memory. A match is a yes/no (plus some retry counters) sent to policy: after too many failures, require passcode. The passcode itself is entangled with the UID so a dumped NAND from a locked phone is not a brute-force-friendly blob on a cluster — attempts must go through the Enclave's rate limiting.
+The Enclave boots from its own signed firmware. It has a unique UID that even Apple's factories are designed not to extract; device keys are derived from it. Biometric templates live in the Enclave, not as images in iOS shared memory. A match is a yes/no (plus some retry counters) sent to policy: after too many failures, require passcode. The passcode itself is entangled with the UID so a dumped NAND from a locked phone is not a brute-force-friendly blob on a cluster: attempts must go through the Enclave's rate limiting.
 
 Developers meet this via the Keychain and CryptoTokenKit: access-control flags (`biometryCurrentSet`, `thisDeviceOnly`) become instructions to the Enclave. `thisDeviceOnly` items do not restore to a new phone, which surprises product managers and delights incident responders. Getting those flags wrong is how a backup becomes a key-exfiltration path.
 
 ## Threat model and the things it does not stop
 
-The Enclave does not make a malicious app harmless. It gates keys; it does not review your URLSession. It does not stop a user who unlocks the phone and is then coerced. It does not make iCloud Keychain's *escrow* story simple — that is a separate, carefully designed protocol involving HSM-backed escrow in Apple's data centers, also documented in the security guide. Conflating "Secure Enclave on device" with "all Apple accounts are unrecoverable" is a category error.
+The Enclave does not make a malicious app harmless. It gates keys; it does not review your URLSession. It does not stop a user who unlocks the phone and is then coerced. It does not make iCloud Keychain's *escrow* story simple: that is a separate, carefully designed protocol involving HSM-backed escrow in Apple's data centers, also documented in the security guide. Conflating "Secure Enclave on device" with "all Apple accounts are unrecoverable" is a category error.
 
 Side channels, silicon bugs, and firmware issues are the remaining high-end threats; Apple's guide is unusually explicit about pairing, rollback protection, and sealed keybags. For app engineers the operational steal is: if the key's value is "cannot be copied off device," put it in hardware-backed storage with presence checks, and do not log it, cache it in the AP, or send it to your server "for convenience."
 

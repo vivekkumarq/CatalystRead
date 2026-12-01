@@ -28,7 +28,7 @@ The paper is English-heavy in its reported suite. Multilingual products that ado
 
 ## Architecture as a conservative stack
 
-Pre-normalization, SwiGLU, rotary embeddings, no biases in some linear layers — the authors assembled pieces that were already in the literature and trained them hard. That conservatism is a feature. A novel block that you cannot stabilize is not "research taste"; it is a delay. LLaMA's win was a clean, reproducible dense baseline at several sizes so ablations elsewhere had a fair opponent.
+Pre-normalization, SwiGLU, rotary embeddings, no biases in some linear layers. The authors assembled pieces that were already in the literature and trained them hard. That conservatism is a feature. A novel block that you cannot stabilize is not "research taste"; it is a delay. LLaMA's win was a clean, reproducible dense baseline at several sizes so ablations elsewhere had a fair opponent.
 
 Context length is 2048 in this paper. If you needed 32k, you needed later work (NTK-aware interpolation, longer training, different positional schemes). Do not blame the 2023 weights for a window they never had.
 

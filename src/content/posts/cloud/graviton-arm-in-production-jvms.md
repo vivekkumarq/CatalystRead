@@ -22,7 +22,7 @@ Graviton instances sell more throughput per dollar for many server workloads. A 
 
 ## Multi-arch is the real project
 
-Build `linux/amd64` and `linux/arm64` images in CI. Pin a JDK that publishes AArch64 (Temurin, Corretto, and friends). Test C2 compilation, GC (G1/ZGC on ARM), and **vector/crypto** intrinsics — some AES paths differ. JMH on x86 is not a Graviton result. Run the canary on `m7g` with production GC flags.
+Build `linux/amd64` and `linux/arm64` images in CI. Pin a JDK that publishes AArch64 (Temurin, Corretto, and friends). Test C2 compilation, GC (G1/ZGC on ARM), and **vector/crypto** intrinsics. Some AES paths differ. JMH on x86 is not a Graviton result. Run the canary on `m7g` with production GC flags.
 
 ```text
 FROM eclipse-temurin:21-jre-jammy

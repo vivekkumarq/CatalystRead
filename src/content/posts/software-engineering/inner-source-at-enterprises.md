@@ -18,7 +18,7 @@ sources:
     url: "https://patterns.innersourcecommons.org/"
 ---
 
-**InnerSource** applies open source **working** — visible repos, pull requests, CONTRIBUTING, issue trackers — to code that will never leave the company. The bet: a payments library in Team A can take a fix from Team B without a six-week alignment meeting, if A remains **product owner** and B follows the contribution path. Without ownership, InnerSource is a junk drawer of Git repos with no pager.
+**InnerSource** applies open source **working** (visible repos, pull requests, CONTRIBUTING, issue trackers) to code that will never leave the company. The bet: a payments library in Team A can take a fix from Team B without a six-week alignment meeting, if A remains **product owner** and B follows the contribution path. Without ownership, InnerSource is a junk drawer of Git repos with no pager.
 
 ## Roles the Commons names
 

@@ -39,6 +39,6 @@ Multiplexing: too many events, the PMU rotates, and `stat` estimates. Prefer a s
 
 ## A workflow
 
-Reproduce with a load test. `perf stat -p` the PID. If IPC is healthy and task-clock is low, you are waiting (I/O, locks) — not a CPU micro-opt. If LLC misses dominate, look at data layout, allocation, and false sharing. Then record a profile.
+Reproduce with a load test. `perf stat -p` the PID. If IPC is healthy and task-clock is low, you are waiting (I/O, locks), not a CPU micro-opt. If LLC misses dominate, look at data layout, allocation, and false sharing. Then record a profile.
 
 Read `man perf-stat` and your vendor's PMU chapter at a high level. Then run `stat` once on the service you were about to "optimize." If cycles are idle, the rewrite was a hobby.

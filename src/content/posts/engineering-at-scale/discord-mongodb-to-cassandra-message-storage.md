@@ -30,11 +30,11 @@ Moving an actively growing, latency-sensitive dataset the size of Discord's mess
 
 ## Setting up the next decade of storage decisions
 
-This MongoDB-to-Cassandra migration set the data model — partition by channel, cluster by time-sortable ID — that Discord's message storage kept even through the later migration off Cassandra itself, when operational pain from Cassandra's compaction behavior and tail latencies at much higher scale eventually pushed Discord toward ScyllaDB. The lesson of the earlier migration outlived the database it was originally built for: get the partitioning and access-pattern design right, and you can swap out the underlying storage engine later without redesigning how the application thinks about its own data.
+This MongoDB-to-Cassandra migration set the data model (partition by channel, cluster by time-sortable ID) that Discord's message storage kept even through the later migration off Cassandra itself, when operational pain from Cassandra's compaction behavior and tail latencies at much higher scale eventually pushed Discord toward ScyllaDB. The lesson of the earlier migration outlived the database it was originally built for: get the partitioning and access-pattern design right, and you can swap out the underlying storage engine later without redesigning how the application thinks about its own data.
 
 ## What broke when they scaled
 
-A MongoDB replica-set primary is a write funnel. As Discord approached hundreds of millions, then a billion messages, that funnel — plus working set that no longer fit RAM — made "just add a secondary" useless. Sharded Mongo was a possible path; Discord's engineers chose Cassandra instead because the access pattern was already clear: almost all reads are "messages in this channel, recent first," and writes are appends. That maps to `channel_id` partitions and clustering by a time-sortable snowflake-like id. A document store that encouraged fetching rich objects was the wrong shape for an ever-growing log.
+A MongoDB replica-set primary is a write funnel. As Discord approached hundreds of millions, then a billion messages, that funnel (plus working set that no longer fit RAM) made "just add a secondary" useless. Sharded Mongo was a possible path; Discord's engineers chose Cassandra instead because the access pattern was already clear: almost all reads are "messages in this channel, recent first," and writes are appends. That maps to `channel_id` partitions and clustering by a time-sortable snowflake-like id. A document store that encouraged fetching rich objects was the wrong shape for an ever-growing log.
 
 Migration mechanics: two systems, one growing firehose. Backfill must be idempotent; message ids must not collide; edits/deletes during the dual-write window must apply to both. A user scrolling history is an integration test you cannot fake. Discord's write-ups treat this as operational work measured in months, not a dump/restore.
 
@@ -46,7 +46,7 @@ Store chat as an append-only log keyed by room, ordered by id. Postgres with `(c
 
 ## What you can borrow
 
-- Match your data model to your dominant access pattern early — Discord's channel-partitioned, time-clustered design paid off across more than one storage engine because it reflected how the data was actually queried, not just how it was written.
+- Match your data model to your dominant access pattern early: Discord's channel-partitioned, time-clustered design paid off across more than one storage engine because it reflected how the data was actually queried, not just how it was written.
 - A single-primary replica set has a real write-throughput ceiling; if your growth trajectory will exceed it, plan the migration before you're forced into it under pressure.
 - Running old and new storage systems in parallel during a migration, with careful backfill and cutover, beats a risky big-bang switch for data users depend on being complete and correct.
-- Good data-model decisions can outlive the specific database engine they were designed for — invest in getting the model right independent of which product you're running it on today.
+- Good data-model decisions can outlive the specific database engine they were designed for: invest in getting the model right independent of which product you're running it on today.

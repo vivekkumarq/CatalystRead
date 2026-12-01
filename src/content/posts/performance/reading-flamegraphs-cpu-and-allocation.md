@@ -17,7 +17,7 @@ sources:
     url: "https://www.brendangregg.com/flamegraphs.html"
 ---
 
-A flame graph is a histogram of stack traces. Width is **how often that frame was on the stack** (or how many bytes were allocated, in an allocation flame). Height is just stack depth — a tall thin tower is not "worse" than a short wide plateau. Brendan Gregg's visualization stuck because you can hunt the plateau with your eyes instead of reading 80,000 samples as text.
+A flame graph is a histogram of stack traces. Width is **how often that frame was on the stack** (or how many bytes were allocated, in an allocation flame). Height is just stack depth. A tall thin tower is not "worse" than a short wide plateau. Brendan Gregg's visualization stuck because you can hunt the plateau with your eyes instead of reading 80,000 samples as text.
 
 ## CPU flames
 
@@ -83,4 +83,4 @@ A CPU flame graph is inverted in the reader's head; they optimize a wide plateau
 
 Flame graphs are the wrong tool for a distributed wait; you need traces. Do not optimize a 0.3% frame. Use them when on-CPU or allocating hot methods are the hypothesis.
 
-Treat the counterexample as part of the spec. Someone will apply "Reading Flame Graphs: From a Wide Plateau to a Line of Code" to a problem that only looks similar at the noun level—same words, different constraints. Require a one-page fit check: scale, consistency, failure domains, and who is on call. If two of those are guesses, run a spike, not a rewrite. The expensive bugs are not the ones in the happy-path tutorial; they are the ones where the tutorial's silent assumptions were load-bearing.
+Treat the counterexample as part of the spec. Someone will apply "Reading Flame Graphs: From a Wide Plateau to a Line of Code" to a problem that only looks similar at the noun level, same words, different constraints. Require a one-page fit check: scale, consistency, failure domains, and who is on call. If two of those are guesses, run a spike, not a rewrite. The expensive bugs are not the ones in the happy-path tutorial; they are the ones where the tutorial's silent assumptions were load-bearing.

@@ -15,6 +15,65 @@ tags:
 
 The instinct when a database looks slow under load is to raise `max_connections` and the pool size until the errors stop. That usually makes things worse, because a database connection is an expensive OS process (in Postgres, literally a forked process with its own memory), and more of them competing for the same finite CPU and disk I/O means more context switching and worse throughput, not more capacity.
 
+```flow
+{
+ "title": "Why a smaller pool can be faster",
+ "metrics": [
+  "DB CPU",
+  "Avg query"
+ ],
+ "nodes": {
+  "app": "🖥️ App servers@0,50",
+  "pool": "🔁 Pool@40,50",
+  "db": "🐘 Postgres (8 cores)@90,50"
+ },
+ "steps": [
+  {
+   "t": "Opening connections is slow",
+   "s": "Each new connection costs a TCP + TLS handshake and a server process. A pool keeps some open and reuses them.",
+   "add": "app pool db app-pool pool-db"
+  },
+  {
+   "t": "Too many connections",
+   "tag": "problem",
+   "s": "Someone sets the pool to 200 per server. The database now juggles hundreds of active queries on 8 cores, switching between them constantly.",
+   "go": [
+    [
+     "pool>db!: 600 active"
+    ]
+   ],
+   "m": {
+    "DB CPU": "!100%",
+    "Avg query": "!480 ms"
+   }
+  },
+  {
+   "t": "Shrink it",
+   "tag": "fix",
+   "s": "Cap active connections near what the database can run at once, roughly cores × 2 plus disks. Extra requests wait briefly in the pool.",
+   "go": [
+    [
+     "app>pool: wait a few ms"
+    ],
+    [
+     "pool>db: 20 active"
+    ]
+   ],
+   "m": {
+    "DB CPU": "70%",
+    "Avg query": "+12 ms"
+   }
+  },
+  {
+   "t": "Set a wait timeout",
+   "tag": "result",
+   "s": "If the pool is exhausted, fail fast with a clear error instead of hanging forever.",
+   "k": "More connections doesn't mean more throughput once the database is saturated."
+  }
+ ]
+}
+```
+
 ## The pool size isn't about concurrent users
 
 A common mistake is sizing the pool to the number of expected concurrent users or requests. The pool should be sized to the number of connections that can be *actively doing useful work* at once, which is bounded by CPU cores and I/O concurrency, not by how many people are using the app. PostgreSQL's own documentation, and the widely cited formula from the PgBouncer and HikariCP communities, converges on something like:
@@ -23,7 +82,7 @@ A common mistake is sizing the pool to the number of expected concurrent users o
 connections = ((core_count * 2) + effective_spindle_count)
 ```
 
-For a modern server with fast SSD-backed storage, that often lands surprisingly small — 10 to 20 connections total handling thousands of requests per second, because each query holds the connection for milliseconds, not because the app only has a handful of users. A pool of 200 connections against an 8-core database server doesn't give you more throughput; it gives you 200 processes fighting over 8 cores, with the loser queuing behind context switches and lock contention that a smaller, well-tuned pool would never hit.
+For a modern server with fast SSD-backed storage, that often lands surprisingly small: 10 to 20 connections total handling thousands of requests per second, because each query holds the connection for milliseconds, not because the app only has a handful of users. A pool of 200 connections against an 8-core database server doesn't give you more throughput; it gives you 200 processes fighting over 8 cores, with the loser queuing behind context switches and lock contention that a smaller, well-tuned pool would never hit.
 
 ```sql
 -- Check what's actually happening before resizing anything:
@@ -34,11 +93,11 @@ WHERE datname = current_database()
 GROUP BY state;
 ```
 
-A pool that looks "full" but shows most connections `idle` rather than `active` isn't a capacity problem at all — it's connections being held open and unused, which points back at application-level pooling logic, not at `max_connections`.
+A pool that looks "full" but shows most connections `idle` rather than `active` isn't a capacity problem at all. It's connections being held open and unused, which points back at application-level pooling logic, not at `max_connections`.
 
 ## The pitfall that actually causes outages: pool exhaustion deadlock
 
-The most common production incident isn't undersizing — it's an application acquiring a connection from the pool, then trying to acquire a *second* connection from the same pool before releasing the first, inside logic that runs under load. If every thread in the app is holding one connection and waiting for a second, and the pool has no spare connections left, every request hangs until something times out. This is a deadlock at the application layer, not the database's fault, and it's most common with ORMs that lazily open a connection per nested query or per thread inside a request without threading the same connection through.
+The most common production incident isn't undersizing. It's an application acquiring a connection from the pool, then trying to acquire a *second* connection from the same pool before releasing the first, inside logic that runs under load. If every thread in the app is holding one connection and waiting for a second, and the pool has no spare connections left, every request hangs until something times out. This is a deadlock at the application layer, not the database's fault, and it's most common with ORMs that lazily open a connection per nested query or per thread inside a request without threading the same connection through.
 
 ```python
 # This pattern exhausts the pool under concurrency:
@@ -55,11 +114,11 @@ The fix is almost always structural: pass the already-acquired connection down i
 
 ## PgBouncer and the transaction-pooling trade-off
 
-For workloads with many short-lived connections — serverless functions, or a fleet of app instances each keeping their own pool — a proxy like PgBouncer in transaction-pooling mode multiplexes many client connections onto far fewer real database connections, since it only holds a backend connection for the duration of a single transaction. The catch is that session-level features stop working across statement boundaries: prepared statements, session-level `SET` variables, and advisory locks that assume a stable connection can all break silently in transaction mode, because your next statement might land on a different backend connection entirely.
+For workloads with many short-lived connections (serverless functions, or a fleet of app instances each keeping their own pool) a proxy like PgBouncer in transaction-pooling mode multiplexes many client connections onto far fewer real database connections, since it only holds a backend connection for the duration of a single transaction. The catch is that session-level features stop working across statement boundaries: prepared statements, session-level `SET` variables, and advisory locks that assume a stable connection can all break silently in transaction mode, because your next statement might land on a different backend connection entirely.
 
 ## Sizing in practice
 
-Start from the formula above as a ceiling, not a target, and load test to find where throughput actually plateaus — it's usually well below what intuition suggests. Then set the application pool's timeout aggressively short (a few seconds, not the default of 30) so that pool exhaustion fails fast and visibly instead of degrading into a slow-motion outage where every request queues silently until the whole service falls over.
+Start from the formula above as a ceiling, not a target, and load test to find where throughput actually plateaus. It's usually well below what intuition suggests. Then set the application pool's timeout aggressively short (a few seconds, not the default of 30) so that pool exhaustion fails fast and visibly instead of degrading into a slow-motion outage where every request queues silently until the whole service falls over.
 
 ## A worked failure mode
 

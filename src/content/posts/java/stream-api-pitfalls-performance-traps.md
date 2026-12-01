@@ -12,7 +12,7 @@ tags:
   - Collections
 ---
 
-Streams make code read closer to the problem statement, which is exactly why they're dangerous — a chain of `.filter().map().collect()` looks declarative and cheap, but every stage is still real work, and some common patterns generate far more of it than the equivalent loop ever would. None of these issues are exotic; they're the kind of thing that survives code review because the stream reads clean, then shows up in a profiler six months later.
+Streams make code read closer to the problem statement, which is exactly why they're dangerous. A chain of `.filter().map().collect()` looks declarative and cheap, but every stage is still real work, and some common patterns generate far more of it than the equivalent loop ever would. None of these issues are exotic; they're the kind of thing that survives code review because the stream reads clean, then shows up in a profiler six months later.
 
 ## Boxing Is Not Free
 
@@ -47,7 +47,7 @@ for (Order order : orders) {
 }
 ```
 
-In practice this rarely matters for small collections, but for pipelines processing tens of thousands of elements in a loop that runs per request, the resize-and-copy overhead adds up. Measure before rewriting — this is a targeted fix, not a blanket rule against `toList()`.
+In practice this rarely matters for small collections, but for pipelines processing tens of thousands of elements in a loop that runs per request, the resize-and-copy overhead adds up. Measure before rewriting. This is a targeted fix, not a blanket rule against `toList()`.
 
 ## Nested Streams Over Large Collections
 
@@ -63,7 +63,7 @@ List<String> skus = orders.stream()
     .toList();
 ```
 
-This isn't wrong — `flatMap` is the right tool for flattening — but `distinct()` on a large flattened stream needs a `HashSet` internally to track what it's seen, and that cost is easy to forget about when you're chaining five operations that each look free.
+This isn't wrong — `flatMap` is the right tool for flattening, but `distinct()` on a large flattened stream needs a `HashSet` internally to track what it's seen, and that cost is easy to forget about when you're chaining five operations that each look free.
 
 ## Parallel Streams: Not a Free Speedup
 
@@ -76,7 +76,7 @@ This isn't wrong — `flatMap` is the right tool for flattening — but `distinc
 | I/O-bound work per element | — | Yes, threads block the shared pool |
 | Called from within a web request handler | — | Yes, competes with other requests' streams |
 
-For most application code — request handlers processing collections in the hundreds or low thousands — sequential streams are faster in practice because the fork/join overhead and shared-pool contention outweigh any parallel gain. Reach for `.parallel()` only after profiling shows CPU-bound, large-scale work, and even then, consider a dedicated executor instead of the shared pool.
+For most application code (request handlers processing collections in the hundreds or low thousands) sequential streams are faster in practice because the fork/join overhead and shared-pool contention outweigh any parallel gain. Reach for `.parallel()` only after profiling shows CPU-bound, large-scale work, and even then, consider a dedicated executor instead of the shared pool.
 
 ## The General Rule
 
@@ -90,4 +90,4 @@ Streams optimize for readability, not throughput. That's a fine trade for the ma
 
 Streams are the wrong tool for a 5-line imperative block with early returns. Parallel streams are the wrong tool on a latency-critical request thread. Use streams for clean, lazy, sequential transforms of in-memory data.
 
-Treat the counterexample as part of the spec. Someone will apply "Stream API Pitfalls That Quietly Kill Performance" to a problem that only looks similar at the noun level—same words, different constraints. Require a one-page fit check: scale, consistency, failure domains, and who is on call. If two of those are guesses, run a spike, not a rewrite. The expensive bugs are not the ones in the happy-path tutorial; they are the ones where the tutorial's silent assumptions were load-bearing.
+Treat the counterexample as part of the spec. Someone will apply "Stream API Pitfalls That Quietly Kill Performance" to a problem that only looks similar at the noun level: same words, different constraints. Require a one-page fit check: scale, consistency, failure domains, and who is on call. If two of those are guesses, run a spike, not a rewrite. The expensive bugs are not the ones in the happy-path tutorial; they are the ones where the tutorial's silent assumptions were load-bearing.

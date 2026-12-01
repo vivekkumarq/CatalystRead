@@ -12,7 +12,7 @@ tags:
   - Developer Tooling
 ---
 
-`strict: true` is table stakes at this point — if a codebase doesn't have it on, that's usually the first thing worth fixing. But there's a second tier of flags that `strict` doesn't include, each catching a specific category of bug that slips through even a fully strict-mode project. Here's what each one actually does, with the failure it prevents.
+`strict: true` is table stakes at this point: if a codebase doesn't have it on, that's usually the first thing worth fixing. But there's a second tier of flags that `strict` doesn't include, each catching a specific category of bug that slips through even a fully strict-mode project. Here's what each one actually does, with the failure it prevents.
 
 ## noUncheckedIndexedAccess
 
@@ -28,7 +28,7 @@ With `noUncheckedIndexedAccess` on, `users["missing-id"]` is typed as `{ name: s
 
 ## exactOptionalPropertyTypes
 
-By default, an optional property `foo?: string` actually means `string | undefined`, and TypeScript treats explicitly setting it to `undefined` the same as omitting it. That distinction matters when the presence of a key changes behavior downstream — for example, a `PATCH` payload where omitting a field means "don't touch it" but `undefined` means "clear it."
+By default, an optional property `foo?: string` actually means `string | undefined`, and TypeScript treats explicitly setting it to `undefined` the same as omitting it. That distinction matters when the presence of a key changes behavior downstream, for example, a `PATCH` payload where omitting a field means "don't touch it" but `undefined` means "clear it."
 
 ```typescript
 interface UpdateUser {
@@ -42,7 +42,7 @@ With `exactOptionalPropertyTypes`, that assignment is an error unless the type e
 
 ## noImplicitOverride
 
-In a class hierarchy, nothing by default tells you when a subclass method is meant to override a base class method versus accidentally colliding with the same name. Rename the base method and the subclass's version silently stops overriding anything — it's now just an unrelated method with the same name.
+In a class hierarchy, nothing by default tells you when a subclass method is meant to override a base class method versus accidentally colliding with the same name. Rename the base method and the subclass's version silently stops overriding anything. It's now just an unrelated method with the same name.
 
 ```typescript
 class Base {
@@ -54,7 +54,7 @@ class Derived extends Base {
 }
 ```
 
-With `noImplicitOverride`, forgetting the `override` keyword on a method that does override a base method is an error, and using `override` on a method that doesn't actually override anything is also an error. Both directions matter — the second one is what catches the rename-broke-my-subclass scenario.
+With `noImplicitOverride`, forgetting the `override` keyword on a method that does override a base method is an error, and using `override` on a method that doesn't actually override anything is also an error. Both directions matter. The second one is what catches the rename-broke-my-subclass scenario.
 
 ## noPropertyAccessFromIndexSignature
 
@@ -62,13 +62,13 @@ This one is more about intent than safety. It forces you to use bracket notation
 
 ## Adopting these incrementally
 
-On a large existing codebase, don't flip all of these at once — the error count from `noUncheckedIndexedAccess` alone can run into the thousands on a codebase that leaned on array/object indexing casually. The practical path:
+On a large existing codebase, don't flip all of these at once. The error count from `noUncheckedIndexedAccess` alone can run into the thousands on a codebase that leaned on array/object indexing casually. The practical path:
 
 - Enable one flag at a time, starting with `noUncheckedIndexedAccess` since it has the best bug-to-noise ratio.
 - Use `// @ts-expect-error` with a tracked follow-up comment on genuinely hard call sites rather than blanket-disabling the flag.
-- If your build supports per-directory `tsconfig.json` overrides, enable new flags in newer directories first and expand outward — new code shouldn't inherit old laxity while you migrate the rest.
+- If your build supports per-directory `tsconfig.json` overrides, enable new flags in newer directories first and expand outward: new code shouldn't inherit old laxity while you migrate the rest.
 
-Treat the error count from a newly enabled flag as a backlog, not a blocker — most of it is real bugs that were previously invisible, not false positives.
+Treat the error count from a newly enabled flag as a backlog, not a blocker. Most of it is real bugs that were previously invisible, not false positives.
 
 ## A worked failure mode
 

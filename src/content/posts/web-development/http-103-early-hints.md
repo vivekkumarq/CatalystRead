@@ -41,7 +41,7 @@ HTTP/2 and HTTP/3 can push; Early Hints is **not** push. Push was poorly adopted
 
 ## Operational catches
 
-Origin must be allowed to emit 103 before the body. Many app servers buffer; you need an explicit flush of headers (Node, nginx `http2_push` is different). CDNs may generate 103 from a cache of known assets for a URL pattern when origin is slow — that is the Cloudflare-style product. If origin is fast, 103 helps less.
+Origin must be allowed to emit 103 before the body. Many app servers buffer; you need an explicit flush of headers (Node, nginx `http2_push` is different). CDNs may generate 103 from a cache of known assets for a URL pattern when origin is slow: that is the Cloudflare-style product. If origin is fast, 103 helps less.
 
 Don't hint personalized URLs that leak. Don't hint 50 images. Measure LCP, not "we enabled Early Hints" as a checkbox.
 

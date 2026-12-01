@@ -1,7 +1,7 @@
 ---
 title: "Conditional and Mapped Types: Building Your Own Utility Types"
 slug: "conditional-and-mapped-types-in-typescript"
-description: "Partial, Pick, and Readonly aren't compiler magic — learn the conditional and mapped types they're built from, and use them to write your own."
+description: "Partial, Pick, and Readonly aren't compiler magic, learn the conditional and mapped types they're built from, and use them to write your own."
 publishedAt: "2025-07-13"
 updatedAt: "2026-09-16"
 category: "TypeScript"
@@ -66,7 +66,7 @@ That's the entire implementation of `Partial` and `Readonly`. The `[K in keyof T
 
 ## Combining both: a real utility type
 
-A deep-readonly type — one that recursively locks down nested objects, not just the top level — needs both conditional and mapped types together:
+A deep-readonly type (one that recursively locks down nested objects, not just the top level) needs both conditional and mapped types together:
 
 ```typescript
 type DeepReadonly<T> = T extends object
@@ -97,9 +97,9 @@ type UserGetters = Getters<{ name: string; age: number }>;
 // { getName: () => string; getAge: () => number }
 ```
 
-This is where mapped types start overlapping with template literal types — worth knowing exists, but reach for it only when a codebase genuinely needs generated-shape types like this, not as a default way to define an interface.
+This is where mapped types start overlapping with template literal types: worth knowing exists, but reach for it only when a codebase genuinely needs generated-shape types like this, not as a default way to define an interface.
 
-Once these two features click, most "how do I express this type" problems in code review stop being blockers — you either extend an existing utility type or write a five-line one specific to the shape you actually have, instead of reaching for `any` because the built-ins don't quite fit.
+Once these two features click, most "how do I express this type" problems in code review stop being blockers. You either extend an existing utility type or write a five-line one specific to the shape you actually have, instead of reaching for `any` because the built-ins don't quite fit.
 
 ## A worked example
 
@@ -115,4 +115,4 @@ Using `any` in a mapped type that infects outputs.
 
 ## When this is the wrong tool
 
-If a runtime mapper exists, codegen or a function beats 40 lines of types. Do not map every JSON field into a branded type. Utility types in `lib` already cover `Pick`/`Omit`. When the checker lags, simplify the model. Mapped types cannot enforce runtime validation — pair with zod. Avoid publishing mapped types that leak `undefined` vs optional inconsistency.
+If a runtime mapper exists, codegen or a function beats 40 lines of types. Do not map every JSON field into a branded type. Utility types in `lib` already cover `Pick`/`Omit`. When the checker lags, simplify the model. Mapped types cannot enforce runtime validation: pair with zod. Avoid publishing mapped types that leak `undefined` vs optional inconsistency.

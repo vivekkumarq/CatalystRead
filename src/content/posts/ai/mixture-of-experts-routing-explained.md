@@ -27,7 +27,7 @@ A dense transformer spends FLOPs on every token in every feed-forward block. Mix
 
 The router is usually a softmax over experts from a linear projection of the token hidden state. Top-1 (Switch) or top-2 (many production MoEs) experts run; the rest stay idle for that token. If the router sends everyone to expert 0, you have a dense model with extra unused weights and a traffic jam on one shard.
 
-Load-balancing auxiliary losses (and later ideas like expert-choice routing) exist because left alone, softmax routers collapse. Capacity factors — how many tokens an expert will accept this step — are the serving equivalent: overflow tokens skip or hit a residual path. That is a quality cliff you will not see in a toy notebook with eight experts on one GPU.
+Load-balancing auxiliary losses (and later ideas like expert-choice routing) exist because left alone, softmax routers collapse. Capacity factors (how many tokens an expert will accept this step) are the serving equivalent: overflow tokens skip or hit a residual path. That is a quality cliff you will not see in a toy notebook with eight experts on one GPU.
 
 ## Serving is expert parallelism
 
@@ -43,9 +43,9 @@ Read Switch Transformer for the systems tables, not only the parameter count in 
 
 ## A worked routing step
 
-A batch of 8,192 tokens, 64 experts, top-1 Switch routing, capacity factor 1.25. Each expert should see about `8192/64 = 128` tokens if the router is uniform; capacity allows `128 × 1.25 = 160`. If expert 7 attracts 400 tokens, 240 overflow. Those tokens skip the expert MLP or hit a residual — quality drops on exactly the tokens the router was most confident about. A training log that only reports mean routing probability will look healthy while overflow rate on a few experts is 30%.
+A batch of 8,192 tokens, 64 experts, top-1 Switch routing, capacity factor 1.25. Each expert should see about `8192/64 = 128` tokens if the router is uniform; capacity allows `128 × 1.25 = 160`. If expert 7 attracts 400 tokens, 240 overflow. Those tokens skip the expert MLP or hit a residual: quality drops on exactly the tokens the router was most confident about. A training log that only reports mean routing probability will look healthy while overflow rate on a few experts is 30%.
 
-Plot tokens-per-expert as a histogram every N steps. Auxiliary load-balancing loss should flatten that histogram; if it does not, the coefficient is too small or the router inputs are collapsed (similar hidden states). Expert-choice routing (experts pick tokens) inverts the queueing problem; it is not a free lunch — unpopular tokens may be unpicked.
+Plot tokens-per-expert as a histogram every N steps. Auxiliary load-balancing loss should flatten that histogram; if it does not, the coefficient is too small or the router inputs are collapsed (similar hidden states). Expert-choice routing (experts pick tokens) inverts the queueing problem; it is not a free lunch: unpopular tokens may be unpicked.
 
 ## Failure modes
 

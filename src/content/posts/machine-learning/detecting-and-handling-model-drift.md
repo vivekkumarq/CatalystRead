@@ -12,13 +12,13 @@ tags:
 trending: true
 ---
 
-A model that scored 0.91 AUC at launch doesn't stay at 0.91 forever. The world it was trained on keeps moving, and the model doesn't know that. Drift is the term for that gap growing, and the uncomfortable part is that it's usually invisible until someone downstream notices revenue or conversion dipping — long after the model itself started degrading.
+A model that scored 0.91 AUC at launch doesn't stay at 0.91 forever. The world it was trained on keeps moving, and the model doesn't know that. Drift is the term for that gap growing, and the uncomfortable part is that it's usually invisible until someone downstream notices revenue or conversion dipping: long after the model itself started degrading.
 
 ## Two different problems that get lumped together
 
-**Data drift** (also called covariate shift) is when the distribution of input features changes, but the underlying relationship between features and target stays the same. A fraud model trained on pre-holiday transaction patterns seeing a flood of gift-card purchases in December is data drift — the inputs look different, but fraud is still fraud the same way.
+**Data drift** (also called covariate shift) is when the distribution of input features changes, but the underlying relationship between features and target stays the same. A fraud model trained on pre-holiday transaction patterns seeing a flood of gift-card purchases in December is data drift. The inputs look different, but fraud is still fraud the same way.
 
-**Concept drift** is when the relationship itself changes — the same input now maps to a different output. A churn model where "cancels within 30 days of a price increase" used to mean price sensitivity, but after a competitor's product launch means something else entirely, is concept drift. This one is more dangerous because retraining on old labels won't fix it — you need new labels that reflect the new relationship.
+**Concept drift** is when the relationship itself changes. The same input now maps to a different output. A churn model where "cancels within 30 days of a price increase" used to mean price sensitivity, but after a competitor's product launch means something else entirely, is concept drift. This one is more dangerous because retraining on old labels won't fix it. You need new labels that reflect the new relationship.
 
 ## Detecting it before the dashboard tells you
 
@@ -37,9 +37,9 @@ def psi(expected, actual, buckets=10):
     return np.sum((a_pct - e_pct) * np.log(a_pct / e_pct))
 ```
 
-A rough industry convention: PSI below 0.1 means no significant shift, 0.1–0.25 means moderate shift worth watching, above 0.25 means the distribution has meaningfully changed and you should treat the model's outputs with suspicion. Run this per feature, not just on the overall prediction distribution — a single dominant feature drifting can be masked by aggregate metrics staying flat.
+A rough industry convention: PSI below 0.1 means no significant shift, 0.1–0.25 means moderate shift worth watching, above 0.25 means the distribution has meaningfully changed and you should treat the model's outputs with suspicion. Run this per feature, not just on the overall prediction distribution. A single dominant feature drifting can be masked by aggregate metrics staying flat.
 
-For concept drift, PSI on inputs won't catch it, because the inputs haven't necessarily moved. You need either delayed ground truth (comparing predictions to actual outcomes once they arrive) or a proxy — model confidence distribution shifting, or an increase in disagreement between the production model and a periodically retrained shadow model.
+For concept drift, PSI on inputs won't catch it, because the inputs haven't necessarily moved. You need either delayed ground truth (comparing predictions to actual outcomes once they arrive) or a proxy: model confidence distribution shifting, or an increase in disagreement between the production model and a periodically retrained shadow model.
 
 ## Building the monitoring loop
 
@@ -54,7 +54,7 @@ The immediate signals are your early warning system; the label-based signal is g
 
 ## What to actually do when drift fires
 
-Don't auto-retrigger a full retrain the moment PSI crosses a threshold — that's how you end up retraining on a one-day anomaly (a marketing campaign, a holiday) and baking noise into production. Instead: alert a human, hold the affected feature or segment for review, and only retrain once you've confirmed the shift is structural rather than transient. For concept drift specifically, retraining on the same labeling logic that's now stale won't help — you often need to revisit label definitions before touching the model at all.
+Don't auto-retrigger a full retrain the moment PSI crosses a threshold. That's how you end up retraining on a one-day anomaly (a marketing campaign, a holiday) and baking noise into production. Instead: alert a human, hold the affected feature or segment for review, and only retrain once you've confirmed the shift is structural rather than transient. For concept drift specifically, retraining on the same labeling logic that's now stale won't help. You often need to revisit label definitions before touching the model at all.
 
 Drift monitoring isn't a nice-to-have you add after an incident. It's the mechanism that turns "the model is degrading somewhere" into "feature X on segment Y drifted starting three days ago," which is the difference between a two-hour fix and a two-week investigation.
 

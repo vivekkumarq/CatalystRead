@@ -16,7 +16,7 @@ Every feature in a production ML system has a freshness requirement, whether or 
 
 ## Batch: the right default until proven otherwise
 
-Batch feature computation runs on a schedule — hourly, daily — over accumulated data, typically in a data warehouse or Spark job, and writes results to a feature store that serving reads from. It's simpler to build, easier to debug (you can rerun a batch job and inspect intermediate output), and cheaper to operate, because you're not paying for always-on infrastructure.
+Batch feature computation runs on a schedule (hourly, daily) over accumulated data, typically in a data warehouse or Spark job, and writes results to a feature store that serving reads from. It's simpler to build, easier to debug (you can rerun a batch job and inspect intermediate output), and cheaper to operate, because you're not paying for always-on infrastructure.
 
 ```python
 # Simplified daily batch feature job
@@ -37,7 +37,7 @@ The failure mode to watch for: a batch job that runs at 2am means every feature 
 
 ## Streaming: only when the freshness requirement demands it
 
-Streaming feature computation processes events as they arrive — via Kafka, Kinesis, or a stream processor like Flink — and updates feature values continuously, typically stored in a low-latency key-value store like Redis for serving to read at prediction time.
+Streaming feature computation processes events as they arrive (via Kafka, Kinesis, or a stream processor like Flink) and updates feature values continuously, typically stored in a low-latency key-value store like Redis for serving to read at prediction time.
 
 ```python
 # Simplified stream processor pseudocode
@@ -49,21 +49,21 @@ def on_event(event, state_store):
     return {"failed_logins_5min": window.count()}
 ```
 
-This buys you real-time freshness at real engineering cost: you now need to operate stateful stream processing infrastructure, handle out-of-order and late-arriving events, and reason about windowing semantics that don't come up in a daily batch job. Reach for it when the feature's value genuinely changes meaningfully within the latency window your batch job would otherwise impose — fraud signals, real-time bidding, anything where "5 minutes ago" and "now" are meaningfully different states.
+This buys you real-time freshness at real engineering cost: you now need to operate stateful stream processing infrastructure, handle out-of-order and late-arriving events, and reason about windowing semantics that don't come up in a daily batch job. Reach for it when the feature's value genuinely changes meaningfully within the latency window your batch job would otherwise impose: fraud signals, real-time bidding, anything where "5 minutes ago" and "now" are meaningfully different states.
 
 ## The trap: training-serving skew between the two paths
 
-The most damaging mistake in this space isn't picking the wrong one — it's implementing the same logical feature two different ways: once in a batch job for training data, and once in a streaming job for serving, with subtly different windowing, null handling, or aggregation logic between them. The model trains on one definition of "average transaction amount over 30 days" and serves on a slightly different one, and nobody notices until performance degrades in a way that doesn't show up in offline evaluation.
+The most damaging mistake in this space isn't picking the wrong one. It's implementing the same logical feature two different ways: once in a batch job for training data, and once in a streaming job for serving, with subtly different windowing, null handling, or aggregation logic between them. The model trains on one definition of "average transaction amount over 30 days" and serves on a slightly different one, and nobody notices until performance degrades in a way that doesn't show up in offline evaluation.
 
 | Approach | Latency | Engineering cost | Best for |
 |---|---|---|---|
 | Batch | Minutes to a day | Low | Slow-changing features (CLV, tenure, historical aggregates) |
 | Streaming | Sub-second to seconds | High | Fast-changing, time-critical signals (fraud, real-time recs) |
-| Batch with on-demand recompute | Seconds | Medium | A middle ground — compute at request time from recent raw data |
+| Batch with on-demand recompute | Seconds | Medium | A middle ground: compute at request time from recent raw data |
 
 ## The architecture that avoids the skew
 
-The durable fix is a shared feature definition, expressed once, that both pipelines execute — a framework like Feast or a feature-store platform that lets you write the transformation logic once and compile it to both a batch job and a streaming job, rather than hand-writing the same logic twice in different languages or frameworks. If your team can't yet invest in that shared abstraction, the fallback is at minimum a shared test suite that runs both implementations against the same sample events and asserts identical output — cheap insurance against a bug that would otherwise hide for months.
+The durable fix is a shared feature definition, expressed once, that both pipelines execute. A framework like Feast or a feature-store platform that lets you write the transformation logic once and compile it to both a batch job and a streaming job, rather than hand-writing the same logic twice in different languages or frameworks. If your team can't yet invest in that shared abstraction, the fallback is at minimum a shared test suite that runs both implementations against the same sample events and asserts identical output: cheap insurance against a bug that would otherwise hide for months.
 
 ## A worked failure mode
 

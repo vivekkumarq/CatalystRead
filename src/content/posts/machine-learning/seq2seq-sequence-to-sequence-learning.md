@@ -16,7 +16,7 @@ sources:
     url: "https://arxiv.org/abs/1409.3215"
 ---
 
-Classification nets want a fixed-size input. Translation wants a sentence of length N in and M out. Seq2seq encodes the source with an LSTM, takes the final hidden state as a vector "meaning," and runs a decoder LSTM that emits tokens until an end marker. Sutskever, Vinyals, and Le used deep LSTMs, a large vocab with some tricks, and — famously — reversed the source sentence so that short-term dependencies between source start and target start aligned better. They decoded with beam search.
+Classification nets want a fixed-size input. Translation wants a sentence of length N in and M out. Seq2seq encodes the source with an LSTM, takes the final hidden state as a vector "meaning," and runs a decoder LSTM that emits tokens until an end marker. Sutskever, Vinyals, and Le used deep LSTMs, a large vocab with some tricks, and, famously, reversed the source sentence so that short-term dependencies between source start and target start aligned better. They decoded with beam search.
 
 This is the ancestor of every encoder-decoder transformer and of T5. The 2014 bottleneck (one vector to hold the whole source) is also why Bahdanau attention arrived immediately after. If you train seq2seq without attention on long documents, you are choosing the bottleneck on purpose.
 
@@ -28,7 +28,7 @@ Deep stacks (they used four layers) needed careful init and a lot of data (WMT).
 
 ## Reverse the source?
 
-Their reversal trick is an alignment hack for LSTM time. Attention models mostly do not need it. Copying source reversal into a transformer is cargo cult. Copying the *idea* — make the architecture's sequential bias match the language pair — is fair.
+Their reversal trick is an alignment hack for LSTM time. Attention models mostly do not need it. Copying source reversal into a transformer is cargo cult. Copying the *idea* (make the architecture's sequential bias match the language pair) is fair.
 
 ## A worked bottleneck
 
@@ -57,5 +57,5 @@ Share embeddings between encoder and decoder when vocabs match; the 2014 models 
 - Factor transduction as an encoder state plus an autoregressive decoder when lengths differ.
 - Use beam search (with length handling) as a baseline decoder.
 - Expect a fixed-vector bottleneck on long inputs; add attention or chunk.
-- Train with teacher forcing, eval with generated strings — never mix them in a table.
+- Train with teacher forcing, eval with generated strings, never mix them in a table.
 - Reverse-source is LSTM-era; do not paste it into attention models.

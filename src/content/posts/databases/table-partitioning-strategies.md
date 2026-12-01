@@ -13,11 +13,11 @@ tags:
   - Data Modeling
 ---
 
-Partitioning gets pitched as a performance feature, but the honest first question is whether you need it at all. A well-indexed table with a few hundred million rows on decent hardware is often still perfectly fast. Partitioning earns its complexity when you have a specific operational problem it solves — usually bulk deletes, index bloat on a huge table, or query patterns that only ever touch a narrow slice of the data — not as a default for "the table got big."
+Partitioning gets pitched as a performance feature, but the honest first question is whether you need it at all. A well-indexed table with a few hundred million rows on decent hardware is often still perfectly fast. Partitioning earns its complexity when you have a specific operational problem it solves (usually bulk deletes, index bloat on a huge table, or query patterns that only ever touch a narrow slice of the data) not as a default for "the table got big."
 
 ## Range partitioning: the common case
 
-Range partitioning splits a table by a value range, almost always a timestamp, and it solves a problem that indexes alone can't: cheap deletion of old data. Deleting a year-old partition is a metadata operation — `DROP TABLE` on the partition, effectively instant — versus a `DELETE` statement that has to find and remove millions of rows, generate that many WAL records, and leave behind dead tuples for autovacuum to clean up.
+Range partitioning splits a table by a value range, almost always a timestamp, and it solves a problem that indexes alone can't: cheap deletion of old data. Deleting a year-old partition is a metadata operation — `DROP TABLE` on the partition, effectively instant: versus a `DELETE` statement that has to find and remove millions of rows, generate that many WAL records, and leave behind dead tuples for autovacuum to clean up.
 
 ```sql
 CREATE TABLE events (
@@ -41,7 +41,7 @@ The other benefit is partition pruning: a query with a `created_at` predicate th
 
 ## List and hash partitioning: narrower use cases
 
-List partitioning splits by discrete values — a `region` or `tenant_id` column, for example — which is useful when different partitions genuinely have different access patterns or lifecycle rules, like archiving one region's data on a different schedule. Hash partitioning distributes rows pseudo-randomly across a fixed number of partitions based on a hash of the key, which is useful purely for spreading write load and index size evenly when there's no natural range or list boundary, but it gives up the pruning benefit for range queries entirely since hash values don't preserve order.
+List partitioning splits by discrete values. A `region` or `tenant_id` column, for example, which is useful when different partitions genuinely have different access patterns or lifecycle rules, like archiving one region's data on a different schedule. Hash partitioning distributes rows pseudo-randomly across a fixed number of partitions based on a hash of the key, which is useful purely for spreading write load and index size evenly when there's no natural range or list boundary, but it gives up the pruning benefit for range queries entirely since hash values don't preserve order.
 
 ```sql
 CREATE TABLE user_sessions (
@@ -57,11 +57,11 @@ CREATE TABLE user_sessions_p0 PARTITION OF user_sessions
 
 ## What partitioning doesn't fix
 
-Partitioning is not a substitute for indexing — each partition needs its own indexes (or you define them on the parent and Postgres propagates them), and a query that doesn't filter on the partition key still has to scan every partition, which can be slower than scanning one large table if the planner has to open dozens of partitions to satisfy a single query. It also doesn't reduce total storage or total row count; it reorganizes the same data into smaller physical units. Foreign keys referencing a partitioned table, and unique constraints that don't include the partition key, come with real restrictions in Postgres that are easy to discover only after the migration is already in production.
+Partitioning is not a substitute for indexing, each partition needs its own indexes (or you define them on the parent and Postgres propagates them), and a query that doesn't filter on the partition key still has to scan every partition, which can be slower than scanning one large table if the planner has to open dozens of partitions to satisfy a single query. It also doesn't reduce total storage or total row count; it reorganizes the same data into smaller physical units. Foreign keys referencing a partitioned table, and unique constraints that don't include the partition key, come with real restrictions in Postgres that are easy to discover only after the migration is already in production.
 
 ## A reasonable threshold
 
-In practice, the trigger for partitioning is rarely a row count in isolation — it's a specific pain point: `VACUUM` taking hours on one enormous table, bulk deletes timing out or bloating the table, or a clear, stable access pattern where 95% of queries only touch the last 30 days. If none of those are true yet, adding partitioning early mostly adds migration risk and query-planning edge cases without a payoff to show for it.
+In practice, the trigger for partitioning is rarely a row count in isolation. It's a specific pain point: `VACUUM` taking hours on one enormous table, bulk deletes timing out or bloating the table, or a clear, stable access pattern where 95% of queries only touch the last 30 days. If none of those are true yet, adding partitioning early mostly adds migration risk and query-planning edge cases without a payoff to show for it.
 
 ## A worked failure mode
 

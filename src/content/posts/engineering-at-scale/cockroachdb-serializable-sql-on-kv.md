@@ -1,7 +1,7 @@
 ---
 title: "Serializable SQL on a KV Layer: How CockroachDB Makes Transactions Look Like Postgres"
 slug: "cockroachdb-serializable-sql-on-kv"
-description: "How CockroachDB implements SQL — including serializable transactions — on a distributed key-value map, and why contention shows up as retries instead of silent anomalies."
+description: "How CockroachDB implements SQL, including serializable transactions, on a distributed key-value map, and why contention shows up as retries instead of silent anomalies."
 publishedAt: "2026-09-16"
 updatedAt: "2026-09-16"
 category: "CockroachDB"
@@ -35,9 +35,9 @@ Schema metadata is also KV. The leased descriptors and the optimizer's view of t
 
 ## Failure modes of SQL-on-KV
 
-The concrete failure is a transaction that reads a row, thinks, then writes, spanning seconds, while others update the same keys — retry loops that look like a hang. Mid-size steal: keep transactions short, touch a locality-friendly key set, and implement idempotent retries.
+The concrete failure is a transaction that reads a row, thinks, then writes, spanning seconds, while others update the same keys: retry loops that look like a hang. Mid-size steal: keep transactions short, touch a locality-friendly key set, and implement idempotent retries.
 
-Operational gotcha: `SELECT FOR UPDATE` patterns copied from Postgres that contend worse because the rows hash across the world. Another is unique indexes on globally incrementing values. UPSERT storms on the same key are a queue. If you need queue semantics, use a different shape. Explain analyze and contention dashboards are how you debug; logs that only say "restart" are not enough. Clock uncertainty in distributed MVCC can add latency; do not turn off protections to "make it fast." Applications that swallow serialization errors and skip the write will desynchronize from the database they thought was the source of truth. Treat 40001-class errors as retry. If you wanted read-committed anomalies for performance, Cockroach has moved toward more isolation options in later versions — know which level you are on. Steal the mental model: every SQL feature is extra keys. Ask what keys a query touches.
+Operational gotcha: `SELECT FOR UPDATE` patterns copied from Postgres that contend worse because the rows hash across the world. Another is unique indexes on globally incrementing values. UPSERT storms on the same key are a queue. If you need queue semantics, use a different shape. Explain analyze and contention dashboards are how you debug; logs that only say "restart" are not enough. Clock uncertainty in distributed MVCC can add latency; do not turn off protections to "make it fast." Applications that swallow serialization errors and skip the write will desynchronize from the database they thought was the source of truth. Treat 40001-class errors as retry. If you wanted read-committed anomalies for performance, Cockroach has moved toward more isolation options in later versions: know which level you are on. Steal the mental model: every SQL feature is extra keys. Ask what keys a query touches.
 
 ## What you can borrow
 

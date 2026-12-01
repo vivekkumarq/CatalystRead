@@ -20,7 +20,7 @@ sources:
 
 ## Nonces fit SSR and CDNs that can vary HTML
 
-Generate `nonce = CSPRNG`, put it on each script the framework emits, send `Content-Security-Policy: script-src 'nonce-....' 'strict-dynamic'` (or a tighter set). `'strict-dynamic'` lets a nonced script load children — useful for bundlers — and is also easy to misunderstand: a compromised nonced bundle can still load more JS. Nonces are not a substitute for supply-chain hygiene.
+Generate `nonce = CSPRNG`, put it on each script the framework emits, send `Content-Security-Policy: script-src 'nonce-....' 'strict-dynamic'` (or a tighter set). `'strict-dynamic'` lets a nonced script load children, useful for bundlers, and is also easy to misunderstand: a compromised nonced bundle can still load more JS. Nonces are not a substitute for supply-chain hygiene.
 
 The nonce must change every response. A static nonce in `index.html` on a CDN is a public allowlist.
 
@@ -56,7 +56,7 @@ Use **nonces** when the HTML is assembled per request (SSR, user-specific boot d
 
 **Report endpoint as an XSS sink.** If your report URI reflects the violated URI into a dashboard without encoding, you built a second XSS. Treat reports as untrusted.
 
-**GTM and `eval`.** Tag managers often need `unsafe-eval` or extra hosts. Isolate marketing tags behind a subdomain and a looser policy if product JS must stay strict — or accept that marketing JS is in the product threat model.
+**GTM and `eval`.** Tag managers often need `unsafe-eval` or extra hosts. Isolate marketing tags behind a subdomain and a looser policy if product JS must stay strict, or accept that marketing JS is in the product threat model.
 
 ## Operational rollout
 

@@ -18,7 +18,7 @@ sources:
     url: "https://github.com/tc39/proposal-promise-with-resolvers"
 ---
 
-The "deferred" pattern — construct a Promise and keep `resolve`/`reject` outside the executor — showed up in every test helper and message queue. People wrote it with `let resolve` in an outer scope, mistyped types, or subclassed Promise. **`Promise.withResolvers()`** returns `{ promise, resolve, reject }` from the standard library. Same semantics, no custom class.
+The "deferred" pattern: construct a Promise and keep `resolve`/`reject` outside the executor: showed up in every test helper and message queue. People wrote it with `let resolve` in an outer scope, mistyped types, or subclassed Promise. **`Promise.withResolvers()`** returns `{ promise, resolve, reject }` from the standard library. Same semantics, no custom class.
 
 ## Where it is the right shape
 

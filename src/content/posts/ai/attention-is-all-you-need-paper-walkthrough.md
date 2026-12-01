@@ -19,7 +19,7 @@ sources:
 
 Before 2017, strong sequence models were mostly recurrent. Attention already existed as an add-on on top of LSTMs (Bahdanau et al., Luong et al.). Vaswani and colleagues made a sharper claim: you can throw the recurrence away and let attention do the whole job of mixing information across positions. The paper is famous because that bet paid, not because it invented the word "attention."
 
-The engineering consequence showed up immediately. Training no longer had a sequential hidden-state chain, so a TPU or GPU could spend the step on large matrix multiplies. Translation quality on WMT, at the time, jumped while training time dropped. Everything since — BERT, GPT, T5, the models behind coding assistants — is a descendant of that training-time argument.
+The engineering consequence showed up immediately. Training no longer had a sequential hidden-state chain, so a TPU or GPU could spend the step on large matrix multiplies. Translation quality on WMT, at the time, jumped while training time dropped. Everything since (BERT, GPT, T5, the models behind coding assistants) is a descendant of that training-time argument.
 
 ## The original stack, as specified
 
@@ -43,7 +43,7 @@ None of that contradicts the paper's thesis. The thesis was architectural: globa
 
 ## How to read it as a practitioner
 
-Read section 3 and table 1, then the ablation in section 5. The ablations are the antidote to mysticism — heads, depth, and key size are treated as knobs with measured BLEU, not as philosophy. When a vendor slide says "we use a transformer," ask which of those knobs they moved and what they measured. That is the same scientific habit the paper is asking for.
+Read section 3 and table 1, then the ablation in section 5. The ablations are the antidote to mysticism: heads, depth, and key size are treated as knobs with measured BLEU, not as philosophy. When a vendor slide says "we use a transformer," ask which of those knobs they moved and what they measured. That is the same scientific habit the paper is asking for.
 
 If you only remember one sentence from the introduction: replacing recurrence with attention was a systems decision about hardware utilization as much as a modeling decision about long-range dependencies. Both readings are correct, and both still govern why inference is expensive today (attention is still quadratic in naive form) and why GPUs are the default (the remaining work is dense linear algebra).
 
@@ -51,7 +51,7 @@ If you only remember one sentence from the introduction: replacing recurrence wi
 
 A 2-layer toy transformer: embed, add positional encodings, multi-head attention (`softmax(QK^T / sqrt(d_k)) V`), residual+norm, FFN. You implement one head, then split `d_model` across heads. Teacher-forcing a tiny translation pair. You compare a causal mask vs none to see cheating on future tokens.
 
-Count parameters vs an RNN of similar depth on the same task — attention's win was quality at scale and parallelism, not a 10-line demo.
+Count parameters vs an RNN of similar depth on the same task: attention's win was quality at scale and parallelism, not a 10-line demo.
 
 ## Failure modes
 

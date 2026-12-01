@@ -29,18 +29,18 @@ When it succeeds, extra `useMemo` around a mapped list often becomes noise. You 
 The compiler encodes rules humans used to debate:
 
 - Do not mutate props or hook return values.
-- Side effects belong in effects, event handlers, or server actions — not in the render path that the compiler wants to skip.
+- Side effects belong in effects, event handlers, or server actions, not in the render path that the compiler wants to skip.
 - Hooks still have to be unconditional; the compiler is not a license to `if` a `useState`.
 
 If a third-party component mutates arrays it receives, wrapping it in a compiler-optimized parent will not save you. Purity is a property of the whole subtree's data flow.
 
 ## Measuring instead of believing the blog post
 
-Compile a route, then look at React DevTools "rendered at" and the compiler's "memo slots." If a leaf still renders because the parent creates a new `style={{}}` object that the compiler could not hoist, you still have a data-flow problem — just a smaller one.
+Compile a route, then look at React DevTools "rendered at" and the compiler's "memo slots." If a leaf still renders because the parent creates a new `style={{}}` object that the compiler could not hoist, you still have a data-flow problem, just a smaller one.
 
 Keep `key` discipline; the compiler does not fix list identity. Keep splitting giant components when they do unrelated work; memoization of a 2,000-line component that always invalidates is a slower render of the same mess.
 
-Adopt the compiler when your React version and build pipeline support it, with the lint plugin on from day one. Treat remaining `useMemo` as documentation of a constraint the compiler could not see — a cache keyed by a Map, a stable subscription handle — not as a house style.
+Adopt the compiler when your React version and build pipeline support it, with the lint plugin on from day one. Treat remaining `useMemo` as documentation of a constraint the compiler could not see (a cache keyed by a Map, a stable subscription handle) not as a house style.
 
 ## A worked example
 
@@ -71,4 +71,4 @@ The compiler is enabled while a component mutates props and reads a ref during r
 
 The compiler is the wrong tool if the app is impure by design. It will not fix a bad list key. Do not expect it to save a 10MB render. Use it on code that already follows the rules.
 
-A worked anti-pattern: the team ships the architecture, then staffs it like a toy. "React Compiler: Automatic Memoization and the Rules It Still Needs You to Follow" needs boring operations—backups, timeouts, ownership, and a budget for the tax the idea always charges (compaction, replay, dual writes, extra latency, extra types). Unstaffed taxes come due at 2am. Put the tax in the design doc's cost section. If leadership wants the benefit without the tax, the honest answer is a smaller idea, not a heroic on-call rotation.
+A worked anti-pattern: the team ships the architecture, then staffs it like a toy. "React Compiler: Automatic Memoization and the Rules It Still Needs You to Follow" needs boring operations, backups, timeouts, ownership, and a budget for the tax the idea always charges (compaction, replay, dual writes, extra latency, extra types). Unstaffed taxes come due at 2am. Put the tax in the design doc's cost section. If leadership wants the benefit without the tax, the honest answer is a smaller idea, not a heroic on-call rotation.

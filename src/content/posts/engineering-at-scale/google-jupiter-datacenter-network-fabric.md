@@ -23,7 +23,7 @@ Traditional datacenter networks were built the way enterprise networks generally
 
 The core architectural choice underlying Jupiter (and its predecessors at Google going back roughly a decade) is a Clos network topology, which achieves high bisection bandwidth using many stages of smaller, cheaper, commodity switches wired together in a specific pattern, rather than fewer large, expensive, specialized switches. This mirrors the same philosophy GFS and MapReduce applied to storage and compute: instead of relying on a small number of powerful, expensive components, build the desired capability from a much larger number of cheap, interchangeable ones, accepting more complexity in the topology and control plane in exchange for cost and scaling advantages.
 
-A Clos topology also means the network can scale incrementally — adding more bandwidth or more endpoints doesn't require replacing the whole fabric with bigger switches, just adding more of the same commodity building blocks in the existing pattern. Over successive generations, Google's datacenter network bandwidth grew by roughly two orders of magnitude, made possible largely by staying on this scalable topological approach rather than a design that hit a hard ceiling.
+A Clos topology also means the network can scale incrementally: adding more bandwidth or more endpoints doesn't require replacing the whole fabric with bigger switches, just adding more of the same commodity building blocks in the existing pattern. Over successive generations, Google's datacenter network bandwidth grew by roughly two orders of magnitude, made possible largely by staying on this scalable topological approach rather than a design that hit a hard ceiling.
 
 ## Centralizing the control plane
 
@@ -33,7 +33,7 @@ Centralized control also simplified operating the network: a single logical cont
 
 ## What broke when they scaled
 
-A tree of expensive core routers does not provide enough bisection bandwidth for MapReduce-style shuffle. Jupiter (SIGCOMM 2015, Singh et al., building on earlier Google fabric talks) uses a Clos of merchant silicon: many cheap switches, central traffic engineering, and a software control plane. What broke the old network was oversubscription — jobs waiting on the network, not on CPU.
+A tree of expensive core routers does not provide enough bisection bandwidth for MapReduce-style shuffle. Jupiter (SIGCOMM 2015, Singh et al., building on earlier Google fabric talks) uses a Clos of merchant silicon: many cheap switches, central traffic engineering, and a software control plane. What broke the old network was oversubscription: jobs waiting on the network, not on CPU.
 
 Clos fabrics fail in wiring, in control-plane bugs that black-hole a slice of the cluster, and in incast (many-to-one) that still overwhelms a last hop. Centralized control can be a brain: when it is wrong, the blast radius is the datacenter. Google's papers emphasize evolution (Firehose, Jupiter) over years, not a single redesign. Packet spraying and congestion control (later DCTCP/Timely-class work in the industry) pair with topology.
 
@@ -45,8 +45,8 @@ Buy a leaf-spine (Clos) from a vendor. Do not oversubscribe the spine if your jo
 
 ## What you can borrow
 
-- Bandwidth and scale often come more cheaply from many interchangeable, commodity components wired in a deliberate topology than from fewer, larger, specialized ones — a pattern that shows up across storage, compute, and networking at Google.
+- Bandwidth and scale often come more cheaply from many interchangeable, commodity components wired in a deliberate topology than from fewer, larger, specialized ones. A pattern that shows up across storage, compute, and networking at Google.
 - Centralizing control-plane decisions (routing, traffic engineering) over a distributed data plane can produce better global outcomes than fully distributed protocols, as long as the controller itself is built for availability.
-- Design your infrastructure topology to scale incrementally — adding capacity should mean adding more of the same building block, not replacing the architecture.
+- Design your infrastructure topology to scale incrementally: adding capacity should mean adding more of the same building block, not replacing the architecture.
 - Even without Google's scale, the SDN principle of separating a smart, global control plane from simple, fast data-plane devices is broadly applicable to internal network design.
 - Revisit infrastructure that was state-of-the-art a decade ago; Jupiter itself was the product of roughly ten years of iteration, not a single redesign.

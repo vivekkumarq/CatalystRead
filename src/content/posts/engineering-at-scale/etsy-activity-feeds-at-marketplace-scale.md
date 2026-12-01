@@ -19,7 +19,7 @@ sources:
     url: "https://www.codeascraft.com/blog"
 ---
 
-A marketplace feed looks like a social network until you count the fanout. Etsy buyers follow shops, searches, and people. Shops list, relist, go on sale, and post about a new print. If you write every event into every follower's inbox at listing time, a popular shop becomes a write amplification incident. If you compute the feed only at read time by scanning everyone you follow, a user who follows thousands of shops waits on a scatter-gather that cannot make a mobile homepage. Etsy's feed engineering — discussed in various Code as Craft eras alongside the rest of their PHP/MySQL/queue stack — is the same push-versus-pull problem Twitter made famous, with marketplace-shaped events.
+A marketplace feed looks like a social network until you count the fanout. Etsy buyers follow shops, searches, and people. Shops list, relist, go on sale, and post about a new print. If you write every event into every follower's inbox at listing time, a popular shop becomes a write amplification incident. If you compute the feed only at read time by scanning everyone you follow, a user who follows thousands of shops waits on a scatter-gather that cannot make a mobile homepage. Etsy's feed engineering (discussed in various Code as Craft eras alongside the rest of their PHP/MySQL/queue stack) is the same push-versus-pull problem Twitter made famous, with marketplace-shaped events.
 
 ## Events are not tweets
 

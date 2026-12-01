@@ -23,7 +23,7 @@ Before every microservice demo shipped a flame graph, Google's Dapper paper (Sig
 
 ## A tree of spans, not a log dump
 
-A **trace** is a tree. Each **span** records a named operation, timestamps, and parent identity. The trace id travels with the RPC — in Dapper's world, through Google's RPC layer — so a frontend request, a handful of backends, and a Bigtable read become one reconstructable tree. Annotations (binary or text) attach to spans without forcing a new schema per team.
+A **trace** is a tree. Each **span** records a named operation, timestamps, and parent identity. The trace id travels with the RPC (in Dapper's world, through Google's RPC layer) so a frontend request, a handful of backends, and a Bigtable read become one reconstructable tree. Annotations (binary or text) attach to spans without forcing a new schema per team.
 
 The important design choice is **out-of-band collection**. Spans are written locally and harvested asynchronously. The request path does not wait on the tracing backend. If your tracer does a network call on the critical path to "export immediately," you have invented a new outage mode Dapper explicitly avoided.
 

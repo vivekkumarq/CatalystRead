@@ -1,7 +1,7 @@
 ---
 title: "Window Functions Every Developer Should Know"
 slug: "window-functions-every-developer-should-know"
-description: "An introduction to window functions — running totals, rankings, and moving averages — for anyone still reaching for self-joins and subqueries."
+description: "An introduction to window functions (running totals, rankings, and moving averages) for anyone still reaching for self-joins and subqueries."
 publishedAt: "2025-04-16"
 updatedAt: "2026-09-16"
 category: "Databases"
@@ -28,11 +28,11 @@ SELECT
 FROM orders;
 ```
 
-Every row keeps its identity, but now also carries an aggregate computed over its partition (here, all of that customer's orders) — no self-join, no subquery, no `GROUP BY` collapsing the order-level detail you still need in the output.
+Every row keeps its identity, but now also carries an aggregate computed over its partition (here, all of that customer's orders). No self-join, no subquery, no `GROUP BY` collapsing the order-level detail you still need in the output.
 
 ## Ranking, without the self-join
 
-Ranking rows within a group used to mean a self-join counting how many rows in the same group have a higher value — quadratic in the worst case and painful to read. `ROW_NUMBER`, `RANK`, and `DENSE_RANK` replace that entirely:
+Ranking rows within a group used to mean a self-join counting how many rows in the same group have a higher value: quadratic in the worst case and painful to read. `ROW_NUMBER`, `RANK`, and `DENSE_RANK` replace that entirely:
 
 ```sql
 SELECT
@@ -43,7 +43,7 @@ SELECT
 FROM orders;
 ```
 
-`RANK` leaves gaps after ties (1, 1, 3), `DENSE_RANK` doesn't (1, 1, 2), and `ROW_NUMBER` breaks ties arbitrarily but guarantees uniqueness — useful for deduplication, which is one of the most common practical uses of a window function in production: keep only the latest row per key.
+`RANK` leaves gaps after ties (1, 1, 3), `DENSE_RANK` doesn't (1, 1, 2), and `ROW_NUMBER` breaks ties arbitrarily but guarantees uniqueness, useful for deduplication, which is one of the most common practical uses of a window function in production: keep only the latest row per key.
 
 ```sql
 -- Deduplicate: keep only the most recent row per email
@@ -61,7 +61,7 @@ WHERE id IN (
 
 ## Running totals and moving averages: the frame clause
 
-`OVER (PARTITION BY ... ORDER BY ...)` alone gives you a running aggregate up to the current row by default, but the explicit frame clause is what lets you control exactly which rows are included — critical for moving averages.
+`OVER (PARTITION BY ... ORDER BY ...)` alone gives you a running aggregate up to the current row by default, but the explicit frame clause is what lets you control exactly which rows are included: critical for moving averages.
 
 ```sql
 SELECT
@@ -74,11 +74,11 @@ SELECT
 FROM daily_revenue;
 ```
 
-`ROWS BETWEEN 6 PRECEDING AND CURRENT ROW` defines a 7-row frame ending at the current row — a rolling 7-day average with no subquery, no join, and no application-side loop. Swap `ROWS` for `RANGE` when you want the frame defined by value proximity rather than row count, which matters when your rows aren't evenly spaced (gaps in daily data, for instance).
+`ROWS BETWEEN 6 PRECEDING AND CURRENT ROW` defines a 7-row frame ending at the current row. A rolling 7-day average with no subquery, no join, and no application-side loop. Swap `ROWS` for `RANGE` when you want the frame defined by value proximity rather than row count, which matters when your rows aren't evenly spaced (gaps in daily data, for instance).
 
 ### LAG and LEAD: comparing a row to its neighbor
 
-Comparing a row to the previous or next row in an ordered sequence — day-over-day change, time between consecutive events for the same user — is another pattern that used to require a self-join on a computed row number.
+Comparing a row to the previous or next row in an ordered sequence (day-over-day change, time between consecutive events for the same user) is another pattern that used to require a self-join on a computed row number.
 
 ```sql
 SELECT

@@ -39,7 +39,7 @@ Batch norm already injects noise through minibatch statistics and, for a while, 
 
 The paper's ensemble interpretation is the part to keep in interviews. You are not "adding noise for fun." You are preventing co-adaptation of features. If your regularization is already strong (weight decay, huge data, early stop, augmentation), extra dropout is a knob to measure, not a default checkbox from a 2014 tutorial.
 
-When a training curve memorizes by epoch 3, dropout is still a cheap first experiment — after you have checked a data leak. Regularization will not save a leaked label.
+When a training curve memorizes by epoch 3, dropout is still a cheap first experiment: after you have checked a data leak. Regularization will not save a leaked label.
 
 ## A worked training/eval mismatch
 
@@ -59,7 +59,7 @@ MC dropout (leaving dropout on at test and averaging) is a different product: a 
 
 ## When not to reach for dropout
 
-Huge data, strong augmentation, and weight decay already holding train/test together. Then dropout is a parameter you can set to zero and not miss. Also skip it as a first fix for exploding loss — that is usually LR, init, or a bad residual scale.
+Huge data, strong augmentation, and weight decay already holding train/test together. Then dropout is a parameter you can set to zero and not miss. Also skip it as a first fix for exploding loss: that is usually LR, init, or a bad residual scale.
 
 For tabular models with a few dozen features, dropout is a blunt instrument; simpler weight decay or a smaller net is easier to explain.
 

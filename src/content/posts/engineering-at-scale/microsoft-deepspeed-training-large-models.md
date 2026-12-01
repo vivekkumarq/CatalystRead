@@ -24,7 +24,7 @@ Training a large neural network is a memory problem before it is a FLOP problem.
 
 ## Three stages of not copying everything
 
-ZeRO-1 partitions optimizer state. Each rank owns a slice of Adam's moments and only updates that slice. ZeRO-2 also partitions gradients. ZeRO-3 partitions the parameters themselves: a rank materializes a full layer only when it needs that layer for compute, then discards or reduces. Communication volume grows as you shard more aggressively. That is the trade: memory headroom versus all-gather and reduce-scatter on the critical path. DeepSpeed's contribution to product teams was turning those stages into configuration flags on top of PyTorch, plus complementary tricks — activation checkpointing, mixed precision, CPU and NVMe offload — so a research group could climb from "fits on 8 GPUs" to "fits on 64 with offload" without rewriting the model.
+ZeRO-1 partitions optimizer state. Each rank owns a slice of Adam's moments and only updates that slice. ZeRO-2 also partitions gradients. ZeRO-3 partitions the parameters themselves: a rank materializes a full layer only when it needs that layer for compute, then discards or reduces. Communication volume grows as you shard more aggressively. That is the trade: memory headroom versus all-gather and reduce-scatter on the critical path. DeepSpeed's contribution to product teams was turning those stages into configuration flags on top of PyTorch, plus complementary tricks (activation checkpointing, mixed precision, CPU and NVMe offload) so a research group could climb from "fits on 8 GPUs" to "fits on 64 with offload" without rewriting the model.
 
 Offload is the unglamorous hero. When GPU HBM is still too small, ZeRO-Offload and later ZeRO-Infinity push optimizer state and even parameters to host memory or NVMe, overlapping copies with compute. Throughput drops, but the run becomes possible. That matters in a world where the alternative is "wait for the next GPU SKU" or "shrink the model until the science changes."
 
@@ -34,7 +34,7 @@ DeepSpeed is not a compiler that makes topology irrelevant. A cluster with weak 
 
 Numeric issues hide under memory wins. Mixed precision with dynamic loss scaling, partitioned gradients, and fused kernels can diverge in ways that full-replication FP32 hid. You need the same evaluation recipe at small scale and large scale, plus a budget for "this configuration is fast and wrong." Pipeline and tensor parallelism (often combined with ZeRO, and overlapping with Megatron-style model parallel) add another scheduling dimension: bubble time, microbatches, and imbalance. DeepSpeed's Megatron and pipeline integrations exist because ZeRO alone is not always the fastest way to use a given box.
 
-The Research Blog pitch — "extreme-scale training for everyone" — is true in the sense that the code is open. It is false if "everyone" means a laptop. The borrowable idea is the accounting: write down every tensor that training holds, decide which copies are redundant across ranks, and shard or offload those copies before you rewrite the model architecture.
+The Research Blog pitch, "extreme-scale training for everyone", is true in the sense that the code is open. It is false if "everyone" means a laptop. The borrowable idea is the accounting: write down every tensor that training holds, decide which copies are redundant across ranks, and shard or offload those copies before you rewrite the model architecture.
 
 ## What you can borrow
 

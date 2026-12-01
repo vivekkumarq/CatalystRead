@@ -23,7 +23,7 @@ A Kafka topic without a schema is a bag of bytes and a Slack argument. Confluent
 
 ## What the modes actually mean
 
-BACKWARD means a new schema can be used to read old data — consumers upgrade first is the usual story, or you add fields with defaults so old writers still produce something new readers understand depending on direction. People mix this up weekly. FORWARD means old readers can read new data (typically consumers lag the producers). FULL is both. TRANSITIVE applies the rule across the whole history, not only versus the previous version, which is what you want if you actually keep old messages.
+BACKWARD means a new schema can be used to read old data: consumers upgrade first is the usual story, or you add fields with defaults so old writers still produce something new readers understand depending on direction. People mix this up weekly. FORWARD means old readers can read new data (typically consumers lag the producers). FULL is both. TRANSITIVE applies the rule across the whole history, not only versus the previous version, which is what you want if you actually keep old messages.
 
 Removing a field, changing a type, or reusing a field number (Protobuf) are how you cause poison messages. The registry's job is to be the bad guy in CI. If someone can `curl -X POST` a breaking schema in production without a gate, you have a wiki, not a registry.
 

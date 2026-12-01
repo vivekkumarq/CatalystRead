@@ -47,7 +47,7 @@ Source: `A B C D`. Target: `C D A B` with a toy vocab. Without attention, a tiny
 
 ## From additive scores to production NMT
 
-Most teams will not ship additive attention LSTMs now, but they will still implement "decoder looks at encoder." The failure modes transfer: pad masks, length mismatch, and alignments that look confident while the token is wrong. If you build a custom pointer-generator, start from this additive or dot-product block and add the copy head later. Do not start from a 12-layer transformer if the product is a 40-token form filler — Bahdanau-scale seq2seq may already be enough and is easier to debug with alignment plots.
+Most teams will not ship additive attention LSTMs now, but they will still implement "decoder looks at encoder." The failure modes transfer: pad masks, length mismatch, and alignments that look confident while the token is wrong. If you build a custom pointer-generator, start from this additive or dot-product block and add the copy head later. Do not start from a 12-layer transformer if the product is a 40-token form filler: Bahdanau-scale seq2seq may already be enough and is easier to debug with alignment plots.
 
 ## What you can borrow
 

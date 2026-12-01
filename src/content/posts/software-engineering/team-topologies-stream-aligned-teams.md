@@ -1,7 +1,7 @@
 ---
 title: "Team Topologies: Stream-Aligned Teams and the Platforms They Should Consume"
 slug: "team-topologies-stream-aligned-teams"
-description: "Skelton and Pais: stream-aligned, platform, enabling, and complicated-subsystem teams — and the interaction modes that stop a matrix from forming by accident."
+description: "Skelton and Pais: stream-aligned, platform, enabling, and complicated-subsystem teams, and the interaction modes that stop a matrix from forming by accident."
 publishedAt: "2026-09-01"
 category: "Software Engineering"
 tags:
@@ -41,6 +41,6 @@ Team size: small enough for trust, large enough to ship. Dunbar-ish limits apply
 
 ## How to use this without a reorg theater
 
-Map value streams. Name the cognitive load (too many tools, too many services). Pick one platform surface to productize (CI, observability, or a developer portal — not all three in a month). Time-box an enabling engagement. If after six months every change still needs a CAB and three teams, you have a topology of **coordination**, not streams.
+Map value streams. Name the cognitive load (too many tools, too many services). Pick one platform surface to productize (CI, observability, or a developer portal, not all three in a month). Time-box an enabling engagement. If after six months every change still needs a CAB and three teams, you have a topology of **coordination**, not streams.
 
 Read Team Topologies' team types and interaction modes chapters. Then look at your last quarter's dependencies. Each arrow that is "wait for the other team" is a candidate for a platform API or a team merge. The vocabulary is useful only if it changes who waits on whom.

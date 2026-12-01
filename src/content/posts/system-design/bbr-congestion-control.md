@@ -31,7 +31,7 @@ too little: underfill the path
 too much:  build a queue, inflate RTT, hurt everyone
 ```
 
-Pacing is load-bearing. Bursting a cwnd into the NIC recreates queues BBR was meant to avoid. Kernel BBR and QUIC BBR both spend complexity on pacing and on not starving CUBIC flows — fairness is the political part of congestion control.
+Pacing is load-bearing. Bursting a cwnd into the NIC recreates queues BBR was meant to avoid. Kernel BBR and QUIC BBR both spend complexity on pacing and on not starving CUBIC flows: fairness is the political part of congestion control.
 
 ## Deployment lessons, including the ugly ones
 

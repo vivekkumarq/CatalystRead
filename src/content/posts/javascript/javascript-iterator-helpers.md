@@ -43,4 +43,4 @@ Generators return generator objects, which are iterators; helpers should work. C
 
 Check baseline: older browsers need a polyfill (`core-js` or a ponyfill). TypeScript types landed as the lib DOM/ES versions caught up; you may need a newer `lib`.
 
-Read the proposal's examples and MDN's `Iterator` page. Then replace a `for` loop that pushed into an array only to `.slice(0, 5)` with `.take(5).toArray()`. Laziness is the feature. The method names are bait to use them like lodash on infinite streams — remember to terminate.
+Read the proposal's examples and MDN's `Iterator` page. Then replace a `for` loop that pushed into an array only to `.slice(0, 5)` with `.take(5).toArray()`. Laziness is the feature. The method names are bait to use them like lodash on infinite streams: remember to terminate.

@@ -1,7 +1,7 @@
 ---
 title: "AWS Nitro Enclaves: Isolated Compute When the Operator Is in the Threat Model"
 slug: "aws-nitro-enclaves-isolated-compute"
-description: "Enclaves, vsock, attestation documents, and KMS Decrypt that only the enclave can call — plus the operational limits that keep this from being 'just a VM'."
+description: "Enclaves, vsock, attestation documents, and KMS Decrypt that only the enclave can call, plus the operational limits that keep this from being 'just a VM'."
 publishedAt: "2026-09-12"
 category: "Cloud"
 tags:

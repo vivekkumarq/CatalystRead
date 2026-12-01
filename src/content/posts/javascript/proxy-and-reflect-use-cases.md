@@ -17,7 +17,7 @@ tags:
 
 ## What a Proxy actually does
 
-A `Proxy` wraps a target object and lets you intercept fundamental operations — property reads, writes, deletion, `in` checks — through a handler object of trap functions. Every operation you don't trap falls through to the target unchanged.
+A `Proxy` wraps a target object and lets you intercept fundamental operations: property reads, writes, deletion, `in` checks: through a handler object of trap functions. Every operation you don't trap falls through to the target unchanged.
 
 ```javascript
 const user = { name: 'Priya', age: 29 };
@@ -36,7 +36,7 @@ guarded.age = 30;      // fine
 guarded.age = 'old';   // throws TypeError
 ```
 
-This is the cleanest way to enforce invariants on a plain object without wrapping every field access in getter/setter boilerplate — one trap covers every property, current and future.
+This is the cleanest way to enforce invariants on a plain object without wrapping every field access in getter/setter boilerplate. One trap covers every property, current and future.
 
 ## Reactivity: how Vue-style tracking actually works
 
@@ -58,7 +58,7 @@ function reactive(target, onChange) {
 }
 ```
 
-The state object looks and behaves exactly like a plain object to the rest of the code — `state.count++` just works — but every read and write is silently instrumented. That's the appeal over the old `Object.defineProperty`-based approach Vue 2 used: no need to know property names ahead of time, and array index/length mutations are trapped correctly too.
+The state object looks and behaves exactly like a plain object to the rest of the code — `state.count++` just works, but every read and write is silently instrumented. That's the appeal over the old `Object.defineProperty`-based approach Vue 2 used: no need to know property names ahead of time, and array index/length mutations are trapped correctly too.
 
 ## Why Reflect, specifically
 
@@ -80,7 +80,7 @@ const base = new Proxy(
 );
 ```
 
-Without `Reflect`, a getter defined further up a prototype chain that references `this` will resolve `this` to the wrong object, producing bugs that only appear once someone extends or inherits from your proxied object — which is exactly the kind of bug that survives code review and shows up three months later.
+Without `Reflect`, a getter defined further up a prototype chain that references `this` will resolve `this` to the wrong object, producing bugs that only appear once someone extends or inherits from your proxied object, which is exactly the kind of bug that survives code review and shows up three months later.
 
 ## Other traps worth knowing
 
@@ -91,7 +91,7 @@ const withDefault = (obj, fallback) =>
   new Proxy(obj, { get: (t, p) => (p in t ? t[p] : fallback) });
 ```
 
-The common thread across all of these: `Proxy` earns its complexity when you need a rule to apply uniformly across every property of an object, not per-property. If you only need special behavior on one or two known fields, a regular getter/setter is simpler and faster — save `Proxy` for when the property set is dynamic or unknown ahead of time.
+The common thread across all of these: `Proxy` earns its complexity when you need a rule to apply uniformly across every property of an object, not per-property. If you only need special behavior on one or two known fields, a regular getter/setter is simpler and faster: save `Proxy` for when the property set is dynamic or unknown ahead of time.
 
 ## A worked failure mode
 

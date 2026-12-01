@@ -12,7 +12,7 @@ tags:
   - Infrastructure
 ---
 
-A pipeline that reinstalls every dependency and rebuilds every layer on every commit isn't just slow — it's expensive, and it trains engineers to avoid pushing small commits because the feedback loop is too painful. Caching fixes both problems, but only if the cache key strategy matches how your project's dependencies actually change. A cache that's too broad serves stale artifacts; one that's too narrow never hits.
+A pipeline that reinstalls every dependency and rebuilds every layer on every commit isn't just slow. It's expensive, and it trains engineers to avoid pushing small commits because the feedback loop is too painful. Caching fixes both problems, but only if the cache key strategy matches how your project's dependencies actually change. A cache that's too broad serves stale artifacts; one that's too narrow never hits.
 
 ## Keying caches on the right lockfile
 
@@ -46,7 +46,7 @@ With content-addressed remote caching, a developer's local build and CI's build 
 
 ## Docker layer caching in ephemeral runners
 
-Standard CI runners are ephemeral, so Docker's local layer cache doesn't persist between jobs by default — every build starts cold unless you explicitly export and import it. BuildKit's registry cache backend solves this by pushing cache layers to a registry alongside the image itself:
+Standard CI runners are ephemeral, so Docker's local layer cache doesn't persist between jobs by default. Every build starts cold unless you explicitly export and import it. BuildKit's registry cache backend solves this by pushing cache layers to a registry alongside the image itself:
 
 ```bash
 docker buildx build \
@@ -60,7 +60,7 @@ docker buildx build \
 
 ## Avoiding stale-cache bugs
 
-The failure mode that erodes trust in caching is a cache that silently serves outdated artifacts after a dependency or config change that the cache key didn't capture. Two practices avoid most of this: include every file that affects the build output in the cache key hash (not just the primary lockfile — also `.nvmrc`, Dockerfiles, build config), and set a reasonable cache expiry or version prefix you can bump manually:
+The failure mode that erodes trust in caching is a cache that silently serves outdated artifacts after a dependency or config change that the cache key didn't capture. Two practices avoid most of this: include every file that affects the build output in the cache key hash (not just the primary lockfile, also `.nvmrc`, Dockerfiles, build config), and set a reasonable cache expiry or version prefix you can bump manually:
 
 ```yaml
 key: npm-v2-${{ runner.os }}-${{ hashFiles('package-lock.json', '.nvmrc') }}
@@ -68,7 +68,7 @@ key: npm-v2-${{ runner.os }}-${{ hashFiles('package-lock.json', '.nvmrc') }}
 
 Bumping `v2` to `v3` invalidates every existing cache entry instantly, which is the escape hatch you want available when a cache corruption or format change requires a clean slate without waiting for keys to naturally roll over.
 
-Caching is not a "set it once" optimization — cache hit rates should be a metric you actually watch. A dependency cache with a 40% hit rate is a sign the key strategy needs revisiting, not that caching doesn't work for your project.
+Caching is not a "set it once" optimization: cache hit rates should be a metric you actually watch. A dependency cache with a 40% hit rate is a sign the key strategy needs revisiting, not that caching doesn't work for your project.
 
 ## A worked example
 
@@ -84,7 +84,7 @@ Write-only caches that never restore.
 
 ## When this is the wrong tool
 
-A 20s build. Caching is the wrong fix for a 40-minute e2e suite — split tests. Do not cache the entire `$HOME`. Hermetic Bazel remote cache is a different product. If runners are ephemeral and cache backend is slow, local disks on sticky runners may win. Skip caching randomized test data.
+A 20s build. Caching is the wrong fix for a 40-minute e2e suite: split tests. Do not cache the entire `$HOME`. Hermetic Bazel remote cache is a different product. If runners are ephemeral and cache backend is slow, local disks on sticky runners may win. Skip caching randomized test data.
 
 ## A worked failure mode
 

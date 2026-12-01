@@ -30,7 +30,7 @@ thread cache → arena → mmap pages
 decay: madvise(DONTNEED) over time
 ```
 
-Java people: the JVM uses its own heap; this article is for native heaps (Envoy, Redis, Python extensions, JNI). Mixing jemalloc under a JVM can still help **native** allocations (direct buffers, zlib) if you `LD_PRELOAD` carefully — measure, don't cargo-cult.
+Java people: the JVM uses its own heap; this article is for native heaps (Envoy, Redis, Python extensions, JNI). Mixing jemalloc under a JVM can still help **native** allocations (direct buffers, zlib) if you `LD_PRELOAD` carefully: measure, don't cargo-cult.
 
 ## How to choose
 

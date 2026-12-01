@@ -17,15 +17,15 @@ sources:
     url: "https://engineering.fb.com"
 ---
 
-Facebook's 2012 mobile push — famously accompanied by Mark Zuckerberg's admission that betting on HTML5 for the mobile app had been a mistake — forced a rewrite of the News Feed as a native app. That rewrite ran straight into a data-fetching problem that REST, as Facebook had been using it, wasn't built to solve well: a single feed screen needed data shaped very differently from what the existing REST endpoints returned, and mobile networks made every extra round trip expensive in a way that didn't matter as much on the web.
+Facebook's 2012 mobile push (famously accompanied by Mark Zuckerberg's admission that betting on HTML5 for the mobile app had been a mistake) forced a rewrite of the News Feed as a native app. That rewrite ran straight into a data-fetching problem that REST, as Facebook had been using it, wasn't built to solve well: a single feed screen needed data shaped very differently from what the existing REST endpoints returned, and mobile networks made every extra round trip expensive in a way that didn't matter as much on the web.
 
 ## The REST endpoint explosion
 
-With REST, a resource-oriented endpoint like `/posts/123` typically returns a fixed shape — the full post object, or close to it — regardless of whether the client needs every field. A News Feed screen showing posts, authors, comment previews, and like counts either meant making several separate REST calls to stitch together, or asking backend teams to build and maintain increasingly specific, feed-shaped endpoints that mixed several resources together. Over time, this second path produces a sprawl of narrow, single-purpose endpoints, each tightly coupled to one screen's needs, that become expensive to maintain and awkward to reuse once the next screen needs a slightly different combination of the same underlying data.
+With REST, a resource-oriented endpoint like `/posts/123` typically returns a fixed shape (the full post object, or close to it) regardless of whether the client needs every field. A News Feed screen showing posts, authors, comment previews, and like counts either meant making several separate REST calls to stitch together, or asking backend teams to build and maintain increasingly specific, feed-shaped endpoints that mixed several resources together. Over time, this second path produces a sprawl of narrow, single-purpose endpoints, each tightly coupled to one screen's needs, that become expensive to maintain and awkward to reuse once the next screen needs a slightly different combination of the same underlying data.
 
 ## Letting the client describe the shape it needs
 
-Facebook's answer, developed internally starting around 2012 and later open sourced in 2015, was GraphQL: instead of the server dictating the shape of the response per endpoint, the client sends a query describing exactly which fields and nested relationships it needs, and the server returns exactly that shape — no more, no less. A single request could ask for a post's text, its author's name and profile photo, and the first three comments with their authors, all in one round trip, without the backend team needing to have pre-built an endpoint anticipating that specific combination. This directly attacked the two costs that mattered most on mobile: the number of round trips (collapsed to one) and the amount of data transferred (only requested fields, not the whole object).
+Facebook's answer, developed internally starting around 2012 and later open sourced in 2015, was GraphQL: instead of the server dictating the shape of the response per endpoint, the client sends a query describing exactly which fields and nested relationships it needs, and the server returns exactly that shape. No more, no less. A single request could ask for a post's text, its author's name and profile photo, and the first three comments with their authors, all in one round trip, without the backend team needing to have pre-built an endpoint anticipating that specific combination. This directly attacked the two costs that mattered most on mobile: the number of round trips (collapsed to one) and the amount of data transferred (only requested fields, not the whole object).
 
 ## A typed schema as the contract
 
@@ -39,7 +39,7 @@ Operational gotcha: the N+1 resolver. Each field looks cheap in traces until a l
 
 ## What you can borrow
 
-- If your API surface is sprouting many narrow, screen-specific endpoints, that's a signal your data-fetching model doesn't match your clients' actual needs — letting clients specify shape can be cheaper than maintaining that sprawl.
+- If your API surface is sprouting many narrow, screen-specific endpoints, that's a signal your data-fetching model doesn't match your clients' actual needs: letting clients specify shape can be cheaper than maintaining that sprawl.
 - Round trips are disproportionately expensive on mobile networks compared to the web; if you're optimizing a mobile API, collapsing multiple calls into one matters more than it might seem from web-first experience.
 - A typed schema as a client-server contract catches integration bugs at build time instead of in production, and becomes the basis for auto-generated docs and tooling almost for free.
-- GraphQL isn't free — it moves complexity into query planning and resolver performance on the server; adopt it because your fetching patterns genuinely need flexibility, not by default.
+- GraphQL isn't free: it moves complexity into query planning and resolver performance on the server; adopt it because your fetching patterns genuinely need flexibility, not by default.

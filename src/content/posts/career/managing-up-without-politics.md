@@ -38,7 +38,7 @@ Written beats hallway for anything that will be repeated. A short doc scales to 
 
 "We need more people" is not a decision. "Drop feature B, slip two weeks, or pull Jane for 50%" is a decision. Staff engineers who only bring problems train managers to treat them as weather.
 
-Don't optimize for looking busy. Optimize for **decision quality**. If they choose against your recommendation, execute or leave — lingering sabotage is politics.
+Don't optimize for looking busy. Optimize for **decision quality**. If they choose against your recommendation, execute or leave: lingering sabotage is politics.
 
 ## Boundaries
 

@@ -16,7 +16,7 @@ Queues and streams both move messages from a producer to a consumer, and it's te
 
 ## Consumption model: destructive versus durable
 
-A queue is fundamentally a work-distribution mechanism: a message is delivered to one consumer, that consumer processes it, and the message is removed. If you add a second consumer group wanting the same messages for a different purpose, a standard queue can't fan that out — the first consumer to grab a message takes it, and there's no independent replay for the second consumer.
+A queue is fundamentally a work-distribution mechanism: a message is delivered to one consumer, that consumer processes it, and the message is removed. If you add a second consumer group wanting the same messages for a different purpose, a standard queue can't fan that out. The first consumer to grab a message takes it, and there's no independent replay for the second consumer.
 
 ```python
 # SQS: a message consumed here is gone for everyone else
@@ -34,7 +34,7 @@ records = kinesis.get_records(ShardIterator=shard_iterator, Limit=100)
 # a second, independent consumer reads the same records from its own iterator
 ```
 
-That difference — destructive read versus durable log with independent offsets — is the real dividing line, not throughput.
+That difference (destructive read versus durable log with independent offsets) is the real dividing line, not throughput.
 
 ## When a queue is the right choice
 
@@ -47,11 +47,11 @@ RedrivePolicy:
   maxReceiveCount: 3
 ```
 
-The dead-letter queue pattern — moving a message aside after repeated processing failures — is a queue-native concept that doesn't map cleanly onto a stream, where "processing failure" for one consumer group shouldn't block or remove data that other consumer groups still need to read.
+The dead-letter queue pattern (moving a message aside after repeated processing failures) is a queue-native concept that doesn't map cleanly onto a stream, where "processing failure" for one consumer group shouldn't block or remove data that other consumer groups still need to read.
 
 ## When a stream is the right choice
 
-Streams fit event-sourcing and fan-out scenarios: the same sequence of events needs to reach multiple independent systems, each processing it for a different purpose — an analytics pipeline, a search index updater, and a notification service, all reading the same order-placed events without contending with each other.
+Streams fit event-sourcing and fan-out scenarios: the same sequence of events needs to reach multiple independent systems, each processing it for a different purpose. An analytics pipeline, a search index updater, and a notification service, all reading the same order-placed events without contending with each other.
 
 ```yaml
 # Kafka topic consumed independently by three consumer groups
@@ -60,7 +60,7 @@ Streams fit event-sourcing and fan-out scenarios: the same sequence of events ne
 # consumer group: notification-service
 ```
 
-Streams also support replay — reprocessing historical events when a new consumer needs to backfill state, or when a bug in a consumer requires reprocessing a window of past events. That replay capability, bounded by the retention period, is something queues fundamentally don't offer once a message is deleted.
+Streams also support replay: reprocessing historical events when a new consumer needs to backfill state, or when a bug in a consumer requires reprocessing a window of past events. That replay capability, bounded by the retention period, is something queues fundamentally don't offer once a message is deleted.
 
 ## The ordering guarantee people assume incorrectly
 
@@ -74,7 +74,7 @@ kinesis.put_record(
 )
 ```
 
-Choosing the partition key deliberately — here, `order_id` — is what makes per-order ordering hold. Using a random or evenly-distributed key for load-balancing purposes while assuming global ordering is a mistake that only surfaces once traffic is high enough to actually interleave across partitions.
+Choosing the partition key deliberately: here, `order_id` — is what makes per-order ordering hold. Using a random or evenly-distributed key for load-balancing purposes while assuming global ordering is a mistake that only surfaces once traffic is high enough to actually interleave across partitions.
 
 ## A worked failure mode
 

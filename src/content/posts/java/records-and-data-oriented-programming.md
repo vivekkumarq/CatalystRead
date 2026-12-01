@@ -1,7 +1,7 @@
 ---
 title: "Records and Data-Oriented Programming in Java"
 slug: "records-and-data-oriented-programming"
-description: "Records aren't just less boilerplate — they push Java toward modeling data as data, separate from behavior. Here's how to use them well."
+description: "Records aren't just less boilerplate. They push Java toward modeling data as data, separate from behavior. Here's how to use them well."
 publishedAt: "2025-01-22"
 updatedAt: "2026-09-16"
 category: "Java"
@@ -36,11 +36,11 @@ public record Money(BigDecimal amount, Currency currency) {
 }
 ```
 
-That compact constructor — the `public Money { ... }` block with no parameter list — runs before field assignment and is the idiomatic place to validate invariants. You still get to add methods like `plus`; a record is not limited to pure data holders, it just can't hold extra fields beyond its components, and every field is implicitly final.
+That compact constructor: the `public Money { ... }` block with no parameter list: runs before field assignment and is the idiomatic place to validate invariants. You still get to add methods like `plus`; a record is not limited to pure data holders, it just can't hold extra fields beyond its components, and every field is implicitly final.
 
 ## Data-Oriented Programming, Not Just Less Typing
 
-The real shift is philosophical. Object-oriented modeling often bundles data and behavior into the same hierarchy, which forces you to design class trees around anticipated behavior even for data that's fundamentally just... data. Data-oriented programming — a term Brian Goetz has used to describe where records and sealed types are pushing Java — favors:
+The real shift is philosophical. Object-oriented modeling often bundles data and behavior into the same hierarchy, which forces you to design class trees around anticipated behavior even for data that's fundamentally just... data. Data-oriented programming (a term Brian Goetz has used to describe where records and sealed types are pushing Java) favors:
 
 1. Modeling data with the simplest possible aggregate (a record).
 2. Modeling alternatives with sealed hierarchies instead of flags or subclass sprawl.
@@ -63,7 +63,7 @@ static String describe(PaymentEvent event) {
 }
 ```
 
-There's no inheritance, no virtual dispatch to trace through — the shape of the data and the logic that handles it are both fully visible in one place.
+There's no inheritance, no virtual dispatch to trace through. The shape of the data and the logic that handles it are both fully visible in one place.
 
 ## Where Records Fall Short
 
@@ -76,7 +76,7 @@ Records are not a replacement for every class. A few practical limits worth know
 | Builder-style object with many optional fields | Sometimes | Canonical constructors get unwieldy past ~5 fields |
 | Class needing inheritance | No | Records are implicitly final and can't extend a class |
 
-For JPA and other frameworks that expect mutable, proxyable entities, stick with regular classes. For everything that's genuinely a snapshot of data passed between layers — API responses, event payloads, configuration — records should be the default, not the exception. If you find yourself writing a manual `equals` next to a record, something has gone wrong upstream.
+For JPA and other frameworks that expect mutable, proxyable entities, stick with regular classes. For everything that's genuinely a snapshot of data passed between layers (API responses, event payloads, configuration) records should be the default, not the exception. If you find yourself writing a manual `equals` next to a record, something has gone wrong upstream.
 
 ## A worked example
 
@@ -92,4 +92,4 @@ Using records for objects with identity (sessions).
 
 ## When this is the wrong tool
 
-JPA entities with lazy graphs. JavaBeans the framework must mutate. Types that need a hierarchy beyond sealed+records. If you need a builder and withers for 15 fields, a class may still be clearer. Do not record a type that is not a value. Spring proxies and records can fight — know your version.
+JPA entities with lazy graphs. JavaBeans the framework must mutate. Types that need a hierarchy beyond sealed+records. If you need a builder and withers for 15 fields, a class may still be clearer. Do not record a type that is not a value. Spring proxies and records can fight: know your version.

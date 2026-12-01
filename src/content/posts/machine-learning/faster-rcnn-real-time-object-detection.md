@@ -16,7 +16,7 @@ sources:
     url: "https://arxiv.org/abs/1506.01497"
 ---
 
-Fast R-CNN still depended on Selective Search for proposals — a CPU algorithm that dominated runtime. Faster R-CNN inserts a Region Proposal Network (RPN) on the same convolutional backbone: slide anchors of several scales and aspect ratios, predict objectness and box deltas, then feed the top proposals into the Fast R-CNN head (RoI pooling, classify, refine). Ren et al. share features so proposal and detection are one trained system.
+Fast R-CNN still depended on Selective Search for proposals. A CPU algorithm that dominated runtime. Faster R-CNN inserts a Region Proposal Network (RPN) on the same convolutional backbone: slide anchors of several scales and aspect ratios, predict objectness and box deltas, then feed the top proposals into the Fast R-CNN head (RoI pooling, classify, refine). Ren et al. share features so proposal and detection are one trained system.
 
 Two-stage detection remains the accuracy default in a lot of scientific and industrial stacks even after YOLO-class models got good. The RPN is the idea to steal: if a search is slow and differentiable, replace it with a head.
 

@@ -44,7 +44,7 @@ You SimCLR-pretrain on fruit photos with default color jitter, then linear-probe
 
 **Tiny batch, no queue, declaring contrastive dead.**
 
-**Supervised fine-tune that overwrites a good encoder** with a huge LR on all layers from the start — use layer-wise LR or freeze then unfreeze.
+**Supervised fine-tune that overwrites a good encoder** with a huge LR on all layers from the start: use layer-wise LR or freeze then unfreeze.
 
 
 ## Collapse and constant embeddings

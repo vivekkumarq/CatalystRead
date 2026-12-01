@@ -20,7 +20,7 @@ sources:
     url: "https://learn.microsoft.com/en-us/dotnet/orleans/"
 ---
 
-Actor systems have a long academic pedigree: isolated sequential entities that communicate with messages, which makes locking and shared-memory races go away if you stay inside the model. Production actor runtimes often still force programmers to create, place, and supervise those entities by hand. Miss a supervisor strategy and a game session leaks; put two writers on the same player record and you reinvent mutexes. Orleans, built at Microsoft Research and used in production for titles such as *Halo* services as well as cloud backends, inverted the lifecycle. Grains — Orleans's actors — are *virtual*. You address a grain by identity as if it already exists. The runtime activates it on some silo, passivates it when idle, and routes messages. Developers write single-threaded grain methods; the platform owns existence.
+Actor systems have a long academic pedigree: isolated sequential entities that communicate with messages, which makes locking and shared-memory races go away if you stay inside the model. Production actor runtimes often still force programmers to create, place, and supervise those entities by hand. Miss a supervisor strategy and a game session leaks; put two writers on the same player record and you reinvent mutexes. Orleans, built at Microsoft Research and used in production for titles such as *Halo* services as well as cloud backends, inverted the lifecycle. Grains, Orleans's actors, are *virtual*. You address a grain by identity as if it already exists. The runtime activates it on some silo, passivates it when idle, and routes messages. Developers write single-threaded grain methods; the platform owns existence.
 
 ## Always addressable, sometimes in memory
 
@@ -34,7 +34,7 @@ Virtual does not mean immortal or consistent across a partition. Silo failures d
 
 Placement is another product decision hiding under the abstraction. Sticky activation is great for cache locality and terrible if one celebrity grain (a world boss, a viral live-event counter) lands on one silo and melts it. Stateless worker grains and explicit placement directors exist for that reason. So do timers and reminders: a reminder is durable and will fire after restart; a timer is not. Mixing them up is how "run this cleanup every hour" silently stops after a deploy.
 
-The research report's contribution was not a new consensus algorithm. It was evidence that a restrictive programming model — address by id, single threaded, runtime-managed activation — could carry real games and cloud services without every team building a custom sharding layer for "the current instance of this entity." That is a platform bet: give up some control, gain a uniform way to think about identity.
+The research report's contribution was not a new consensus algorithm. It was evidence that a restrictive programming model (address by id, single threaded, runtime-managed activation) could carry real games and cloud services without every team building a custom sharding layer for "the current instance of this entity." That is a platform bet: give up some control, gain a uniform way to think about identity.
 
 ## What you can borrow
 

@@ -12,7 +12,7 @@ tags:
   - Async
 ---
 
-`CompletableFuture` has close to fifty public methods, and most Java developers use maybe six of them correctly. The rest of the API exists to solve real composition problems — chaining dependent async calls, fanning out and joining results, handling failure without blocking — but the wrong method choice quietly reintroduces the blocking behavior you were trying to avoid, or runs your callback on a thread you didn't expect.
+`CompletableFuture` has close to fifty public methods, and most Java developers use maybe six of them correctly. The rest of the API exists to solve real composition problems (chaining dependent async calls, fanning out and joining results, handling failure without blocking) but the wrong method choice quietly reintroduces the blocking behavior you were trying to avoid, or runs your callback on a thread you didn't expect.
 
 ## thenApply vs. thenCompose: The Most Common Mistake
 
@@ -46,7 +46,7 @@ CompletableFuture<ProductPage> page = CompletableFuture
     .thenApply(v -> new ProductPage(inventory.join(), pricing.join(), reviews.join()));
 ```
 
-`allOf` returns `CompletableFuture<Void>` — it signals completion, not a combined result — so the individual futures still need to be `join()`ed inside the continuation. Calling `join()` here is safe precisely because `allOf` already guaranteed all three finished; it will not block.
+`allOf` returns `CompletableFuture<Void>` (it signals completion, not a combined result) so the individual futures still need to be `join()`ed inside the continuation. Calling `join()` here is safe precisely because `allOf` already guaranteed all three finished; it will not block.
 
 ## Exception Handling: exceptionally vs. handle
 
@@ -67,7 +67,7 @@ Without a `handle`, `exceptionally`, or `whenComplete` somewhere in the chain, a
 
 ## Controlling Which Executor Runs Your Callback
 
-By default, callbacks like `thenApply` run on whichever thread completed the previous stage — which might be the thread that called `complete()`, not a pool thread. The `...Async` variants let you pin execution to a specific executor:
+By default, callbacks like `thenApply` run on whichever thread completed the previous stage, which might be the thread that called `complete()`, not a pool thread. The `...Async` variants let you pin execution to a specific executor:
 
 ```java
 CompletableFuture<Report> report = fetchRawData()
@@ -80,11 +80,11 @@ CompletableFuture<Report> report = fetchRawData()
 | `thenApplyAsync(fn)` | Common `ForkJoinPool` |
 | `thenApplyAsync(fn, executor)` | The executor you provide |
 
-For anything doing blocking work — a JDBC call, a synchronous HTTP client — always supply an explicit executor. Letting blocking work land on the common pool starves every other `CompletableFuture` and parallel stream in the JVM that shares it.
+For anything doing blocking work (a JDBC call, a synchronous HTTP client) always supply an explicit executor. Letting blocking work land on the common pool starves every other `CompletableFuture` and parallel stream in the JVM that shares it.
 
 ## A Practical Rule of Thumb
 
-Compose futures declaratively end to end, and call `.get()` or `.join()` exactly once, at the outermost boundary of your code — a controller method, a test, a `main`. Every intermediate `.join()` inside a composition chain is a sign the pipeline should have used `thenCompose` instead.
+Compose futures declaratively end to end, and call `.get()` or `.join()` exactly once, at the outermost boundary of your code. A controller method, a test, a `main`. Every intermediate `.join()` inside a composition chain is a sign the pipeline should have used `thenCompose` instead.
 
 ## A worked example
 
@@ -108,4 +108,4 @@ A single blocking JDBC call. Structured concurrency on a new JDK. Reactive strea
 
 CompletableFuture is the wrong tool for a linear blocking script. Do not mix it with virtual threads randomly. Structured concurrency may be clearer for sibling tasks. Use CF when you already have async APIs and you can name the executor.
 
-A worked anti-pattern: the team ships the architecture, then staffs it like a toy. "CompletableFuture Composition Patterns That Actually Work" needs boring operations—backups, timeouts, ownership, and a budget for the tax the idea always charges (compaction, replay, dual writes, extra latency, extra types). Unstaffed taxes come due at 2am. Put the tax in the design doc's cost section. If leadership wants the benefit without the tax, the honest answer is a smaller idea, not a heroic on-call rotation.
+A worked anti-pattern: the team ships the architecture, then staffs it like a toy. "CompletableFuture Composition Patterns That Actually Work" needs boring operations: backups, timeouts, ownership, and a budget for the tax the idea always charges (compaction, replay, dual writes, extra latency, extra types). Unstaffed taxes come due at 2am. Put the tax in the design doc's cost section. If leadership wants the benefit without the tax, the honest answer is a smaller idea, not a heroic on-call rotation.

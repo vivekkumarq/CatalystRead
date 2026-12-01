@@ -12,7 +12,7 @@ tags:
   - Frontend Engineering
 ---
 
-Most state bugs I've debugged in production came from state shapes that allowed combinations that should never have existed. `isLoading: true` and `data: [...]` set at the same time. `error` populated while `isSuccess` is also `true`. Nobody wrote that state on purpose — the type system just let it happen, and eventually some code path produced it. Discriminated unions fix this at the type level, not the review-checklist level.
+Most state bugs I've debugged in production came from state shapes that allowed combinations that should never have existed. `isLoading: true` and `data: [...]` set at the same time. `error` populated while `isSuccess` is also `true`. Nobody wrote that state on purpose. The type system just let it happen, and eventually some code path produced it. Discriminated unions fix this at the type level, not the review-checklist level.
 
 ## The boolean-soup problem
 
@@ -31,7 +31,7 @@ Nothing here prevents `{ isLoading: true, isError: true, data: someData, error: 
 
 ## Modeling it as a union instead
 
-A discriminated union uses a single literal field — the "tag" or "discriminant" — to say which variant you're in, and each variant only carries the fields relevant to it.
+A discriminated union uses a single literal field, the "tag" or "discriminant", to say which variant you're in, and each variant only carries the fields relevant to it.
 
 ```typescript
 type RequestState<T> =
@@ -58,7 +58,7 @@ Inside the `"success"` branch, `state.data` is guaranteed to exist because TypeS
 
 ## Exhaustiveness checking catches the forgotten case
 
-The real payoff shows up when you add a new variant later — say a `"canceled"` status for aborted requests. Without exhaustiveness checking, it's easy to forget to handle it somewhere in a large codebase. Assign the unhandled case to `never` in a default branch, and the compiler tells you exactly where you missed it:
+The real payoff shows up when you add a new variant later: say a `"canceled"` status for aborted requests. Without exhaustiveness checking, it's easy to forget to handle it somewhere in a large codebase. Assign the unhandled case to `never` in a default branch, and the compiler tells you exactly where you missed it:
 
 ```typescript
 function label(state: RequestState<unknown>): string {
@@ -88,7 +88,7 @@ type CartAction =
   | { type: "clear" };
 ```
 
-You can't accidentally read `action.itemId` on a `"clear"` action — it doesn't type-check. That's not a linting convention; it's structurally impossible, which is exactly the property you want from state that other people will maintain after you.
+You can't accidentally read `action.itemId` on a `"clear"` action. It doesn't type-check. That's not a linting convention; it's structurally impossible, which is exactly the property you want from state that other people will maintain after you.
 
 ## A worked example
 
@@ -104,7 +104,7 @@ Optional discriminant. Two fields as fake discriminant (`success` boolean plus `
 
 ## When this is the wrong tool
 
-A single boolean is enough for a checkbox. Classes with methods can be better when behavior varies more than data. Do not union 40 API error codes if a single `AppError` with a code field is enough — unless you need exhaustive UI. Zod discriminated unions at the boundary; interior can use the TS union. If state is a dense grid of flags, a state machine library may be clearer than ad-hoc unions.
+A single boolean is enough for a checkbox. Classes with methods can be better when behavior varies more than data. Do not union 40 API error codes if a single `AppError` with a code field is enough, unless you need exhaustive UI. Zod discriminated unions at the boundary; interior can use the TS union. If state is a dense grid of flags, a state machine library may be clearer than ad-hoc unions.
 
 ## A worked failure mode
 
@@ -112,4 +112,4 @@ A union is `{type, ...optional fields}` without a discriminant that TypeScript c
 
 Discriminated unions are the wrong tool for a boolean. Do not union 40 states you could make a state machine library for. Use them for a handful of mutually exclusive shapes.
 
-A worked anti-pattern: the team ships the architecture, then staffs it like a toy. "Discriminated Unions for Modeling State You Can Actually Trust" needs boring operations—backups, timeouts, ownership, and a budget for the tax the idea always charges (compaction, replay, dual writes, extra latency, extra types). Unstaffed taxes come due at 2am. Put the tax in the design doc's cost section. If leadership wants the benefit without the tax, the honest answer is a smaller idea, not a heroic on-call rotation.
+A worked anti-pattern: the team ships the architecture, then staffs it like a toy. "Discriminated Unions for Modeling State You Can Actually Trust" needs boring operations: backups, timeouts, ownership, and a budget for the tax the idea always charges (compaction, replay, dual writes, extra latency, extra types). Unstaffed taxes come due at 2am. Put the tax in the design doc's cost section. If leadership wants the benefit without the tax, the honest answer is a smaller idea, not a heroic on-call rotation.

@@ -40,6 +40,6 @@ CPU-bound work (crypto, huge JSON) on virtual threads can starve carriers if you
 
 If the app is already reactive and non-blocking to the metal, virtual threads are optional. If you have thread-locals that assume pooling (some tracing, some security contexts), test. Spring has been updating `TaskDecorator` and observation; third-party filters may not have.
 
-Load-test with blocking I/O similar to production. Compare p99 and CPU. If you gain nothing, you were CPU-bound or pool-bound at Hikari. If you gain a lot, you were thread-starved in Tomcat — the original pitch.
+Load-test with blocking I/O similar to production. Compare p99 and CPU. If you gain nothing, you were CPU-bound or pool-bound at Hikari. If you gain a lot, you were thread-starved in Tomcat. The original pitch.
 
 Read Boot's virtual threads section and JEP 444's pinning notes for your JDK version. Then dump threads during a load test. If you still see 200 `http-nio` platform workers and no virtual threads, the flag did not take, or the container was customized around it.

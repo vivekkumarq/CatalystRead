@@ -19,7 +19,7 @@ sources:
     url: "https://webrtc.org"
 ---
 
-Zoom did not win because it waited for browsers to become a complete video OS. Native clients could pick codecs, tune congestion control, and fall back across UDP, TCP, and proprietary tricks that a tab cannot always match. The browser still matters: a join link that requires a 200 MB download loses the meeting that starts in ninety seconds. Zoom's engineering story is a dual stack — WebRTC where the web is the right container, and a native media engine where packet loss, CPU, and screenshare demand more.
+Zoom did not win because it waited for browsers to become a complete video OS. Native clients could pick codecs, tune congestion control, and fall back across UDP, TCP, and proprietary tricks that a tab cannot always match. The browser still matters: a join link that requires a 200 MB download loses the meeting that starts in ninety seconds. Zoom's engineering story is a dual stack: WebRTC where the web is the right container, and a native media engine where packet loss, CPU, and screenshare demand more.
 
 ## WebRTC is a contract, not a quality ceiling
 
@@ -29,13 +29,13 @@ Custom or highly tuned codecs on native clients exist because video is a CPU and
 
 ## Congestion, recovery, and ugly networks
 
-The real Zoom network is hotel Wi-Fi, a corporate proxy that blocks UDP, and a mobile handoff. Native clients can implement custom retransmission, forward error correction, and bandwidth estimation that react in tens of milliseconds. WebRTC's congestion control has improved (GCC and successors), but product-level decisions — which participant's video to drop first, when to freeze a tile rather than scramble — live in Zoom's media engine and SFU, not in the W3C spec.
+The real Zoom network is hotel Wi-Fi, a corporate proxy that blocks UDP, and a mobile handoff. Native clients can implement custom retransmission, forward error correction, and bandwidth estimation that react in tens of milliseconds. WebRTC's congestion control has improved (GCC and successors), but product-level decisions (which participant's video to drop first, when to freeze a tile rather than scramble) live in Zoom's media engine and SFU, not in the W3C spec.
 
 Audio is unforgiving. Opus in WebRTC is excellent; Zoom still has to keep AEC, noise suppression, and jitter buffers coherent across mixed clients. A meeting where the browser user sounds like a tunnel and the native user is fine is a support ticket that looks like "Zoom is broken" rather than "two DSP pipelines."
 
 ## Failure modes of dual media stacks
 
-The concrete failure is a feature that works on desktop and silently degrades in WebRTC — virtual backgrounds, certain stereo layouts, a codec — without the UI saying so. Users compare screenshots. Mid-size steal: a capability matrix per client, and tests that join a meeting with one browser and one native client on a lossy link.
+The concrete failure is a feature that works on desktop and silently degrades in WebRTC (virtual backgrounds, certain stereo layouts, a codec) without the UI saying so. Users compare screenshots. Mid-size steal: a capability matrix per client, and tests that join a meeting with one browser and one native client on a lossy link.
 
 Operational gotcha: forcing TCP or WS fallback for everyone behind a firewall "to make it work" will make it work poorly. Keep UDP as the primary path and instrument fallback rate. Another is hardware encoder bugs: a GPU that advertises H.264 and produces artifacts will look like a Zoom defect. Offer a software fallback and a way to disable hardware encode. Screenshare at 4K into a dozen mobile viewers is a denial-of-service you will inflict on yourselves; cap and layer. If you build a meeting product, do not assume WebRTC peer-to-peer scales to a webinar. Put an SFU in the middle early. Version skew between clients during a codec rollout is a split brain: some participants cannot decode. Gate the codec on a meeting-wide minimum, not per sender optimism.
 

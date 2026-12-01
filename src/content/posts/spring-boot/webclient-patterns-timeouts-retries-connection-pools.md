@@ -32,11 +32,11 @@ WebClient client = WebClient.builder()
         .build();
 ```
 
-Without a `responseTimeout`, a downstream service that accepts the connection and then never replies will hold that request open indefinitely, and enough of those piling up will exhaust your event loop threads or your caller's own request budget. Set timeouts a few seconds tighter than whatever SLA you've promised your own callers, not tighter than the downstream's documented worst case — a timeout shorter than the operation can legitimately take just turns a slow success into a guaranteed failure.
+Without a `responseTimeout`, a downstream service that accepts the connection and then never replies will hold that request open indefinitely, and enough of those piling up will exhaust your event loop threads or your caller's own request budget. Set timeouts a few seconds tighter than whatever SLA you've promised your own callers, not tighter than the downstream's documented worst case. A timeout shorter than the operation can legitimately take just turns a slow success into a guaranteed failure.
 
 ## Retries Need Boundaries or They Make Things Worse
 
-Retrying blindly on every error is how a struggling downstream service gets pushed into full outage — the retries themselves become the load that tips it over. Retry only on errors that are actually transient, and back off.
+Retrying blindly on every error is how a struggling downstream service gets pushed into full outage. The retries themselves become the load that tips it over. Retry only on errors that are actually transient, and back off.
 
 ```java
 webClient.get()
@@ -50,7 +50,7 @@ webClient.get()
                 .jitter(0.5));
 ```
 
-Never retry on a 4xx — that's the server telling you the request itself is wrong, and resending it changes nothing except the log volume. And never retry a non-idempotent write (`POST`) without an idempotency key backing it, or a transient network failure on the first attempt can result in the operation happening twice.
+Never retry on a 4xx: that's the server telling you the request itself is wrong, and resending it changes nothing except the log volume. And never retry a non-idempotent write (`POST`) without an idempotency key backing it, or a transient network failure on the first attempt can result in the operation happening twice.
 
 ## Connection Pools Sized for Reality, Not Guesswork
 
@@ -67,7 +67,7 @@ ConnectionProvider provider = ConnectionProvider.builder("payments-pool")
 HttpClient httpClient = HttpClient.create(provider);
 ```
 
-Size `maxConnections` from actual numbers: expected concurrent calls to this specific downstream, multiplied by how long each call typically takes, with headroom for traffic spikes — not a round number picked because it looked reasonable. `pendingAcquireTimeout` matters as much as the pool size itself: without it, a request waiting for a pool connection can wait far longer than any of your other timeouts would suggest, because it never even reached the point where those timeouts start counting.
+Size `maxConnections` from actual numbers: expected concurrent calls to this specific downstream, multiplied by how long each call typically takes, with headroom for traffic spikes, not a round number picked because it looked reasonable. `pendingAcquireTimeout` matters as much as the pool size itself: without it, a request waiting for a pool connection can wait far longer than any of your other timeouts would suggest, because it never even reached the point where those timeouts start counting.
 
 ## One Client Per Downstream, Not One Client for Everything
 
@@ -81,5 +81,5 @@ WebClient is created per request, leaking resources. Timeouts are infinite; retr
 
 WebClient is the wrong tool if RestClient/blocking on virtual threads is simpler for your stack. Do not mix blocking and reactive randomly. Use WebClient when you are already on Reactor and will set timeouts.
 
-A second, quieter failure is operational: the idea is copied from a talk into a path that has no rollback, no owner, and no metric that would show the invariant breaking. For "WebClient in Production: Timeouts, Retries, and Connection Pools", that usually means a Friday deploy with production as the first realistic test. Write down the user-visible symptom, the invariant, and the revert before you scale the pattern. If revert is a data rewrite, you do not have a revert—you have a project. Practice the failure in staging with production-sized data at least once, or you will practice it on customers.
+A second, quieter failure is operational: the idea is copied from a talk into a path that has no rollback, no owner, and no metric that would show the invariant breaking. For "WebClient in Production: Timeouts, Retries, and Connection Pools", that usually means a Friday deploy with production as the first realistic test. Write down the user-visible symptom, the invariant, and the revert before you scale the pattern. If revert is a data rewrite, you do not have a revert. You have a project. Practice the failure in staging with production-sized data at least once, or you will practice it on customers.
 If a dry-run in staging with production-like volume does not reproduce the benefit, do not scale the idea on a hope and a dashboard. Ship the smaller version that you can revert in one deploy.

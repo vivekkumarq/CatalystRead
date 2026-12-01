@@ -23,7 +23,7 @@ Their fix looks almost too small. Let a block learn a **residual** `F(x)` and co
 
 ## Identity shortcuts versus projections
 
-When dimensions match, the skip is a literal identity — no extra parameters. When a block downsamples or changes channel count, a projection (usually 1×1 convolution) aligns shapes. The paper's experiments argued that identity skips were not only cheaper but also better behaved. Later architectures kept the idea even when the internals of `F` changed (bottlenecks, grouped convolutions, Transformers with residual streams).
+When dimensions match, the skip is a literal identity. No extra parameters. When a block downsamples or changes channel count, a projection (usually 1×1 convolution) aligns shapes. The paper's experiments argued that identity skips were not only cheaper but also better behaved. Later architectures kept the idea even when the internals of `F` changed (bottlenecks, grouped convolutions, Transformers with residual streams).
 
 The Transformer residual stream is the same instinct in a different costume: each layer is an update added to a running representation, not a total rewrite. Once you see it, a lot of "why is this architecture stable" conversations get shorter.
 
@@ -33,7 +33,7 @@ ResNets did not win on skip connections alone. He initialization, batch normaliz
 
 ## What to steal for non-vision work
 
-When a deep stack is hard to train, ask whether each layer is being asked to reconstruct the whole representation. Additive updates with a highway for the old state are a strong default — in residual MLPs, in U-Nets, in diffusion backbones. When a skip would be the wrong inductive bias (you genuinely need to forget the input), say so explicitly rather than omitting the skip by accident.
+When a deep stack is hard to train, ask whether each layer is being asked to reconstruct the whole representation. Additive updates with a highway for the old state are a strong default, in residual MLPs, in U-Nets, in diffusion backbones. When a skip would be the wrong inductive bias (you genuinely need to forget the input), say so explicitly rather than omitting the skip by accident.
 
 The degradation plot in the paper is still the slide to show a skeptic: training error going *up* with depth is not "more capacity overfit," it is the optimizer losing the plot. Residuals were a constraint that made the optimizer's job possible.
 
@@ -72,4 +72,4 @@ A team stacks 50 plain convolutions, loss plateaus, they add residuals but also 
 
 ResNets are the wrong tool for a 2-layer tabular net. Residual connections will not fix bad labels. Do not go 152 layers on a mobile CPU to copy a paper. Use residuals when you actually need depth and you can train it; otherwise a smaller feed-forward is enough.
 
-Treat the counterexample as part of the spec. Someone will apply "ResNets: Why Skip Connections Let Us Train Hundreds of Layers" to a problem that only looks similar at the noun level—same words, different constraints. Require a one-page fit check: scale, consistency, failure domains, and who is on call. If two of those are guesses, run a spike, not a rewrite. The expensive bugs are not the ones in the happy-path tutorial; they are the ones where the tutorial's silent assumptions were load-bearing.
+Treat the counterexample as part of the spec. Someone will apply "ResNets: Why Skip Connections Let Us Train Hundreds of Layers" to a problem that only looks similar at the noun level, same words, different constraints. Require a one-page fit check: scale, consistency, failure domains, and who is on call. If two of those are guesses, run a spike, not a rewrite. The expensive bugs are not the ones in the happy-path tutorial; they are the ones where the tutorial's silent assumptions were load-bearing.

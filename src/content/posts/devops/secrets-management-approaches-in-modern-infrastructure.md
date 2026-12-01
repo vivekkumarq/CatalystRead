@@ -12,7 +12,7 @@ tags:
   - Kubernetes
 ---
 
-Every team ends up with secrets — database passwords, API keys, TLS certificates — and every team eventually has to decide how those secrets get from a secure store into a running process without landing in Git history, build logs, or a container image layer. The right answer depends heavily on scale and threat model, and reaching for the heaviest tool by default usually just adds operational overhead without matching risk.
+Every team ends up with secrets (database passwords, API keys, TLS certificates) and every team eventually has to decide how those secrets get from a secure store into a running process without landing in Git history, build logs, or a container image layer. The right answer depends heavily on scale and threat model, and reaching for the heaviest tool by default usually just adds operational overhead without matching risk.
 
 ## The baseline: environment variables from a secret store
 
@@ -45,11 +45,11 @@ A raw Kubernetes Secret is only base64-encoded, not encrypted, unless the cluste
 kubectl get secret payments-db-credentials -o jsonpath='{.data.password}' | base64 -d
 ```
 
-That's not a flaw exactly — Secrets were never designed as the source of truth, just a delivery mechanism — but treating them as sufficiently protected on their own is a common misconception. Enabling etcd encryption and tightly scoping RBAC around the `secrets` resource type are both necessary, not optional extras.
+That's not a flaw exactly (Secrets were never designed as the source of truth, just a delivery mechanism) but treating them as sufficiently protected on their own is a common misconception. Enabling etcd encryption and tightly scoping RBAC around the `secrets` resource type are both necessary, not optional extras.
 
 ## Dedicated secret managers for dynamic and short-lived credentials
 
-Static secrets solve part of the problem, but a meaningful security improvement comes from dynamic secrets — credentials generated on demand, scoped to a short TTL, and automatically revoked. HashiCorp Vault's database secrets engine is the canonical example:
+Static secrets solve part of the problem, but a meaningful security improvement comes from dynamic secrets: credentials generated on demand, scoped to a short TTL, and automatically revoked. HashiCorp Vault's database secrets engine is the canonical example:
 
 ```bash
 vault write database/roles/payments-readonly \
@@ -59,11 +59,11 @@ vault write database/roles/payments-readonly \
   max_ttl=4h
 ```
 
-Every consumer that requests credentials from this role gets a unique, time-boxed database user instead of a shared static password. If a credential leaks in a log, it expires within the hour instead of being valid indefinitely — a fundamentally different risk profile than rotating a single shared secret manually every quarter.
+Every consumer that requests credentials from this role gets a unique, time-boxed database user instead of a shared static password. If a credential leaks in a log, it expires within the hour instead of being valid indefinitely. A fundamentally different risk profile than rotating a single shared secret manually every quarter.
 
 ## Matching the tool to the actual risk
 
-A small internal tool with a handful of secrets rarely justifies standing up Vault with its own HA cluster, unseal process, and audit logging pipeline — a managed secrets manager with IAM-based access control covers that case with far less operational burden. Vault (or an equivalent) earns its complexity when you need dynamic credentials, fine-grained per-team access policies, or secrets shared across multiple heterogeneous platforms (Kubernetes, VMs, CI runners) that a single cloud provider's secrets manager doesn't cleanly span. Pick based on the actual blast radius of a leaked credential, not on what the most sophisticated team in the industry uses.
+A small internal tool with a handful of secrets rarely justifies standing up Vault with its own HA cluster, unseal process, and audit logging pipeline. A managed secrets manager with IAM-based access control covers that case with far less operational burden. Vault (or an equivalent) earns its complexity when you need dynamic credentials, fine-grained per-team access policies, or secrets shared across multiple heterogeneous platforms (Kubernetes, VMs, CI runners) that a single cloud provider's secrets manager doesn't cleanly span. Pick based on the actual blast radius of a leaked credential, not on what the most sophisticated team in the industry uses.
 
 ## A worked example
 

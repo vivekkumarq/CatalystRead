@@ -25,11 +25,11 @@ If you render `items.map((item, i) => <Row key={i} item={item} />)` and then sor
 ))}
 ```
 
-IDs must be stable for the lifetime of that row. A `key={Math.random()}` remounts every render — animations reset, focus dies, effects re-fire. A `key={item.name}` collides when two rows share a name.
+IDs must be stable for the lifetime of that row. A `key={Math.random()}` remounts every render: animations reset, focus dies, effects re-fire. A `key={item.name}` collides when two rows share a name.
 
 ## Keys are not a performance hint first
 
-People add keys to "help the diff." The diff already walks by position if keys are missing (and warns). Keys are a correctness feature that *also* lets React move a node instead of destroying it. If the list is static and never reorders, index keys happen to be stable — until the day they are not.
+People add keys to "help the diff." The diff already walks by position if keys are missing (and warns). Keys are a correctness feature that *also* lets React move a node instead of destroying it. If the list is static and never reorders, index keys happen to be stable: until the day they are not.
 
 Fragments need keys too when you return an array of fragments from a map.
 
@@ -59,7 +59,7 @@ Index keys on a virtualized windowed list can be correct for the *window* if you
 
 ## When this is the wrong tool
 
-Keys will not make a slow list fast; virtualization will. They will not persist state across unmounts — lift state or use a store. Do not use `key={Date.now()}` to "force refresh" on every parent render; that destroys accessibility and performance. If the list is a static footer of three links, index keys are fine. If you are resetting state, prefer an explicit `key` on a focused subtree rather than remounting the entire page.
+Keys will not make a slow list fast; virtualization will. They will not persist state across unmounts: lift state or use a store. Do not use `key={Date.now()}` to "force refresh" on every parent render; that destroys accessibility and performance. If the list is a static footer of three links, index keys are fine. If you are resetting state, prefer an explicit `key` on a focused subtree rather than remounting the entire page.
 
 ## Review checklist
 
@@ -74,4 +74,4 @@ Keys are array indexes; a reorder animates the wrong row and inputs keep the wro
 
 Keys are the wrong tool to force remount as a default pattern (sometimes you want a `key={id}` on a wizard step, not on every row). Do not use index keys on reorderable lists. Use stable identities.
 
-A worked anti-pattern: the team ships the architecture, then staffs it like a toy. "Reconciliation, Keys, and Why Your List Animates the Wrong Row" needs boring operations—backups, timeouts, ownership, and a budget for the tax the idea always charges (compaction, replay, dual writes, extra latency, extra types). Unstaffed taxes come due at 2am. Put the tax in the design doc's cost section. If leadership wants the benefit without the tax, the honest answer is a smaller idea, not a heroic on-call rotation.
+A worked anti-pattern: the team ships the architecture, then staffs it like a toy. "Reconciliation, Keys, and Why Your List Animates the Wrong Row" needs boring operations: backups, timeouts, ownership, and a budget for the tax the idea always charges (compaction, replay, dual writes, extra latency, extra types). Unstaffed taxes come due at 2am. Put the tax in the design doc's cost section. If leadership wants the benefit without the tax, the honest answer is a smaller idea, not a heroic on-call rotation.

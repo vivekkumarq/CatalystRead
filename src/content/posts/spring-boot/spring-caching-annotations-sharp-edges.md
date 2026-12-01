@@ -12,7 +12,7 @@ tags:
   - Performance
 ---
 
-`@Cacheable` reads like a solved problem: annotate a method, get caching for free. It mostly works that way, right up until a subtle default catches you — a shared cache key across overloaded methods, a cached exception nobody expected, or a cache write that silently never happens because of the same proxy limitation that trips up `@Transactional`.
+`@Cacheable` reads like a solved problem: annotate a method, get caching for free. It mostly works that way, right up until a subtle default catches you. A shared cache key across overloaded methods, a cached exception nobody expected, or a cache write that silently never happens because of the same proxy limitation that trips up `@Transactional`.
 
 ## The Proxy Problem, Again
 
@@ -48,11 +48,11 @@ public ProductDto getProduct(Long id, String currency) {
 }
 ```
 
-Always write an explicit `key` (or `keyGenerator`) once a method takes more than one meaningful parameter, and never rely on the default when the same cache name is shared across methods with overlapping signatures — it's an easy way to serve the wrong currency's price to the wrong customer.
+Always write an explicit `key` (or `keyGenerator`) once a method takes more than one meaningful parameter, and never rely on the default when the same cache name is shared across methods with overlapping signatures. It's an easy way to serve the wrong currency's price to the wrong customer.
 
 ## Exceptions and Nulls Behave Differently Than You'd Guess
 
-By default, `@Cacheable` does **not** cache thrown exceptions — a failed lookup will re-execute the method on every call, which is usually desired but can hammer a struggling downstream service during an outage. It also caches `null` return values by default, which is usually *not* desired: a lookup that legitimately returns nothing gets treated the same as a cached miss for the entire TTL.
+By default, `@Cacheable` does **not** cache thrown exceptions. A failed lookup will re-execute the method on every call, which is usually desired but can hammer a struggling downstream service during an outage. It also caches `null` return values by default, which is usually *not* desired: a lookup that legitimately returns nothing gets treated the same as a cached miss for the entire TTL.
 
 ```java
 @Cacheable(value = "products", unless = "#result == null")
@@ -76,7 +76,7 @@ public void updateProduct(Product product) {
 }
 ```
 
-For caches backed by Redis or another external store, set an explicit TTL at the cache manager level rather than relying on `@CacheEvict` alone — writes from other services, batch jobs, or direct database changes won't go through your evict-annotated method and will leave stale entries behind indefinitely.
+For caches backed by Redis or another external store, set an explicit TTL at the cache manager level rather than relying on `@CacheEvict` alone: writes from other services, batch jobs, or direct database changes won't go through your evict-annotated method and will leave stale entries behind indefinitely.
 
 ```yaml
 spring:
@@ -86,11 +86,11 @@ spring:
       cache-null-values: false
 ```
 
-Caching pays off fastest on read-heavy, slow-changing data — reference tables, computed aggregates, third-party lookups. Applying `@Cacheable` reflexively to anything that "feels slow" without thinking through key uniqueness, null handling, and eviction is how caches become the thing on-call engineers distrust most.
+Caching pays off fastest on read-heavy, slow-changing data: reference tables, computed aggregates, third-party lookups. Applying `@Cacheable` reflexively to anything that "feels slow" without thinking through key uniqueness, null handling, and eviction is how caches become the thing on-call engineers distrust most.
 
 ## A worked example
 
-`@Cacheable("orders")` on `find(id)` with key `#id`. `@CacheEvict` on update. Redis cache manager with JSON values and a TTL. A test uses `SimpleCacheManager`. Self-invocation: `this.find` does not hit the cache — you inject self or move to another bean.
+`@Cacheable("orders")` on `find(id)` with key `#id`. `@CacheEvict` on update. Redis cache manager with JSON values and a TTL. A test uses `SimpleCacheManager`. Self-invocation: `this.find` does not hit the cache. You inject self or move to another bean.
 
 Unless you set `sync=true`, two threads miss together.
 
@@ -102,7 +102,7 @@ Calling cached methods from the same class.
 
 ## When this is the wrong tool
 
-`@Cacheable` is awkward for lists with many filter params (key explosion). A dedicated cache service is clearer for complex invalidation. Do not cache security decisions without a plan. Local cache on 20 pods is 20 worlds — Redis or no cache. If the DB query is 1ms, skip it. HTTP caching may be the right layer for public GETs.
+`@Cacheable` is awkward for lists with many filter params (key explosion). A dedicated cache service is clearer for complex invalidation. Do not cache security decisions without a plan. Local cache on 20 pods is 20 worlds: Redis or no cache. If the DB query is 1ms, skip it. HTTP caching may be the right layer for public GETs.
 
 ## A worked failure mode
 

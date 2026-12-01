@@ -1,7 +1,7 @@
 ---
 title: "TypeScript Generics: From First Principles to Real Constraints"
 slug: "typescript-generics-from-basics-to-constraints"
-description: "Generics keep the type information any throws away — how to write them, constrain them with extends, and know when a plain union is the better call."
+description: "Generics keep the type information any throws away, how to write them, constrain them with extends, and know when a plain union is the better call."
 publishedAt: "2025-06-15"
 updatedAt: "2026-09-16"
 category: "TypeScript"
@@ -27,7 +27,7 @@ const user = getFromCache("user:42");
 user.nonExistentMethod(); // compiles, blows up at runtime
 ```
 
-The function is technically reusable — it works for any value in the cache — but it throws away all the information the caller actually has. A generic version keeps that information intact:
+The function is technically reusable (it works for any value in the cache) but it throws away all the information the caller actually has. A generic version keeps that information intact:
 
 ```typescript
 function getFromCache<T>(key: string): T | undefined {
@@ -38,11 +38,11 @@ const user = getFromCache<User>("user:42");
 user?.nonExistentMethod(); // error: caught at compile time
 ```
 
-`T` isn't a special type — it's a placeholder the caller fills in, either explicitly (`<User>`) or by inference from an argument.
+`T` isn't a special type. It's a placeholder the caller fills in, either explicitly (`<User>`) or by inference from an argument.
 
 ## Constraining generics instead of leaving them wide open
 
-An unconstrained `<T>` accepts literally anything, which is often too permissive. Say you're writing a `pluck`-style helper that reads a property off an object — you need TypeScript to know the object actually has that key:
+An unconstrained `<T>` accepts literally anything, which is often too permissive. Say you're writing a `pluck`-style helper that reads a property off an object. You need TypeScript to know the object actually has that key:
 
 ```typescript
 function pluck<T, K extends keyof T>(obj: T, key: K): T[K] {
@@ -75,7 +75,7 @@ class UserRepository implements Repository<User> {
 }
 ```
 
-The `ID = string` default means most implementers don't need to specify it — it only becomes relevant for something like a repository keyed by a numeric or composite ID.
+The `ID = string` default means most implementers don't need to specify it. It only becomes relevant for something like a repository keyed by a numeric or composite ID.
 
 ## When a generic is the wrong tool
 
@@ -89,7 +89,7 @@ function setStatus<T extends "idle" | "loading" | "error">(s: T): void {}
 function setStatus(s: "idle" | "loading" | "error"): void {}
 ```
 
-The generic version buys you nothing here because there's no relationship between the input and some other part of the signature that needs preserving. That's the real test for whether you need a generic: does the type of one thing — an argument, a return value, a property — depend on the type of another? If yes, reach for `<T>`. If you're just trying to look flexible, a plain union or a smaller, non-generic signature will read better and catch more mistakes.
+The generic version buys you nothing here because there's no relationship between the input and some other part of the signature that needs preserving. That's the real test for whether you need a generic: does the type of one thing (an argument, a return value, a property) depend on the type of another? If yes, reach for `<T>`. If you're just trying to look flexible, a plain union or a smaller, non-generic signature will read better and catch more mistakes.
 
 ## A worked example
 
@@ -105,4 +105,4 @@ Over-generic APIs (`T` on everything). Constraints too wide (`T extends any`). G
 
 ## When this is the wrong tool
 
-If there is only one type, write it. Codegen is better than 8 type params for a client. Do not genericize a function to avoid a union of two members. Runtime polymorphism (interfaces) may be clearer for plugins. Generics will not validate JSON. If inference always needs manual params, the signature is wrong — simplify.
+If there is only one type, write it. Codegen is better than 8 type params for a client. Do not genericize a function to avoid a union of two members. Runtime polymorphism (interfaces) may be clearer for plugins. Generics will not validate JSON. If inference always needs manual params, the signature is wrong: simplify.

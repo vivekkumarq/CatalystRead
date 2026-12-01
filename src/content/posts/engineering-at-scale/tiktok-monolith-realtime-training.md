@@ -19,7 +19,7 @@ sources:
     url: "https://tech.bytedance.com"
 ---
 
-Batch training a recommender overnight is simple and late. By morning the memes have moved. ByteDance's Monolith paper describes a production training stack for large sparse models — the kind with enormous embedding tables for users, items, and IDs — that can update in near real time. The headline techniques are a collisionless embedding table (so hashing IDs into a fixed bucket does not smash unrelated entities together) and an architecture that streams training examples, updates parameters, and pushes them toward serving without a daily checkpoint as the only path.
+Batch training a recommender overnight is simple and late. By morning the memes have moved. ByteDance's Monolith paper describes a production training stack for large sparse models (the kind with enormous embedding tables for users, items, and IDs) that can update in near real time. The headline techniques are a collisionless embedding table (so hashing IDs into a fixed bucket does not smash unrelated entities together) and an architecture that streams training examples, updates parameters, and pushes them toward serving without a daily checkpoint as the only path.
 
 ## Sparse parameters are the data
 

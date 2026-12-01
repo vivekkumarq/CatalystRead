@@ -28,7 +28,7 @@ Because the relative structure lives in the dot product, extrapolation is *bette
 
 ## Interaction with caching
 
-KV cache stores keys after rotation at their positions (or you store unrotated and rotate on the fly — implementation choice). Off-by-one in position indices is the classic bug: every token attends as if shifted, and loss looks merely "a bit worse" instead of crashing. Write a unit test: two tokens, known rotation, known score.
+KV cache stores keys after rotation at their positions (or you store unrotated and rotate on the fly, implementation choice). Off-by-one in position indices is the classic bug: every token attends as if shifted, and loss looks merely "a bit worse" instead of crashing. Write a unit test: two tokens, known rotation, known score.
 
 ## A worked length mismatch
 

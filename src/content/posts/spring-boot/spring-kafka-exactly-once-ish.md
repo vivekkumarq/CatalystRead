@@ -18,7 +18,7 @@ sources:
     url: "https://cwiki.apache.org/confluence/display/KAFKA/KIP-98+-+Exactly+Once+Delivery+and+Transactional+Messaging"
 ---
 
-Kafka's transactional API (KIP-98) lets a producer write to **several partitions atomically** and, with `isolation.level=read_committed`, lets consumers skip aborted transactions. Spring Kafka exposes this via `KafkaTransactionManager`, `@Transactional` on a listener, and `transactionIdPrefix`. That is **exactly-once between Kafka topics** in the happy configuration. It is not exactly-once from Kafka into Postgres unless the database work is in the same atomic story — which it usually is not.
+Kafka's transactional API (KIP-98) lets a producer write to **several partitions atomically** and, with `isolation.level=read_committed`, lets consumers skip aborted transactions. Spring Kafka exposes this via `KafkaTransactionManager`, `@Transactional` on a listener, and `transactionIdPrefix`. That is **exactly-once between Kafka topics** in the happy configuration. It is not exactly-once from Kafka into Postgres unless the database work is in the same atomic story, which it usually is not.
 
 ## What EOS actually covers
 
@@ -38,11 +38,11 @@ With the right `KafkaTransactionManager` and after-rollback rules, a failure abo
 
 If you `repository.save()` and then `kafkaTemplate.send()`, you have two systems. Outbox pattern: write the row and the outbox in one JDBC transaction, then a publisher emits to Kafka. Kafka transactions do not include JDBC. XA exists and is a different operational tax. "We turned on EOS" does not make a dual-write disappear.
 
-`read_committed` consumers will lag slightly (they wait for txn markers). `read_uncommitted` (default in some clients historically) can see aborted data — do not mix isolation in the same pipeline without naming it.
+`read_committed` consumers will lag slightly (they wait for txn markers). `read_uncommitted` (default in some clients historically) can see aborted data: do not mix isolation in the same pipeline without naming it.
 
 ## Spring knobs that bite
 
-`transactionIdPrefix` must be unique per **instance** of a transactional producer, stable across restarts for fencing, and not collide in a Kubernetes replica set. Too-short transaction timeouts abort under GC. `MAX_POLL_INTERVAL` versus transaction duration: if processing exceeds poll interval, the consumer is kicked, the txn aborts, another instance retries — design for that.
+`transactionIdPrefix` must be unique per **instance** of a transactional producer, stable across restarts for fencing, and not collide in a Kubernetes replica set. Too-short transaction timeouts abort under GC. `MAX_POLL_INTERVAL` versus transaction duration: if processing exceeds poll interval, the consumer is kicked, the txn aborts, another instance retries, design for that.
 
 Exactly-once is a spectrum. Name the endpoints: Kafka-to-Kafka, Kafka-to-DB, DB-to-Kafka. Spring can help the first. The others need outbox, idempotent consumers (`ExactlyOnce` is not a substitute for an idempotency key on the message).
 

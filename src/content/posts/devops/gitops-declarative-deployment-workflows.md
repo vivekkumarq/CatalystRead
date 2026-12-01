@@ -13,7 +13,7 @@ tags:
 trending: true
 ---
 
-GitOps sounds like a rebrand of "keep your infrastructure config in Git," and at a shallow level it is, but the meaningful part is the reconciliation loop. Instead of a CI pipeline pushing changes to a cluster imperatively, a controller running inside the cluster continuously compares actual state to the state declared in Git and corrects drift automatically. That shift — from "push and hope" to "declare and reconcile" — is what actually changes operational behavior.
+GitOps sounds like a rebrand of "keep your infrastructure config in Git," and at a shallow level it is, but the meaningful part is the reconciliation loop. Instead of a CI pipeline pushing changes to a cluster imperatively, a controller running inside the cluster continuously compares actual state to the state declared in Git and corrects drift automatically. That shift (from "push and hope" to "declare and reconcile") is what actually changes operational behavior.
 
 ## Push-based CD versus pull-based reconciliation
 
@@ -40,7 +40,7 @@ spec:
       selfHeal: true
 ```
 
-`selfHeal: true` is the feature that makes drift correction real: if someone manually scales a deployment or edits a ConfigMap directly in the cluster, Argo CD reverts it back to what Git declares on the next reconciliation pass. That's a deliberate trade-off — it removes the ability to "quietly patch production" as a debugging shortcut, which is exactly the point.
+`selfHeal: true` is the feature that makes drift correction real: if someone manually scales a deployment or edits a ConfigMap directly in the cluster, Argo CD reverts it back to what Git declares on the next reconciliation pass. That's a deliberate trade-off. It removes the ability to "quietly patch production" as a debugging shortcut, which is exactly the point.
 
 ## Structuring the repository
 
@@ -85,7 +85,7 @@ Either approach keeps the deployment trigger inside Git history, which is the pr
 
 ## Rollbacks become git reverts
 
-Because desired state is just a Git ref, rolling back is a `git revert` followed by the controller reconciling the previous state — no separate rollback tooling, no "redeploy the last known-good artifact" script to maintain. The trade-off is discipline: manifests must be genuinely declarative, with no imperative steps hiding in post-sync hooks, or the revert won't actually restore the state you expect.
+Because desired state is just a Git ref, rolling back is a `git revert` followed by the controller reconciling the previous state. No separate rollback tooling, no "redeploy the last known-good artifact" script to maintain. The trade-off is discipline: manifests must be genuinely declarative, with no imperative steps hiding in post-sync hooks, or the revert won't actually restore the state you expect.
 
 ## A worked example
 
@@ -101,7 +101,7 @@ Using GitOps for database data.
 
 ## When this is the wrong tool
 
-A toy cluster with one app. Terraform for cloud IAM may stay next to, not inside, k8s GitOps. Emergency break-glass is still required — GitOps is the wrong tool to block a 3am revert if git is down; have a documented override. Do not GitOps laptops. If the team cannot review YAML, the process fails regardless of Argo.
+A toy cluster with one app. Terraform for cloud IAM may stay next to, not inside, k8s GitOps. Emergency break-glass is still required: GitOps is the wrong tool to block a 3am revert if git is down; have a documented override. Do not GitOps laptops. If the team cannot review YAML, the process fails regardless of Argo.
 
 ## A worked failure mode
 

@@ -16,7 +16,7 @@ sources:
     url: "https://arxiv.org/abs/1910.10683"
 ---
 
-BERT classifies. GPT generates left to right. T5's bet is that *both* should look like seq2seq: prefix the input with a task name, generate the target as text. Raffel and colleagues pretrained an encoder-decoder by corrupting spans of C4 and generating the dropped spans, then fine-tuned the same stack on GLUE, translation, summarization, and QA by changing only the strings. The paper is a giant controlled study — architectures, objectives, data sets, scaling — not a single "T5 layer."
+BERT classifies. GPT generates left to right. T5's bet is that *both* should look like seq2seq: prefix the input with a task name, generate the target as text. Raffel and colleagues pretrained an encoder-decoder by corrupting spans of C4 and generating the dropped spans, then fine-tuned the same stack on GLUE, translation, summarization, and QA by changing only the strings. The paper is a giant controlled study (architectures, objectives, data sets, scaling) not a single "T5 layer."
 
 The engineering inheritance is the API. You do not add a classification head per task if you do not want to. You generate `"entailment"`. That is convenient and easy to mess up (the model emits `"entailment "` with a space, your exact-match eval fails). Normalization of outputs is part of the method in production.
 
@@ -47,7 +47,7 @@ Input: `cola sentence: They her.` Target: `not_acceptable`. You constrain decodi
 
 ## Prefix collisions and multilingual T5
 
-mT5 and later text-to-text models inherit the same API with a larger vocab and more languages. Prefix design still decides whether `summarize:` and `summarise:` are two tasks. Put prefixes in a registry. For classification, constrained decoding to the label set is cheaper than hoping the LM stays on vocabulary. T5's unified interface is an ops win only if you unified the evaluation too — exact match after normalization, not a different metric per internal team.
+mT5 and later text-to-text models inherit the same API with a larger vocab and more languages. Prefix design still decides whether `summarize:` and `summarise:` are two tasks. Put prefixes in a registry. For classification, constrained decoding to the label set is cheaper than hoping the LM stays on vocabulary. T5's unified interface is an ops win only if you unified the evaluation too: exact match after normalization, not a different metric per internal team.
 
 ## What you can borrow
 

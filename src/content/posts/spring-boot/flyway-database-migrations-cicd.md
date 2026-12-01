@@ -16,7 +16,7 @@ Flyway's core idea is simple: every schema change is a versioned, immutable SQL 
 
 ## The One Rule That Matters Most
 
-A Flyway migration, once applied to any shared environment, is immutable. Editing `V12__add_customer_index.sql` after it has run anywhere other than your own laptop is the single most common way to break a team's migrations — Flyway checksums each applied migration, and a checksum mismatch on deploy will hard-fail the application startup, usually at the worst possible time.
+A Flyway migration, once applied to any shared environment, is immutable. Editing `V12__add_customer_index.sql` after it has run anywhere other than your own laptop is the single most common way to break a team's migrations: Flyway checksums each applied migration, and a checksum mismatch on deploy will hard-fail the application startup, usually at the worst possible time.
 
 ```sql
 -- V12__add_customer_index.sql
@@ -48,7 +48,7 @@ spring:
 
 Setting `ddl-auto: validate` (never `update` or `create` outside local development) means Hibernate checks your entity mappings against the actual schema at startup and fails loudly if they've drifted apart, instead of quietly generating DDL that nobody reviewed. Flyway owns schema changes; Hibernate only ever verifies against them.
 
-`baseline-on-migrate: true` matters for any environment — typically a long-lived staging or production database — that has existing tables Flyway didn't create. It lets Flyway establish a starting version rather than failing because the schema already has objects it doesn't recognize.
+`baseline-on-migrate: true` matters for any environment (typically a long-lived staging or production database) that has existing tables Flyway didn't create. It lets Flyway establish a starting version rather than failing because the schema already has objects it doesn't recognize.
 
 ## Backward-Compatible Migrations for Zero-Downtime Deploys
 
@@ -73,7 +73,7 @@ WHERE shipping_address_json IS NULL;
 
 It's slower than a single migration, and it's the difference between a deploy nobody notices and an incident where half your fleet is throwing errors because they're running old code against a schema that already moved on.
 
-## Flyway Doesn't Do Rollback — Plan Accordingly
+## Flyway Doesn't Do Rollback: Plan Accordingly
 
 Flyway has no built-in "undo" for a migration once applied (the paid Teams edition has undo migrations, but the open-source core doesn't). The practical rollback strategy is almost always forward-only: if `V14` causes a problem, you ship `V15` that corrects it, rather than trying to reverse `V14` in place. Writing migrations as small, single-purpose, and reviewed as carefully as application code is what makes forward-only rollback tolerable instead of terrifying.
 
@@ -85,4 +85,4 @@ Migrations run as a random replica during deploy; two pods apply; checksums dive
 
 Flyway in every pod is the wrong topology. Auto-migrate on a developer laptop against prod is the wrong tool. Do not use migrations for data backfills of millions of rows in one transaction. Use Flyway (or Liquibase) as a gated, single-writer process.
 
-A worked anti-pattern: the team ships the architecture, then staffs it like a toy. "Database Migrations with Flyway in a CI/CD Pipeline" needs boring operations—backups, timeouts, ownership, and a budget for the tax the idea always charges (compaction, replay, dual writes, extra latency, extra types). Unstaffed taxes come due at 2am. Put the tax in the design doc's cost section. If leadership wants the benefit without the tax, the honest answer is a smaller idea, not a heroic on-call rotation.
+A worked anti-pattern: the team ships the architecture, then staffs it like a toy. "Database Migrations with Flyway in a CI/CD Pipeline" needs boring operations: backups, timeouts, ownership, and a budget for the tax the idea always charges (compaction, replay, dual writes, extra latency, extra types). Unstaffed taxes come due at 2am. Put the tax in the design doc's cost section. If leadership wants the benefit without the tax, the honest answer is a smaller idea, not a heroic on-call rotation.

@@ -19,7 +19,7 @@ Spring Security is a servlet filter chain that either populates `SecurityContext
 `SecurityFilterChain` is beans of `Filter` with a request matcher. A typical API chain:
 
 1. `DisableEncodeUrlFilter`, `WebAsyncManagerIntegrationFilter`
-2. `SecurityContextHolderFilter` (loads context from the repository — session or none)
+2. `SecurityContextHolderFilter` (loads context from the repository, session or none)
 3. `HeaderWriterFilter`, `CorsFilter`, `CsrfFilter`
 4. `LogoutFilter`
 5. Authentication filters (`BearerTokenAuthenticationFilter`, form login, etc.)
@@ -51,7 +51,7 @@ Anonymous authentication is a real `Authentication` object. `anonymous()` vs `pe
 
 ## Debugging
 
-Set logging for `org.springframework.security` to DEBUG in a **non-prod** clone and watch which filter failed. `SecurityContextHolder.getContext()` in a `@Async` method is empty unless you propagate the context — that is not a filter bug.
+Set logging for `org.springframework.security` to DEBUG in a **non-prod** clone and watch which filter failed. `SecurityContextHolder.getContext()` in a `@Async` method is empty unless you propagate the context: that is not a filter bug.
 
 If a `@WebMvcTest` passes and the full app 401s, the test likely did not use the same `SecurityFilterChain` or used `@WithMockUser` while production expects a real JWT. Tests should hit the matcher you think production hits.
 
@@ -69,13 +69,13 @@ Generate the token from the same `JwtDecoder` as production, or use `jwt()` requ
 
 ## Failure modes
 
-`anyRequest().authenticated()` on a chain that also matches static assets blocks CSS after a "secure by default" copy-paste. CSRF disabled on a cookie session SPA is a classic hole. Multiple `SecurityFilterChain` beans without matchers collide; one wins unpredictably. `SecurityContext` in `CompletableFuture.supplyAsync` is empty, so `@PreAuthorize` on an async worker does nothing useful — or uses the wrong thread's context if you reuse threads.
+`anyRequest().authenticated()` on a chain that also matches static assets blocks CSS after a "secure by default" copy-paste. CSRF disabled on a cookie session SPA is a classic hole. Multiple `SecurityFilterChain` beans without matchers collide; one wins unpredictably. `SecurityContext` in `CompletableFuture.supplyAsync` is empty, so `@PreAuthorize` on an async worker does nothing useful, or uses the wrong thread's context if you reuse threads.
 
 A custom filter inserted with `addFilterBefore` in the wrong place runs before the JWT is parsed and always sees anonymous.
 
 ## When this is the wrong tool
 
-Spring Security's filter chain is the wrong place to implement business "can this user see order 12?" beyond role/authority checks — that is domain authorization in the service. Do not use it as an API gateway (rate limits, WAF, mTLS termination belong at the edge). If the app is a batch job with no HTTP, you do not need a filter chain; use method security or nothing. Copying OAuth2 login into a machine-to-machine client is the wrong tool: use client credentials, not a browser filter chain.
+Spring Security's filter chain is the wrong place to implement business "can this user see order 12?" beyond role/authority checks: that is domain authorization in the service. Do not use it as an API gateway (rate limits, WAF, mTLS termination belong at the edge). If the app is a batch job with no HTTP, you do not need a filter chain; use method security or nothing. Copying OAuth2 login into a machine-to-machine client is the wrong tool: use client credentials, not a browser filter chain.
 
 ## Review checklist
 
@@ -90,4 +90,4 @@ A custom filter is added after `AuthorizationFilter` and never sees anonymous re
 
 Security filter lore is the wrong tool if you can use oauth2Login defaults. Do not add filters to hide a misconfigured matcher. Understand order when you customize.
 
-A second, quieter failure is operational: the idea is copied from a talk into a path that has no rollback, no owner, and no metric that would show the invariant breaking. For "The Spring Security Filter Chain, From Request to SecurityContext", that usually means a Friday deploy with production as the first realistic test. Write down the user-visible symptom, the invariant, and the revert before you scale the pattern. If revert is a data rewrite, you do not have a revert—you have a project. Practice the failure in staging with production-sized data at least once, or you will practice it on customers.
+A second, quieter failure is operational: the idea is copied from a talk into a path that has no rollback, no owner, and no metric that would show the invariant breaking. For "The Spring Security Filter Chain, From Request to SecurityContext", that usually means a Friday deploy with production as the first realistic test. Write down the user-visible symptom, the invariant, and the revert before you scale the pattern. If revert is a data rewrite, you do not have a revert. You have a project. Practice the failure in staging with production-sized data at least once, or you will practice it on customers.

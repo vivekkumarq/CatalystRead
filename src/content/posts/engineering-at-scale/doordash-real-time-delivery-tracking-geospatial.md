@@ -17,15 +17,15 @@ sources:
     url: "https://careers.doordash.com/blog"
 ---
 
-Watching a small car icon glide across a map toward your address is one of the most reassuring parts of ordering delivery, and it looks simple from the consumer side — a dot moves, an ETA counts down. Underneath, DoorDash has to continuously collect location data from Dasher phones, push it through a backend pipeline, and fan it out to exactly the right customer's app, all within a couple of seconds, across a fleet of Dashers making millions of deliveries at once. The engineering challenge is less about any single piece of that pipeline and more about the trade-offs at every layer: how often to ask a Dasher's phone for its location, how to route that update to the one customer who needs it, and how to make a stream of discrete GPS pings look like smooth motion on a map.
+Watching a small car icon glide across a map toward your address is one of the most reassuring parts of ordering delivery, and it looks simple from the consumer side. A dot moves, an ETA counts down. Underneath, DoorDash has to continuously collect location data from Dasher phones, push it through a backend pipeline, and fan it out to exactly the right customer's app, all within a couple of seconds, across a fleet of Dashers making millions of deliveries at once. The engineering challenge is less about any single piece of that pipeline and more about the trade-offs at every layer: how often to ask a Dasher's phone for its location, how to route that update to the one customer who needs it, and how to make a stream of discrete GPS pings look like smooth motion on a map.
 
 ## Location freshness versus battery life
 
-The most basic tension in the system is that more frequent GPS pings mean a more accurate, up-to-date position on the map, but GPS polling and network transmission both drain a Dasher's phone battery — a real cost for someone who may be on shift for hours. DoorDash's approach is to vary the ping frequency based on context rather than polling at a single fixed rate: a Dasher who's actively en route to a drop-off with an order in hand needs more frequent updates than one who's idle waiting for a new assignment, since the active delivery leg is exactly when a customer is watching the map most closely and precise ETAs matter most.
+The most basic tension in the system is that more frequent GPS pings mean a more accurate, up-to-date position on the map, but GPS polling and network transmission both drain a Dasher's phone battery. A real cost for someone who may be on shift for hours. DoorDash's approach is to vary the ping frequency based on context rather than polling at a single fixed rate: a Dasher who's actively en route to a drop-off with an order in hand needs more frequent updates than one who's idle waiting for a new assignment, since the active delivery leg is exactly when a customer is watching the map most closely and precise ETAs matter most.
 
 ## Getting updates to the right customer, not everyone
 
-At any given moment, DoorDash has a huge number of deliveries in flight simultaneously, but each customer only cares about their own Dasher's location. That means the system can't simply broadcast every location update to every connected client — it has to route each Dasher's position updates specifically to the customer (and merchant, where relevant) tracking that particular delivery. This kind of targeted fan-out, scoped to an individual order rather than broadcast platform-wide, is what keeps the pipeline's bandwidth and server load proportional to active deliveries rather than to the whole user base.
+At any given moment, DoorDash has a huge number of deliveries in flight simultaneously, but each customer only cares about their own Dasher's location. That means the system can't simply broadcast every location update to every connected client. It has to route each Dasher's position updates specifically to the customer (and merchant, where relevant) tracking that particular delivery. This kind of targeted fan-out, scoped to an individual order rather than broadcast platform-wide, is what keeps the pipeline's bandwidth and server load proportional to active deliveries rather than to the whole user base.
 
 ```text
 Dasher app --location ping--> backend ingestion
@@ -42,11 +42,11 @@ Raw GPS coordinates arriving every few seconds would make the map marker visibly
 
 ## ETAs that update as reality changes
 
-The live location feed doesn't just drive the map — it also feeds back into the delivery's estimated arrival time, which recalculates as a Dasher's actual position and current traffic conditions diverge from the original estimate made when the order was first assigned. An ETA that never updates once a Dasher is on the road quickly loses a customer's trust the first time it turns out to be wrong.
+The live location feed doesn't just drive the map. It also feeds back into the delivery's estimated arrival time, which recalculates as a Dasher's actual position and current traffic conditions diverge from the original estimate made when the order was first assigned. An ETA that never updates once a Dasher is on the road quickly loses a customer's trust the first time it turns out to be wrong.
 
 ## What broke when they scaled
 
-Phone GPS at 1 Hz for every Dasher is a battery and bandwidth tax, and a map that jumps 80 meters because of a canyon of buildings destroys trust. DoorDash has to sample location based on speed and proximity to pickup/dropoff — denser near the restaurant and the customer, sparser on a highway — and then smooth. Raw points are not a product.
+Phone GPS at 1 Hz for every Dasher is a battery and bandwidth tax, and a map that jumps 80 meters because of a canyon of buildings destroys trust. DoorDash has to sample location based on speed and proximity to pickup/dropoff (denser near the restaurant and the customer, sparser on a highway) and then smooth. Raw points are not a product.
 
 Fan-out is the Discord presence problem with a moving point: only the consumer (and maybe the merchant) for *this* delivery should get updates, not a city-wide broadcast. A pub/sub keyed by delivery id, with the consumer's app subscribed for the order's lifetime, keeps the firehose bounded. Millions of concurrent deliveries still mean a geospatial index for "Dashers near this store" for dispatch, which is a different query than "tell this one phone the next lat/lng."
 

@@ -34,11 +34,11 @@ public void reload(Config newConfig) {
 }
 ```
 
-Under contention, CAS-based updates scale better than locks because there's no thread blocking or OS-level context switch — a losing thread just retries. Under heavy contention on a single atomic, `LongAdder` scales further still, by striping the counter across multiple cells internally and summing them only when you read the total.
+Under contention, CAS-based updates scale better than locks because there's no thread blocking or OS-level context switch. A losing thread just retries. Under heavy contention on a single atomic, `LongAdder` scales further still, by striping the counter across multiple cells internally and summing them only when you read the total.
 
 ## Concurrent Collections
 
-`ConcurrentHashMap` is the default choice for a shared, mutable map accessed by multiple threads — it uses fine-grained internal locking (and lock-free reads) instead of locking the entire map like a `synchronized HashMap` wrapper would.
+`ConcurrentHashMap` is the default choice for a shared, mutable map accessed by multiple threads. It uses fine-grained internal locking (and lock-free reads) instead of locking the entire map like a `synchronized HashMap` wrapper would.
 
 ```java
 private final ConcurrentHashMap<String, Session> sessions = new ConcurrentHashMap<>();
@@ -48,7 +48,7 @@ public Session getOrCreate(String id) {
 }
 ```
 
-`computeIfAbsent` here is atomic per key — two threads racing to create a session for the same ID will not both succeed; one wins and the other gets the winner's result. That guarantee doesn't hold for the naive `if (!map.containsKey(id)) map.put(id, new Session(id))` pattern, which has a race window between the check and the put.
+`computeIfAbsent` here is atomic per key: two threads racing to create a session for the same ID will not both succeed; one wins and the other gets the winner's result. That guarantee doesn't hold for the naive `if (!map.containsKey(id)) map.put(id, new Session(id))` pattern, which has a race window between the check and the put.
 
 ## Synchronizers for Coordinating Threads
 
@@ -59,7 +59,7 @@ public Session getOrCreate(String id) {
 | `Semaphore` | Limiting concurrent access to a resource pool to N permits |
 | `ReentrantLock` | Need explicit lock/unlock, tryLock with timeout, or non-block-structured locking |
 
-A `CountDownLatch` is the common one in tests and startup code — waiting for several background initializers to finish before proceeding:
+A `CountDownLatch` is the common one in tests and startup code, waiting for several background initializers to finish before proceeding:
 
 ```java
 CountDownLatch ready = new CountDownLatch(3);
@@ -72,7 +72,7 @@ for (Service service : List.of(cache, database, messageBus)) {
 ready.await(); // blocks until all three have counted down
 ```
 
-`Semaphore` is the right tool when the constraint isn't mutual exclusion but a bounded pool — for example, capping concurrent outbound calls to a downstream service that can't handle unlimited parallel load:
+`Semaphore` is the right tool when the constraint isn't mutual exclusion but a bounded pool, for example, capping concurrent outbound calls to a downstream service that can't handle unlimited parallel load:
 
 ```java
 private final Semaphore outboundLimit = new Semaphore(20);

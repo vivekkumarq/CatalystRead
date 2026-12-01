@@ -19,7 +19,7 @@ sources:
     url: "https://spdx.dev/"
 ---
 
-An **SBOM** (Software Bill of Materials) lists packages, versions, and often licenses — SPDX or CycloneDX JSON that a scanner can diff against CVE feeds. That answers "what is in the artifact." It does not prove **who built it**, on which commit, after which tests, without an extra unsigned tarball appearing in the middle. **in-toto** (Torres-Arias et al., USENIX Security 2019) is a framework for that second claim: a **layout** signed by a project owner names the steps, the expected materials and products, and which keys may sign each step's **link** metadata.
+An **SBOM** (Software Bill of Materials) lists packages, versions, and often licenses: SPDX or CycloneDX JSON that a scanner can diff against CVE feeds. That answers "what is in the artifact." It does not prove **who built it**, on which commit, after which tests, without an extra unsigned tarball appearing in the middle. **in-toto** (Torres-Arias et al., USENIX Security 2019) is a framework for that second claim: a **layout** signed by a project owner names the steps, the expected materials and products, and which keys may sign each step's **link** metadata.
 
 SLSA provenance is a related, widely deployed attestation format; this article is about the in-toto model that SLSA's attestations sit in, and about not treating an SBOM as a complete supply-chain story.
 

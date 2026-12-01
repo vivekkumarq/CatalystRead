@@ -19,7 +19,7 @@ sources:
     url: "https://redis.io/docs/latest/operate/oss_and_stack/management/replication/"
 ---
 
-Redis replication is asynchronous by default: the primary ships a stream of commands (or a backlog of deltas) to replicas. That is why a failover can lose the last handful of writes, and why Sentinel exists — a distributed set of watchers that vote a replica up when the primary is gone. Redis Cluster is a different packaging of slots plus its own failover. Teams still run Sentinel in front of a classic primary-replica trio because it is what they set up in 2016. The engineering lesson is the same: failover is a consensus problem bolted onto a data structure server that is not Raft for your keys.
+Redis replication is asynchronous by default: the primary ships a stream of commands (or a backlog of deltas) to replicas. That is why a failover can lose the last handful of writes, and why Sentinel exists. A distributed set of watchers that vote a replica up when the primary is gone. Redis Cluster is a different packaging of slots plus its own failover. Teams still run Sentinel in front of a classic primary-replica trio because it is what they set up in 2016. The engineering lesson is the same: failover is a consensus problem bolted onto a data structure server that is not Raft for your keys.
 
 ## Async means a window
 
@@ -37,7 +37,7 @@ Cluster mode reduces some operational load and adds hash-slot migration pain. It
 
 The concrete failure is a primary that paused long enough for Sentinel to failover, then resumed and accepted writes from a client that did not reconnect. Mid-size steal: min-replicas-to-write, Cluster or Sentinel-tested client libraries, and a network policy that prevents the old primary from receiving app traffic after demotion.
 
-Operational gotcha: replica priority 0 on the only node with RAM, so failover picks a tiny box that OOMs. Another is monitoring that pings Redis while the event loop is blocked on a huge command — Sentinel thinks it is down, failovers, the "down" node was just busy. Tune down-after-milliseconds against your worst legitimate command, or ban those commands. Diskless sync and replica backlog sizing belong in capacity planning. If Redis is a cache, maybe you should fail over faster and accept empty: rebuild from source. If Redis is a lock or a stream, you cannot. Name which one you are. Test failover on a schedule, including the client side. A Sentinel that works in staging with three apps is not a Sentinel that works with 200 microservices and DNS TTLs. Document the data-loss window in the SLO.
+Operational gotcha: replica priority 0 on the only node with RAM, so failover picks a tiny box that OOMs. Another is monitoring that pings Redis while the event loop is blocked on a huge command: Sentinel thinks it is down, failovers, the "down" node was just busy. Tune down-after-milliseconds against your worst legitimate command, or ban those commands. Diskless sync and replica backlog sizing belong in capacity planning. If Redis is a cache, maybe you should fail over faster and accept empty: rebuild from source. If Redis is a lock or a stream, you cannot. Name which one you are. Test failover on a schedule, including the client side. A Sentinel that works in staging with three apps is not a Sentinel that works with 200 microservices and DNS TTLs. Document the data-loss window in the SLO.
 
 ## What you can borrow
 

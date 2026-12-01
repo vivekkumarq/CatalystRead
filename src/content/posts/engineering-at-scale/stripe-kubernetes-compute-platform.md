@@ -16,7 +16,7 @@ sources:
     url: "https://stripe.com/blog"
 ---
 
-For years, Stripe ran its infrastructure on internally built tooling layered over bare virtual machines — a system that worked but that engineers increasingly had to build and maintain themselves rather than adopt from a broader ecosystem. As the number of services and the number of engineers deploying them grew, Stripe made the decision to move its compute platform onto Kubernetes, trading a fully custom system for an industry-standard one, with all the migration work that implies for a company that cannot tolerate downtime in its core payments path.
+For years, Stripe ran its infrastructure on internally built tooling layered over bare virtual machines. A system that worked but that engineers increasingly had to build and maintain themselves rather than adopt from a broader ecosystem. As the number of services and the number of engineers deploying them grew, Stripe made the decision to move its compute platform onto Kubernetes, trading a fully custom system for an industry-standard one, with all the migration work that implies for a company that cannot tolerate downtime in its core payments path.
 
 ## Why move off something that already worked
 
@@ -28,11 +28,11 @@ Moving live services from one compute platform to another while they continue se
 
 ## What changes for engineers day to day
 
-The point of the migration wasn't Kubernetes for its own sake — it was what standardizing on it enables for the engineers building on top of it. A common, well-documented deployment model means new services can be brought up following a known pattern instead of learning bespoke internal tooling, autoscaling and resource management benefit from a large ecosystem of existing solutions rather than custom-built equivalents, and operational knowledge becomes more transferable, since an engineer's Kubernetes experience from elsewhere carries over instead of starting from zero at Stripe specifically.
+The point of the migration wasn't Kubernetes for its own sake. It was what standardizing on it enables for the engineers building on top of it. A common, well-documented deployment model means new services can be brought up following a known pattern instead of learning bespoke internal tooling, autoscaling and resource management benefit from a large ecosystem of existing solutions rather than custom-built equivalents, and operational knowledge becomes more transferable, since an engineer's Kubernetes experience from elsewhere carries over instead of starting from zero at Stripe specifically.
 
 ## The trade-off of adopting a general-purpose platform
 
-Kubernetes is a general-purpose system built to serve a huge range of use cases, which means some of its defaults and abstractions don't map perfectly onto a payments company's specific needs around reliability, compliance, and workload isolation. Part of the engineering work in adopting it is building the internal layer on top — policies, guardrails, and platform tooling — that constrains Kubernetes's generality down to the specific, safer subset of behavior Stripe's workloads actually need, rather than exposing the full flexibility of the underlying platform directly to every service team.
+Kubernetes is a general-purpose system built to serve a huge range of use cases, which means some of its defaults and abstractions don't map perfectly onto a payments company's specific needs around reliability, compliance, and workload isolation. Part of the engineering work in adopting it is building the internal layer on top (policies, guardrails, and platform tooling) that constrains Kubernetes's generality down to the specific, safer subset of behavior Stripe's workloads actually need, rather than exposing the full flexibility of the underlying platform directly to every service team.
 
 ## Operational gotchas of running payments on Kubernetes
 
@@ -42,8 +42,8 @@ Operational gotcha: sidecars that retry and the app that retries, doubling charg
 
 ## What you can borrow
 
-- Weigh the ongoing cost of maintaining custom infrastructure against the leverage of standardizing on a widely adopted platform — the custom system's cost is easy to underweight while it's still working.
+- Weigh the ongoing cost of maintaining custom infrastructure against the leverage of standardizing on a widely adopted platform. The custom system's cost is easy to underweight while it's still working.
 - Migrate compute platforms incrementally, service by service, with real production validation at each step, rather than a single cutover.
 - Expect to build a constrained, opinionated layer on top of a general-purpose platform rather than exposing its full flexibility directly to every team.
 - Treat a platform migration as an investment in engineer leverage and ecosystem access, not just a technical upgrade with no product-facing payoff.
-- Apply the same incremental, verify-before-cutover discipline to infrastructure migrations that you'd apply to a data migration — the stakes for a live system are similar.
+- Apply the same incremental, verify-before-cutover discipline to infrastructure migrations that you'd apply to a data migration. The stakes for a live system are similar.

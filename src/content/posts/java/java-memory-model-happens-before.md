@@ -19,7 +19,7 @@ sources:
     url: "https://docs.oracle.com/javase/specs/jls/se21/html/jls-17.html"
 ---
 
-The Java Memory Model is the contract between your threads and the JIT. It does not promise that writes become visible "soon." It defines **happens-before**. If action A happens-before action B, then B is guaranteed to observe A's writes (and those of everything that already happened-before A). If two accesses race — no happens-before in either direction — a reader may see a stale value, a default `null`, or an object whose constructor did not look finished. That last case is how double-checked locking became a cautionary tale before JSR-133 and `volatile`.
+The Java Memory Model is the contract between your threads and the JIT. It does not promise that writes become visible "soon." It defines **happens-before**. If action A happens-before action B, then B is guaranteed to observe A's writes (and those of everything that already happened-before A). If two accesses race (no happens-before in either direction) a reader may see a stale value, a default `null`, or an object whose constructor did not look finished. That last case is how double-checked locking became a cautionary tale before JSR-133 and `volatile`.
 
 ## Edges you actually get
 
@@ -43,7 +43,7 @@ A plain `static Config cfg` without `volatile` or a lock: another thread can see
 
 ## How to debug without myths
 
-"I added `Thread.sleep` and it works" is not a memory-model fix. Sleep changes timing, not the relation. Tools: jcstress for litmus tests, and code review for publication: every object shared across threads needs a documented edge — lock, volatile, concurrent data structure, or thread start/join.
+"I added `Thread.sleep` and it works" is not a memory-model fix. Sleep changes timing, not the relation. Tools: jcstress for litmus tests, and code review for publication: every object shared across threads needs a documented edge, lock, volatile, concurrent data structure, or thread start/join.
 
 Do not use `sun.misc.Unsafe` fences unless you are writing a library and can name the order. Do not assume x86's strong hardware model will save a racy Java program; the JIT can still reorder in ways allowed by the JMM.
 

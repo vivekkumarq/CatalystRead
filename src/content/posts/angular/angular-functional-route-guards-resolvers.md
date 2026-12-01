@@ -12,7 +12,7 @@ tags:
   - Frontend Engineering
 ---
 
-Class-based route guards had a specific problem: implementing `CanActivate` meant writing an injectable service, registering it, and threading dependencies through a constructor — for logic that was frequently a single conditional. Functional guards collapse that whole ceremony into a plain function, and resolvers follow the same pattern for pre-fetching route data.
+Class-based route guards had a specific problem: implementing `CanActivate` meant writing an injectable service, registering it, and threading dependencies through a constructor, for logic that was frequently a single conditional. Functional guards collapse that whole ceremony into a plain function, and resolvers follow the same pattern for pre-fetching route data.
 
 ## From Class to Function
 
@@ -34,7 +34,7 @@ export const authGuard: CanActivateFn = () => {
 };
 ```
 
-Registration in the route config looks nearly identical — you just point at the function instead of the class:
+Registration in the route config looks nearly identical. You just point at the function instead of the class:
 
 ```typescript
 export const routes: Routes = [
@@ -46,11 +46,11 @@ export const routes: Routes = [
 ];
 ```
 
-Returning `false` cancels navigation entirely; returning a `UrlTree` redirects. Returning an `Observable<boolean>` or `Promise<boolean>` is still fully supported, so async checks — verifying a session with the server, for instance — work exactly as before.
+Returning `false` cancels navigation entirely; returning a `UrlTree` redirects. Returning an `Observable<boolean>` or `Promise<boolean>` is still fully supported, so async checks (verifying a session with the server, for instance) work exactly as before.
 
 ## Composing Guards Instead of Inheriting Them
 
-Because guards are just functions, you can build higher-order guards with ordinary function composition — something that required awkward base classes or mixins with `CanActivate` implementations:
+Because guards are just functions, you can build higher-order guards with ordinary function composition. Something that required awkward base classes or mixins with `CanActivate` implementations:
 
 ```typescript
 function requiresRole(role: string): CanActivateFn {
@@ -100,17 +100,17 @@ export class ProductDetailComponent {
 
 ## Where Resolvers Still Cost You
 
-Resolvers block navigation until they resolve — the URL doesn't change and the component doesn't render until the data arrives. That's the right trade-off for data the page cannot render without (a product detail page with no product), and the wrong one for anything optional or slow (analytics, a "related items" strip). For the latter, let the component render immediately and fetch inside `ngOnInit` or an effect, showing a loading state instead of stalling the whole navigation.
+Resolvers block navigation until they resolve. The URL doesn't change and the component doesn't render until the data arrives. That's the right trade-off for data the page cannot render without (a product detail page with no product), and the wrong one for anything optional or slow (analytics, a "related items" strip). For the latter, let the component render immediately and fetch inside `ngOnInit` or an effect, showing a loading state instead of stalling the whole navigation.
 
 ## Migration Notes
 
-Angular's `CanActivateFn`, `CanDeactivateFn`, `CanMatchFn`, and `ResolveFn` types cover the full guard/resolver surface — there's no functional equivalent missing. Existing class-based guards keep working (they're not deprecated in a breaking sense), so migration is opportunistic: convert a guard when you touch it, rather than in one large sweep. The bigger win comes from guard factories like `requiresRole` above, which usually can't be extracted cleanly from an existing class hierarchy without this shift.
+Angular's `CanActivateFn`, `CanDeactivateFn`, `CanMatchFn`, and `ResolveFn` types cover the full guard/resolver surface. There's no functional equivalent missing. Existing class-based guards keep working (they're not deprecated in a breaking sense), so migration is opportunistic: convert a guard when you touch it, rather than in one large sweep. The bigger win comes from guard factories like `requiresRole` above, which usually can't be extracted cleanly from an existing class hierarchy without this shift.
 
 ## A worked example
 
 `canActivate` as a function: read `inject(Auth).user()`, return `true` or `Router.parseUrl('/login')`. A resolver returns `inject(Api).order(id)` as a promise; the component reads `input` from `resolve`. Tests call the guard function inside `runInInjectionContext` with a fake Auth.
 
-A `CanMatch` guard keeps a lazy admin chunk from downloading for unauthorized users — stronger than `canActivate` after the download.
+A `CanMatch` guard keeps a lazy admin chunk from downloading for unauthorized users: stronger than `canActivate` after the download.
 
 ## Failure modes
 
@@ -120,4 +120,4 @@ Redirect loops: login guard sends to home, home guard sends to login.
 
 ## When this is the wrong tool
 
-Do not put entitlement checks that need the order body in a guard — load the order, then authorize in the service. Guards are the wrong tool for analytics pageviews. Resolvers that block navigation for non-critical widgets hurt INP; defer those. If every route needs the same auth check, an HTTP interceptor plus a single parent route guard is enough. Feature flags in guards can strand users on old URLs — prefer rendering a disabled state.
+Do not put entitlement checks that need the order body in a guard: load the order, then authorize in the service. Guards are the wrong tool for analytics pageviews. Resolvers that block navigation for non-critical widgets hurt INP; defer those. If every route needs the same auth check, an HTTP interceptor plus a single parent route guard is enough. Feature flags in guards can strand users on old URLs: prefer rendering a disabled state.

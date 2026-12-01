@@ -16,7 +16,7 @@ tags:
 
 ## @Scheduled: One Thread for Every Job, By Default
 
-Without explicit configuration, all `@Scheduled` methods in an application share a single-threaded scheduler. That's fine when you have one cron job. It's a quiet outage waiting to happen once you have three: if the first scheduled task runs long, every other scheduled task — regardless of its own cron expression — waits behind it, because there's only one thread to run any of them.
+Without explicit configuration, all `@Scheduled` methods in an application share a single-threaded scheduler. That's fine when you have one cron job. It's a quiet outage waiting to happen once you have three: if the first scheduled task runs long, every other scheduled task (regardless of its own cron expression) waits behind it, because there's only one thread to run any of them.
 
 ```java
 @Configuration
@@ -34,7 +34,7 @@ public class SchedulingConfig {
 }
 ```
 
-The error handler matters more than it looks: by default, an uncaught exception in a `@Scheduled` method is logged once and then that job simply stops being scheduled again — silently, with no alert. An explicit `ErrorHandler` at minimum gets the failure into your logs and metrics predictably; wiring it to increment a counter your alerting watches is what actually catches the regression instead of discovering it a week later when someone asks why a report stopped generating.
+The error handler matters more than it looks: by default, an uncaught exception in a `@Scheduled` method is logged once and then that job simply stops being scheduled again: silently, with no alert. An explicit `ErrorHandler` at minimum gets the failure into your logs and metrics predictably; wiring it to increment a counter your alerting watches is what actually catches the regression instead of discovering it a week later when someone asks why a report stopped generating.
 
 ```java
 @Scheduled(cron = "0 0 2 * * *")
@@ -45,7 +45,7 @@ public void reconcileNightlyLedger() {
 
 ## @Async: The Default Is Unbounded, Which Is Its Own Failure Mode
 
-`@Async` without a configured executor falls back to `SimpleAsyncTaskExecutor`, which doesn't pool threads at all — it spins up a brand-new thread for every single invocation and never reuses or limits them. Under a traffic spike, that's effectively an unbounded thread creation loop, and it will exhaust memory or hit the OS thread limit well before anything else in your application does.
+`@Async` without a configured executor falls back to `SimpleAsyncTaskExecutor`, which doesn't pool threads at all. It spins up a brand-new thread for every single invocation and never reuses or limits them. Under a traffic spike, that's effectively an unbounded thread creation loop, and it will exhaust memory or hit the OS thread limit well before anything else in your application does.
 
 ```java
 @Configuration
@@ -71,11 +71,11 @@ public class AsyncConfig implements AsyncConfigurer {
 }
 ```
 
-`CallerRunsPolicy` is a deliberate choice here: when the queue fills and the pool is maxed out, the task runs on the calling thread instead of being silently dropped or throwing a rejection exception the caller may not handle. It applies backpressure — the caller slows down — rather than failing invisibly.
+`CallerRunsPolicy` is a deliberate choice here: when the queue fills and the pool is maxed out, the task runs on the calling thread instead of being silently dropped or throwing a rejection exception the caller may not handle. It applies backpressure, the caller slows down, rather than failing invisibly.
 
 ## Naming Multiple Executors for Different Workloads
 
-A single executor tuned for one workload is often wrong for another running in the same application — a burst of short email-send tasks and a handful of long-running report-generation tasks don't belong in the same pool, because the long tasks can starve the short ones of threads. Named executors solve this:
+A single executor tuned for one workload is often wrong for another running in the same application. A burst of short email-send tasks and a handful of long-running report-generation tasks don't belong in the same pool, because the long tasks can starve the short ones of threads. Named executors solve this:
 
 ```java
 @Bean("reportExecutor")

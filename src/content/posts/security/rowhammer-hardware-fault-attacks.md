@@ -20,7 +20,7 @@ sources:
     url: "https://comsec.ethz.ch/wp-content/files/trrespass_sp20.pdf"
 ---
 
-DRAM stores bits as charge. Dense cells leak into neighbors when a row is opened over and over. Kim et al. (ISCA 2014) showed that **userspace hammering** of one row can flip bits in an adjacent row — **Rowhammer**. Integrity of memory is no longer only a compiler and MMU story. If an attacker can place a page of interest (page tables, cryptographic keys, Java object headers) next to a hammered aggressor, a flip can become privilege.
+DRAM stores bits as charge. Dense cells leak into neighbors when a row is opened over and over. Kim et al. (ISCA 2014) showed that **userspace hammering** of one row can flip bits in an adjacent row: **Rowhammer**. Integrity of memory is no longer only a compiler and MMU story. If an attacker can place a page of interest (page tables, cryptographic keys, Java object headers) next to a hammered aggressor, a flip can become privilege.
 
 ## The mechanics, without folklore
 

@@ -16,7 +16,7 @@ sources:
     url: "https://cdn.openai.com/better-language-models/language_models_are_unsupervised_multitask_learners.pdf"
 ---
 
-GPT-1 still lived in a world of supervised fine-tunes. GPT-2's report argued that a large enough decoder, trained to predict the next token on a carefully collected WebText corpus, could do *many* NLP tasks by continuing a prompt — translation formatted as English sentences followed by French, QA as passages followed by questions. No task-specific architecture. Radford and colleagues also documented the messy part: model capacity, dataset creation, and the fact that zero-shot numbers were interesting rather than uniformly state of the art.
+GPT-1 still lived in a world of supervised fine-tunes. GPT-2's report argued that a large enough decoder, trained to predict the next token on a carefully collected WebText corpus, could do *many* NLP tasks by continuing a prompt: translation formatted as English sentences followed by French, QA as passages followed by questions. No task-specific architecture. Radford and colleagues also documented the messy part: model capacity, dataset creation, and the fact that zero-shot numbers were interesting rather than uniformly state of the art.
 
 The cultural impact outran the tables. Products started to think of language models as general continuations. Safety and misuse discussions scaled with the 1.5B "large" release. If you only remember "GPT-2 was too dangerous to release," you missed the technical claim: unsupervised next-token training is already multitask learning if the data contains the tasks in textual form.
 

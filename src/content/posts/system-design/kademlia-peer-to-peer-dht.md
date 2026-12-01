@@ -25,7 +25,7 @@ Chord made DHTs famous with a ring. Kademlia (Maymounkov and Mazières, IPTPS 20
 
 Each node keeps **k-buckets**, one per bit prefix. A bucket holds up to `k` contacts (often 20) whose ids share that prefix. Buckets for nearby ids split as you learn more; buckets for distant prefixes stay coarse. The replacement policy prefers **long-lived nodes**, because in churny overlays the nodes that have been up for hours are likelier to stay up. That single bias is a large part of why Kademlia survived contact with BitTorrent's user population.
 
-Lookups send `FIND_NODE` or `FIND_VALUE` to the `α` closest known contacts (α is a small parallelism factor, often 3). Replies refine the set. Values (immutable blocks, peer lists for a torrent infohash) are stored on the `k` nodes closest to the key. Republish periodically or the value expires — DHTs are not your disk.
+Lookups send `FIND_NODE` or `FIND_VALUE` to the `α` closest known contacts (α is a small parallelism factor, often 3). Replies refine the set. Values (immutable blocks, peer lists for a torrent infohash) are stored on the `k` nodes closest to the key. Republish periodically or the value expires: DHTs are not your disk.
 
 ```text
 want key K
@@ -37,7 +37,7 @@ store/get on k closest
 
 ## Why XOR is not a cute trick
 
-XOR is symmetric, and it lets a node use the **same tree** to route toward any key. Prefix routing converges in `O(log n)` hops under reasonable id uniformity. Compared with Chord's successor lists, Kademlia's parallel lookups hide RTT, which matters when peers are on home connections. Compared with centralized trackers, there is no single chokepoint — and also no single operator to issue an abuse takedown, which is a social property as much as a technical one.
+XOR is symmetric, and it lets a node use the **same tree** to route toward any key. Prefix routing converges in `O(log n)` hops under reasonable id uniformity. Compared with Chord's successor lists, Kademlia's parallel lookups hide RTT, which matters when peers are on home connections. Compared with centralized trackers, there is no single chokepoint, and also no single operator to issue an abuse takedown, which is a social property as much as a technical one.
 
 Security is the paper's quiet gap. Sybil nodes can surround a key. Eclipse attacks starve honest routing. Real deployments add token challenges, restricted routing table admission, and sometimes a trusted bootstrapping set. Ethereum's discv4/discv5 and IPFS's Kademlia variants are this paper plus a decade of overlay defense.
 

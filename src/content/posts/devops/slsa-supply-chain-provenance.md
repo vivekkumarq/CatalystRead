@@ -44,7 +44,7 @@ SBOMs and provenance complement. An SBOM without provenance is a grocery list wi
 
 Do not sign provenance from the same GPG key developers use to sign git tags if those developers can also push arbitrary images. The builder identity must be narrower than "any engineer." Do not claim hermetic builds while `go get` hitting the public internet at 3am. SLSA is honest about that: the level is a property of the pipeline, not a badge in a README.
 
-Start by recording commit SHA and image digest in deploy logs — you may already have half of level-1. Then move signing into the hosted builder. That order prevents a year of attestations nobody verifies.
+Start by recording commit SHA and image digest in deploy logs. You may already have half of level-1. Then move signing into the hosted builder. That order prevents a year of attestations nobody verifies.
 
 ## A worked admission path
 
@@ -66,7 +66,7 @@ Store the attestation next to the image (referrers). On deploy, log digest + com
 
 ## When not to chase a high SLSA level
 
-Internal throwaway prototypes with no production path. Firmware built in a certified lab that already has a stronger paper trail — map that trail to SLSA language rather than bolting Sigstore onto a disconnected hall. If you cannot verify at deploy time, generating attestations is paperwork. Do verification first on a single production service, then raise builder isolation.
+Internal throwaway prototypes with no production path. Firmware built in a certified lab that already has a stronger paper trail: map that trail to SLSA language rather than bolting Sigstore onto a disconnected hall. If you cannot verify at deploy time, generating attestations is paperwork. Do verification first on a single production service, then raise builder isolation.
 
 ## Review checklist
 

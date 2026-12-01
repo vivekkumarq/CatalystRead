@@ -46,7 +46,7 @@ public class Customer {
 }
 ```
 
-**Method parameters.** Forcing every caller to wrap arguments in `Optional.of(...)` just to call your method adds ceremony without adding safety — nothing stops someone from passing `null` as the `Optional` itself, which reintroduces exactly the bug `Optional` exists to prevent, at one more level of indirection.
+**Method parameters.** Forcing every caller to wrap arguments in `Optional.of(...)` just to call your method adds ceremony without adding safety. Nothing stops someone from passing `null` as the `Optional` itself, which reintroduces exactly the bug `Optional` exists to prevent, at one more level of indirection.
 
 ```java
 // Awkward for every caller, and doesn't actually prevent null
@@ -57,7 +57,7 @@ void schedule(LocalDate date) { ... }
 void scheduleUnspecified() { ... }
 ```
 
-**Collections.** An empty `List` or `Map` already represents "nothing here" without an extra wrapper. `Optional<List<T>>` is redundant — return an empty list instead of `Optional.empty()`, and let callers iterate without unwrapping first.
+**Collections.** An empty `List` or `Map` already represents "nothing here" without an extra wrapper. `Optional<List<T>>` is redundant: return an empty list instead of `Optional.empty()`, and let callers iterate without unwrapping first.
 
 ## The isPresent()/get() Anti-Pattern
 
@@ -92,7 +92,7 @@ String city = findUser(id)
     .orElse("Unknown");
 ```
 
-Each `map` short-circuits automatically if any prior step was empty — no nested null checks, no early returns scattered through the method. Reach for `Optional` specifically for this composability at API boundaries, keep it out of fields, parameters, and collections, and stop calling `.get()` — if you're calling it, you probably didn't need `Optional` in the first place.
+Each `map` short-circuits automatically if any prior step was empty. No nested null checks, no early returns scattered through the method. Reach for `Optional` specifically for this composability at API boundaries, keep it out of fields, parameters, and collections, and stop calling `.get()` — if you're calling it, you probably didn't need `Optional` in the first place.
 
 ## A worked example
 
@@ -108,7 +108,7 @@ Returning `Optional` from a getter of a required field.
 
 ## When this is the wrong tool
 
-Fields, parameters, DTOs, arrays. `null` in a local 5-line method is fine. Optional is not a Maybe monad for all errors — exceptions or Result types. Do not wrap `int` (use `OptionalInt` only if you must). If the API is a Map get, `getOrDefault` may be enough. Avoid Optional in serializable messages.
+Fields, parameters, DTOs, arrays. `null` in a local 5-line method is fine. Optional is not a Maybe monad for all errors: exceptions or Result types. Do not wrap `int` (use `OptionalInt` only if you must). If the API is a Map get, `getOrDefault` may be enough. Avoid Optional in serializable messages.
 
 ## A worked failure mode
 
@@ -116,4 +116,4 @@ Fields, parameters, DTOs, arrays. `null` in a local 5-line method is fine. Optio
 
 Optional is the wrong tool for collections (empty list) and for primitive streams (`OptionalInt` maybe). Do not use it to hide nulls from a poorly modeled domain. Use it at API returns, sparingly.
 
-A worked anti-pattern: the team ships the architecture, then staffs it like a toy. "Optional in Java: Intended Use and Common Abuse" needs boring operations—backups, timeouts, ownership, and a budget for the tax the idea always charges (compaction, replay, dual writes, extra latency, extra types). Unstaffed taxes come due at 2am. Put the tax in the design doc's cost section. If leadership wants the benefit without the tax, the honest answer is a smaller idea, not a heroic on-call rotation.
+A worked anti-pattern: the team ships the architecture, then staffs it like a toy. "Optional in Java: Intended Use and Common Abuse" needs boring operations, backups, timeouts, ownership, and a budget for the tax the idea always charges (compaction, replay, dual writes, extra latency, extra types). Unstaffed taxes come due at 2am. Put the tax in the design doc's cost section. If leadership wants the benefit without the tax, the honest answer is a smaller idea, not a heroic on-call rotation.

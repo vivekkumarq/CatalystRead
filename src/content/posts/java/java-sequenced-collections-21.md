@@ -42,7 +42,7 @@ Watch **covariant overrides**: `reversed()` on `List` returns `List`. Calling `g
 
 ## Migration notes
 
-New methods showed up on existing types. Code that used reflection over `List` methods may see extras. Third-party collections that implement `List` but not the new defaults need work if they are not on JDK 21's abstract classes. `SortedSet` encounter order is the sort order; `addFirst` may throw if it would break the comparator — sequenced does not mean "arbitrary insert at front" for tree sets.
+New methods showed up on existing types. Code that used reflection over `List` methods may see extras. Third-party collections that implement `List` but not the new defaults need work if they are not on JDK 21's abstract classes. `SortedSet` encounter order is the sort order; `addFirst` may throw if it would break the comparator: sequenced does not mean "arbitrary insert at front" for tree sets.
 
 If you needed tree bins in `HashMap`, that is a different article and a different type: `HashMap` still has no encounter order. Do not use `SequencedCollection` as a performance story. It is an API honesty story.
 

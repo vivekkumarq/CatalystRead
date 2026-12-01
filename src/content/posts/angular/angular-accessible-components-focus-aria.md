@@ -12,11 +12,11 @@ tags:
   - UI Components
 ---
 
-Accessibility bugs in component libraries rarely come from missing `alt` text — they come from custom widgets that reinvent native behavior badly. A `div` styled as a button, a modal that doesn't trap focus, a dropdown that's mouse-only. Angular doesn't give you accessibility for free just because you used its templating syntax; you still have to model focus and semantics deliberately.
+Accessibility bugs in component libraries rarely come from missing `alt` text. They come from custom widgets that reinvent native behavior badly. A `div` styled as a button, a modal that doesn't trap focus, a dropdown that's mouse-only. Angular doesn't give you accessibility for free just because you used its templating syntax; you still have to model focus and semantics deliberately.
 
 ## Focus management on route change and modal open
 
-By default, the Angular router does nothing about focus when navigating — the browser leaves it wherever it was, which is disorienting for screen reader and keyboard users navigating a single-page app. Move focus to the new view's heading on every navigation:
+By default, the Angular router does nothing about focus when navigating. The browser leaves it wherever it was, which is disorienting for screen reader and keyboard users navigating a single-page app. Move focus to the new view's heading on every navigation:
 
 ```typescript
 export class AppComponent {
@@ -47,11 +47,11 @@ A modal that lets `Tab` escape into the page behind it is broken for keyboard us
 </div>
 ```
 
-Just as important as trapping focus in is restoring it on close. `cdkTrapFocusAutoCapture` saves the element that had focus before the modal opened and returns focus there automatically — without it, closing a modal drops keyboard focus back to `<body>`, and the user has to tab through the entire page again to find where they were.
+Just as important as trapping focus in is restoring it on close. `cdkTrapFocusAutoCapture` saves the element that had focus before the modal opened and returns focus there automatically, without it, closing a modal drops keyboard focus back to `<body>`, and the user has to tab through the entire page again to find where they were.
 
 ## ARIA attributes should be reactive, not static
 
-Bind ARIA state to the same signals driving your component logic, not a fixed template attribute — a toggle whose `aria-expanded` never changes is worse than no attribute at all, because it actively lies to assistive tech:
+Bind ARIA state to the same signals driving your component logic, not a fixed template attribute. A toggle whose `aria-expanded` never changes is worse than no attribute at all, because it actively lies to assistive tech:
 
 ```typescript
 @Component({
@@ -86,7 +86,7 @@ onKeydown(event: KeyboardEvent) {
 
 ## Test with a keyboard, not just axe-core
 
-Automated tools like `axe-core` catch missing attributes and contrast violations reliably, but they cannot tell you whether `Tab` order makes sense or whether focus visibly lands where you expect. Unplug the mouse periodically during development — it surfaces the class of bug that only shows up when you actually try to use what you built without a pointer, and it's the fastest way to build the habit of thinking in focus order rather than visual layout alone.
+Automated tools like `axe-core` catch missing attributes and contrast violations reliably, but they cannot tell you whether `Tab` order makes sense or whether focus visibly lands where you expect. Unplug the mouse periodically during development. It surfaces the class of bug that only shows up when you actually try to use what you built without a pointer, and it's the fastest way to build the habit of thinking in focus order rather than visual layout alone.
 
 ## A worked example
 
@@ -98,11 +98,11 @@ For a custom select, `aria-expanded`, `aria-activedescendant`, and arrow keys ma
 
 Focus moved to the dialog container that is not focusable (`tabindex` missing). Restoring focus to a button that unmounted with the route. `*ngIf` destroying the trap before the restore runs. ARIA that contradicts native semantics (`button` plus `role="link"`). Live regions that announce every keystroke. Color-only error states.
 
-CDK overlay attaching to `body` without copying the active `aria-hidden` on the app root — screen readers still walk the page.
+CDK overlay attaching to `body` without copying the active `aria-hidden` on the app root: screen readers still walk the page.
 
 ## When this is the wrong tool
 
-Do not invent a focus trap for a native `<dialog>` that already has one. ARIA cannot fix a non-keyboardable canvas; provide a DOM alternative. If the control is a native checkbox, do not wrap it in a custom role. Accessibility overlays that "fix ARIA globally" are the wrong tool. For purely decorative motion, `aria-hidden` is enough — do not announce it.
+Do not invent a focus trap for a native `<dialog>` that already has one. ARIA cannot fix a non-keyboardable canvas; provide a DOM alternative. If the control is a native checkbox, do not wrap it in a custom role. Accessibility overlays that "fix ARIA globally" are the wrong tool. For purely decorative motion, `aria-hidden` is enough: do not announce it.
 
 ## A worked failure mode
 

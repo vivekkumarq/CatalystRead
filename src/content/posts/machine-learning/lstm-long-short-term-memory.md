@@ -16,7 +16,7 @@ sources:
     url: "https://www.bioinf.jku.at/publications/older/2604.pdf"
 ---
 
-Vanilla RNNs multiply a hidden state by a recurrent matrix every step. If that map's singular values are off, gradients explode or die, and the net cannot learn dependencies tens or hundreds of steps apart. LSTM adds a cell state designed to carry information with (near) identity transitions, plus learned gates — input, forget (in later popular formulations), output — that *multiply* to decide what to write, erase, and read. Hochreiter and Schmidhuber's 1997 paper is the analysis of vanishing error plus the constant-error carousel, not the exact `nn.LSTM` you import from a 2026 framework.
+Vanilla RNNs multiply a hidden state by a recurrent matrix every step. If that map's singular values are off, gradients explode or die, and the net cannot learn dependencies tens or hundreds of steps apart. LSTM adds a cell state designed to carry information with (near) identity transitions, plus learned gates (input, forget (in later popular formulations), output) that *multiply* to decide what to write, erase, and read. Hochreiter and Schmidhuber's 1997 paper is the analysis of vanishing error plus the constant-error carousel, not the exact `nn.LSTM` you import from a 2026 framework.
 
 The forget gate that everyone uses was popularized in later refinements (Gers et al.). If you implement "LSTM from the 1997 equations" and compare to PyTorch, you will mismatch. Read a modern reference implementation for production; read 1997 for *why gates exist*.
 

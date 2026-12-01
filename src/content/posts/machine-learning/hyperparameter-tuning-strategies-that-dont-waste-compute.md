@@ -1,7 +1,7 @@
 ---
 title: "Hyperparameter Tuning Strategies That Don't Waste Compute"
 slug: "hyperparameter-tuning-strategies-that-dont-waste-compute"
-description: "Grid search doesn't scale and random search leaves gains on the table — a practical comparison of tuning strategies and when each one earns its cost."
+description: "Grid search doesn't scale and random search leaves gains on the table. A practical comparison of tuning strategies and when each one earns its cost."
 publishedAt: "2026-06-16"
 updatedAt: "2026-09-16"
 category: "Machine Learning"
@@ -12,11 +12,11 @@ tags:
   - Python
 ---
 
-Hyperparameter tuning is one of the easiest places to burn a compute budget for very little return, mostly because the default mental model — grid search over a reasonable-looking range — scales far worse than intuition suggests. Understanding why, and what actually replaces it, saves real time and real money.
+Hyperparameter tuning is one of the easiest places to burn a compute budget for very little return, mostly because the default mental model (grid search over a reasonable-looking range) scales far worse than intuition suggests. Understanding why, and what actually replaces it, saves real time and real money.
 
 ## Grid search's hidden cost is combinatorial, not linear
 
-Grid search evaluates every combination of specified values across every hyperparameter. Five hyperparameters with five values each isn't 25 combinations, it's 5^5 = 3,125 full training runs. Worse, grid search spends equal effort on every dimension regardless of how much that dimension actually matters — if only two of your five hyperparameters meaningfully affect performance, grid search still pays the combinatorial cost for the other three doing effectively nothing.
+Grid search evaluates every combination of specified values across every hyperparameter. Five hyperparameters with five values each isn't 25 combinations, it's 5^5 = 3,125 full training runs. Worse, grid search spends equal effort on every dimension regardless of how much that dimension actually matters: if only two of your five hyperparameters meaningfully affect performance, grid search still pays the combinatorial cost for the other three doing effectively nothing.
 
 ```python
 from sklearn.model_selection import GridSearchCV
@@ -50,7 +50,7 @@ search = RandomizedSearchCV(model, param_dist, n_iter=50, cv=5, scoring="roc_auc
 
 ## Bayesian optimization: spend your budget where it's informative
 
-Both grid and random search treat each trial as independent of the others — nothing learned from trial 10 informs trial 11. Bayesian optimization (via libraries like Optuna or Hyperopt) builds a probabilistic model of how hyperparameters map to performance, using every completed trial to decide where to sample next, concentrating search in promising regions rather than sampling uniformly at random.
+Both grid and random search treat each trial as independent of the others. Nothing learned from trial 10 informs trial 11. Bayesian optimization (via libraries like Optuna or Hyperopt) builds a probabilistic model of how hyperparameters map to performance, using every completed trial to decide where to sample next, concentrating search in promising regions rather than sampling uniformly at random.
 
 ```python
 import optuna
@@ -72,7 +72,7 @@ The `log=True` on `learning_rate` matters: learning rate performance differences
 
 ## Early stopping trials is free compute savings most people skip
 
-A large fraction of hyperparameter combinations are clearly bad within the first handful of training iterations — there's no need to run them to completion to know they'll lose. Optuna's pruning callbacks, or a manual early-stopping check against a running best score, cut wasted compute on trials that were never going to be competitive:
+A large fraction of hyperparameter combinations are clearly bad within the first handful of training iterations. There's no need to run them to completion to know they'll lose. Optuna's pruning callbacks, or a manual early-stopping check against a running best score, cut wasted compute on trials that were never going to be competitive:
 
 ```python
 pruner = optuna.pruners.MedianPruner(n_startup_trials=5, n_warmup_steps=10)
@@ -88,7 +88,7 @@ study = optuna.create_study(direction="maximize", pruner=pruner)
 | Bayesian optimization | Larger budget available, expensive individual trials, want to exploit learned structure |
 | Bayesian + pruning | Same as above, plus trials that reveal early whether they're worth finishing |
 
-The general lesson holds regardless of which tool you pick: treat the search strategy itself as a decision with a cost, not a formality to run once and forget, and match the sophistication of the search to how expensive each individual trial actually is — Bayesian optimization's overhead isn't worth it for a model that trains in two seconds, but it pays for itself quickly once individual trials take twenty minutes.
+The general lesson holds regardless of which tool you pick: treat the search strategy itself as a decision with a cost, not a formality to run once and forget, and match the sophistication of the search to how expensive each individual trial actually is, Bayesian optimization's overhead isn't worth it for a model that trains in two seconds, but it pays for itself quickly once individual trials take twenty minutes.
 
 ## A worked failure mode
 

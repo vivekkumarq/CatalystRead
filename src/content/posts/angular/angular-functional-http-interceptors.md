@@ -12,7 +12,7 @@ tags:
   - Security
 ---
 
-Class-based interceptors worked, but they pulled Angular DI into a `providedIn` story that was easy to mis-order. Functional interceptors are `(req, next) => Observable<HttpEvent<unknown>>`. You register them with `withInterceptors([...])` on `provideHttpClient`. Order is the array order: first interceptor sees the request first, and last sees the response first on the way back — like middleware.
+Class-based interceptors worked, but they pulled Angular DI into a `providedIn` story that was easy to mis-order. Functional interceptors are `(req, next) => Observable<HttpEvent<unknown>>`. You register them with `withInterceptors([...])` on `provideHttpClient`. Order is the array order: first interceptor sees the request first, and last sees the response first on the way back, like middleware.
 
 ## A header interceptor that stays boring
 

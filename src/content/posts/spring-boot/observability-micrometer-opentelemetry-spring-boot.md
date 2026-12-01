@@ -12,11 +12,11 @@ tags:
   - OpenTelemetry
 ---
 
-Spring Boot gives you a surprising amount of observability for free through Actuator and Micrometer, and it's tempting to stop there. But "free" metrics tell you the shape of your application's HTTP and JVM behavior, not whether a specific business operation is healthy — that gap is where deliberate instrumentation with Micrometer, plus distributed tracing through OpenTelemetry, earns its cost.
+Spring Boot gives you a surprising amount of observability for free through Actuator and Micrometer, and it's tempting to stop there. But "free" metrics tell you the shape of your application's HTTP and JVM behavior, not whether a specific business operation is healthy: that gap is where deliberate instrumentation with Micrometer, plus distributed tracing through OpenTelemetry, earns its cost.
 
 ## What You Get Without Writing Any Code
 
-Adding `micrometer-registry-prometheus` (or another registry) and Actuator instruments JVM memory and GC, HTTP request latency and count per endpoint, data source connection pool usage, and thread pool metrics — all automatically.
+Adding `micrometer-registry-prometheus` (or another registry) and Actuator instruments JVM memory and GC, HTTP request latency and count per endpoint, data source connection pool usage, and thread pool metrics, all automatically.
 
 ```yaml
 management:
@@ -69,11 +69,11 @@ public class CheckoutService {
 }
 ```
 
-Using one metric name (`checkout.completed`) with an `outcome` tag, rather than two separately named counters, keeps them queryable together in dashboards — "success rate" becomes a single ratio query instead of a join across two differently named series. This is a Micrometer convention worth adopting broadly: prefer tags over metric name proliferation.
+Using one metric name (`checkout.completed`) with an `outcome` tag, rather than two separately named counters, keeps them queryable together in dashboards: "success rate" becomes a single ratio query instead of a join across two differently named series. This is a Micrometer convention worth adopting broadly: prefer tags over metric name proliferation.
 
 ## Tracing: Following One Request Across Services
 
-Metrics tell you *that* checkout got slower; distributed tracing tells you *where* — which of the five downstream calls a single checkout request makes actually accounted for the latency. Spring Boot 3's Micrometer Tracing, paired with the OpenTelemetry bridge, propagates trace context automatically across `RestClient`/`WebClient` calls and messaging.
+Metrics tell you *that* checkout got slower; distributed tracing tells you *where*, which of the five downstream calls a single checkout request makes actually accounted for the latency. Spring Boot 3's Micrometer Tracing, paired with the OpenTelemetry bridge, propagates trace context automatically across `RestClient`/`WebClient` calls and messaging.
 
 ```yaml
 management:
@@ -96,7 +96,7 @@ Sampler otelSampler() {
 
 ## Instrument for Questions You'll Actually Ask
 
-The failure mode with observability tooling isn't usually under-instrumentation, it's instrumenting everything indiscriminately until dashboards are too noisy to read during an incident. Before adding a metric or a custom span, it's worth being able to state the question it answers — "what's our checkout success rate by payment provider" is a question; "let's track every method call duration just in case" is not. Metrics and traces that map to specific operational or business questions stay useful for years; ones added reflexively get ignored until someone finally deletes them.
+The failure mode with observability tooling isn't usually under-instrumentation, it's instrumenting everything indiscriminately until dashboards are too noisy to read during an incident. Before adding a metric or a custom span, it's worth being able to state the question it answers: "what's our checkout success rate by payment provider" is a question; "let's track every method call duration just in case" is not. Metrics and traces that map to specific operational or business questions stay useful for years; ones added reflexively get ignored until someone finally deletes them.
 
 ## A worked failure mode
 
@@ -106,5 +106,5 @@ Every method is timed; cardinality of `uri` includes IDs; the metrics backend me
 
 A full OTel stack is the wrong tool for a batch job that logs a line. Micrometer cardinality bombs are worse than no metrics. Instrument the SLIs first.
 
-A second, quieter failure is operational: the idea is copied from a talk into a path that has no rollback, no owner, and no metric that would show the invariant breaking. For "Observability in Spring Boot with Micrometer and OpenTelemetry", that usually means a Friday deploy with production as the first realistic test. Write down the user-visible symptom, the invariant, and the revert before you scale the pattern. If revert is a data rewrite, you do not have a revert—you have a project. Practice the failure in staging with production-sized data at least once, or you will practice it on customers.
-High-cardinality path templates (`/users/123`) will blow Prometheus memory while the SLO you care about stays unmeasured. Tag by route id, not by raw URI, and keep one RED dashboard per user journey. If a trace cannot be found for a failed checkout, sampling is too low or ids are not propagated—fix that before adding more timers.
+A second, quieter failure is operational: the idea is copied from a talk into a path that has no rollback, no owner, and no metric that would show the invariant breaking. For "Observability in Spring Boot with Micrometer and OpenTelemetry", that usually means a Friday deploy with production as the first realistic test. Write down the user-visible symptom, the invariant, and the revert before you scale the pattern. If revert is a data rewrite, you do not have a revert. You have a project. Practice the failure in staging with production-sized data at least once, or you will practice it on customers.
+High-cardinality path templates (`/users/123`) will blow Prometheus memory while the SLO you care about stays unmeasured. Tag by route id, not by raw URI, and keep one RED dashboard per user journey. If a trace cannot be found for a failed checkout, sampling is too low or ids are not propagated: fix that before adding more timers.

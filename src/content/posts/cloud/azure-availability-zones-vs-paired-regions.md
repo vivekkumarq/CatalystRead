@@ -30,7 +30,7 @@ Region West Europe
 Paired: West Europe ↔ North Europe   ← hundreds of miles, GRS/GRS-style
 ```
 
-Load balancers need a zonal or zone-redundant frontend. A standard LB with zonal mistakes can black-hole after a zone loss. Kubernetes on AKS has zonal node pools; etcd and control plane SKUs have their own redundancy story — read the AKS SLA page, not a blog.
+Load balancers need a zonal or zone-redundant frontend. A standard LB with zonal mistakes can black-hole after a zone loss. Kubernetes on AKS has zonal node pools; etcd and control plane SKUs have their own redundancy story: read the AKS SLA page, not a blog.
 
 ## Paired regions are DR, not a third zone
 

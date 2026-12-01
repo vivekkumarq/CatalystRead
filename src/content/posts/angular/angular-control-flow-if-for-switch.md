@@ -36,11 +36,11 @@ export class OrderStatus {
 }
 ```
 
-Angular narrows the type inside each branch, so if `order().status` were a discriminated union, TypeScript would know exactly which shape you're working with inside each block — something `*ngIf` templates could never do reliably.
+Angular narrows the type inside each branch, so if `order().status` were a discriminated union, TypeScript would know exactly which shape you're working with inside each block. Something `*ngIf` templates could never do reliably.
 
 ## @for and the Mandatory track Expression
 
-`@for` requires a `track` expression, and that requirement is the single biggest correctness improvement in this feature. `*ngFor` let you skip `trackBy` entirely, which silently meant Angular tore down and rebuilt every DOM node on each array change — losing input focus, animation state, and scroll position along the way.
+`@for` requires a `track` expression, and that requirement is the single biggest correctness improvement in this feature. `*ngFor` let you skip `trackBy` entirely, which silently meant Angular tore down and rebuilt every DOM node on each array change: losing input focus, animation state, and scroll position along the way.
 
 ```typescript
 @Component({
@@ -57,7 +57,7 @@ export class CartList {
 }
 ```
 
-Because `track` is required syntax, not an optional input, there's no code path where a large list quietly falls back to identity-based diffing. Inside the block you also get `$index`, `$count`, `$first`, `$last`, `$even`, and `$odd` as implicit variables — no more `let i = index` boilerplate.
+Because `track` is required syntax, not an optional input, there's no code path where a large list quietly falls back to identity-based diffing. Inside the block you also get `$index`, `$count`, `$first`, `$last`, `$even`, and `$odd` as implicit variables. No more `let i = index` boilerplate.
 
 The `@empty` block is the other quiet win: rendering a "no results" state used to mean a sibling `*ngIf="items.length === 0"`, duplicating the length check the `*ngFor` was already doing. Now it's one block, one source of truth.
 
@@ -81,11 +81,11 @@ export class ConnectionIndicator {
 }
 ```
 
-Unlike a JavaScript `switch`, there's no fallthrough to worry about — each `@case` is its own isolated block.
+Unlike a JavaScript `switch`, there's no fallthrough to worry about, each `@case` is its own isolated block.
 
 ## Why the Performance Story Is Real, Not Marketing
 
-These blocks aren't directives instantiated at runtime; they're compiled directly into instructions the Angular compiler understands ahead of time. That means smaller generated code, no directive metadata lookup at render time, and — critically for `@for` — a diffing algorithm that uses your `track` key instead of falling back to array index comparisons.
+These blocks aren't directives instantiated at runtime; they're compiled directly into instructions the Angular compiler understands ahead of time. That means smaller generated code, no directive metadata lookup at render time, and: critically for `@for` — a diffing algorithm that uses your `track` key instead of falling back to array index comparisons.
 
 ## Migrating Existing Templates
 
@@ -95,11 +95,11 @@ Angular ships a schematic that handles the bulk of the conversion automatically:
 ng generate @angular/core:control-flow
 ```
 
-Run it, then read the diff carefully. The one case worth checking by hand is any `*ngFor` that relied on index-based tracking for correctness — you'll want to pick a real `track` key, usually an ID, rather than defaulting to `$index`, which reintroduces the exact bug the new syntax was designed to prevent.
+Run it, then read the diff carefully. The one case worth checking by hand is any `*ngFor` that relied on index-based tracking for correctness: you'll want to pick a real `track` key, usually an ID, rather than defaulting to `$index`, which reintroduces the exact bug the new syntax was designed to prevent.
 
 ## A worked example
 
-A list uses `@for (item of items(); track item.id)` with `@empty { <p>None</p> }`. Nested `@if (item.alert())` shows a banner. `@switch (status())` maps `'ok'|'warn'|'err'` without a default that silently swallows new states — you add `@default` that logs in dev. Track by id so a reorder does not destroy inputs.
+A list uses `@for (item of items(); track item.id)` with `@empty { <p>None</p> }`. Nested `@if (item.alert())` shows a banner. `@switch (status())` maps `'ok'|'warn'|'err'` without a default that silently swallows new states. You add `@default` that logs in dev. Track by id so a reorder does not destroy inputs.
 
 Migrate one template at a time; `*ngFor` and `@for` can coexist during the PR.
 

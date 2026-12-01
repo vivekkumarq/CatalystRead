@@ -34,7 +34,7 @@ client → sequencer (Paxos/Raft on batches)
 
 The catch is **determinism**. Non-deterministic SQL (`NOW()`, random, reads of data you did not lock, thread scheduling that changes write sets) breaks replica equivalence. Calvin wants transactions that look like stored procedures with declared partition touch sets. Interactive "read a row, think, write another row" chatty transactions fit poorly unless you re-plan after a reconnaissance read.
 
-## Why this is faster than classic 2PC — and when it is not
+## Why this is faster than classic 2PC, and when it is not
 
 Classic 2PC holds locks across a network round trip to a coordinator. Tail latency of that round trip becomes the lock hold time, which collapses throughput under contention. Calvin holds locks during local deterministic execution after the batch is known. Contention still serializes, but you are not paying WAN RTT per commit.
 
@@ -44,7 +44,7 @@ Fauna historically marketed Calvin-style execution. FoundationDB is not Calvin; 
 
 ## Design-review questions
 
-Can you name write sets before execution? Is the transaction code deterministic? What is the epoch size versus latency SLO? What happens when a replica is slow — do you stall the world on the batch? How do you do schema changes without breaking determinism?
+Can you name write sets before execution? Is the transaction code deterministic? What is the epoch size versus latency SLO? What happens when a replica is slow. Do you stall the world on the batch? How do you do schema changes without breaking determinism?
 
 If the answer to write sets is "the ORM will figure it out," Calvin is not what you are building. You may still want a sequenced log of commands (event sourcing, Kafka compacted topics) without pretending you have Calvin's replica equivalence.
 

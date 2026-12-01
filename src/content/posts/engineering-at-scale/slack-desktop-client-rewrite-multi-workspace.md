@@ -12,15 +12,15 @@ tags:
   - Electron
 ---
 
-Slack's desktop app is built on Electron, which let the team ship a cross-platform client from a shared web codebase rather than maintaining separate native applications for macOS, Windows, and Linux. That choice paid off early, but as Slack usage patterns evolved — users increasingly belonging to and actively switching between many workspaces, sometimes dozens for consultants, open-source maintainers, or people at large multi-team organizations — the desktop app's original architecture started showing real strain. Each workspace was effectively running as its own fairly independent instance within the app, which meant memory usage scaled roughly linearly with the number of workspaces a user had open, and switching between workspaces carried real, user-visible overhead.
+Slack's desktop app is built on Electron, which let the team ship a cross-platform client from a shared web codebase rather than maintaining separate native applications for macOS, Windows, and Linux. That choice paid off early, but as Slack usage patterns evolved: users increasingly belonging to and actively switching between many workspaces, sometimes dozens for consultants, open-source maintainers, or people at large multi-team organizations. The desktop app's original architecture started showing real strain. Each workspace was effectively running as its own fairly independent instance within the app, which meant memory usage scaled roughly linearly with the number of workspaces a user had open, and switching between workspaces carried real, user-visible overhead.
 
 ## The cost of treating each workspace as its own world
 
-In the original architecture, a lot of what a workspace needed — its own rendering context, its own copies of shared UI components, its own in-memory caches of channel and message data — was duplicated per workspace rather than shared across them. For a user with a handful of workspaces this was a manageable, if wasteful, trade-off. For power users with many workspaces, the cumulative memory footprint became a genuine performance problem, and it showed up in exactly the way users notice most: the app feeling sluggish, workspace switches feeling slow, and overall resource consumption creeping up over the course of a long working day with many workspaces open across the day.
+In the original architecture, a lot of what a workspace needed (its own rendering context, its own copies of shared UI components, its own in-memory caches of channel and message data) was duplicated per workspace rather than shared across them. For a user with a handful of workspaces this was a manageable, if wasteful, trade-off. For power users with many workspaces, the cumulative memory footprint became a genuine performance problem, and it showed up in exactly the way users notice most: the app feeling sluggish, workspace switches feeling slow, and overall resource consumption creeping up over the course of a long working day with many workspaces open across the day.
 
 ## Sharing infrastructure across workspace instances
 
-Slack's rework focused on identifying what genuinely needed to be workspace-specific versus what could be shared across all the workspaces a user had open at once. Core application shell infrastructure, shared UI chrome, and common rendering machinery moved toward being shared once across the whole app rather than duplicated per workspace, while workspace-specific state — the actual channel and message data, notification state, presence for that workspace's members — stayed properly isolated so that one workspace's data never leaked into another's view.
+Slack's rework focused on identifying what genuinely needed to be workspace-specific versus what could be shared across all the workspaces a user had open at once. Core application shell infrastructure, shared UI chrome, and common rendering machinery moved toward being shared once across the whole app rather than duplicated per workspace, while workspace-specific state (the actual channel and message data, notification state, presence for that workspace's members) stayed properly isolated so that one workspace's data never leaked into another's view.
 
 ```
 before: [workspace A: full stack] [workspace B: full stack] [workspace C: full stack]
@@ -29,7 +29,7 @@ after:  [shared app shell / rendering infra]
         [workspace A]  [workspace B]  [workspace C]  (workspace-specific state only)
 ```
 
-This is a familiar pattern in application architecture more broadly — separating what's genuinely per-tenant from what's shared platform infrastructure — but executing it inside an existing, shipping Electron application with millions of active users required doing it incrementally and validating along the way that no workspace's data or behavior leaked into another's, since a bug in that isolation would be a serious cross-tenant data problem, not just a performance regression.
+This is a familiar pattern in application architecture more broadly (separating what's genuinely per-tenant from what's shared platform infrastructure) but executing it inside an existing, shipping Electron application with millions of active users required doing it incrementally and validating along the way that no workspace's data or behavior leaked into another's, since a bug in that isolation would be a serious cross-tenant data problem, not just a performance regression.
 
 ## Measuring what actually mattered to users
 
@@ -45,5 +45,5 @@ The concrete failure mode is a shared Electron or webview cache that mixes local
 
 - When a per-tenant (or per-workspace, per-account) architecture starts costing you linearly in memory or startup time, look for what's genuinely tenant-specific versus what can be shared platform infrastructure.
 - Electron and similar cross-platform frameworks are a legitimate choice for shipping fast across platforms, but their resource model needs deliberate architecture as usage patterns diversify beyond what you originally designed for.
-- Isolate tenant-specific state carefully when consolidating shared infrastructure — a performance optimization that leaks one tenant's data into another's view is a much worse outcome than the performance problem it was meant to fix.
-- Benchmark against your actual heavy-usage distribution, not a synthetic light-usage case — the users most affected by a scaling problem are exactly the ones a small benchmark tends to miss.
+- Isolate tenant-specific state carefully when consolidating shared infrastructure. A performance optimization that leaks one tenant's data into another's view is a much worse outcome than the performance problem it was meant to fix.
+- Benchmark against your actual heavy-usage distribution, not a synthetic light-usage case. The users most affected by a scaling problem are exactly the ones a small benchmark tends to miss.

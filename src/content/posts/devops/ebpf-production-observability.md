@@ -34,7 +34,7 @@ tracepoint:syscalls:sys_exit_connect  → histogram(now - ts)
 
 ## Safety is the verifier, plus your ops
 
-The verifier rejects unbounded loops and invalid memory. It does not reject "this probe fires a million times per second on `tcp_sendmsg`." Privilege: loading BPF is `CAP_BPF`/`CAP_PERFMON` on modern kernels, not everything is root — still treat agents as highly privileged. Multi-tenant: a customer workload should not load BPF on the host.
+The verifier rejects unbounded loops and invalid memory. It does not reject "this probe fires a million times per second on `tcp_sendmsg`." Privilege: loading BPF is `CAP_BPF`/`CAP_PERFMON` on modern kernels, not everything is root: still treat agents as highly privileged. Multi-tenant: a customer workload should not load BPF on the host.
 
 Overhead shows up as extra samples in CPU profiles of `ksoftirqd` or the agent. If p99 jumped after the agent rolled out, disable probes A/B. Privileged sidecars that mount `/sys/kernel/btf/vmlinux` need a security review.
 

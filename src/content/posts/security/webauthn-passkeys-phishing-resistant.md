@@ -18,7 +18,7 @@ sources:
     url: "https://fidoalliance.org/passkeys/"
 ---
 
-A password can be typed into `https://bank.example.evil`. A **passkey** cannot. WebAuthn credentials are generated for a **relying party ID** (usually the registrable domain). The authenticator signs a challenge together with the origin the browser believes it is on. A phishing site on another origin gets a signature that the real server will not accept — or the authenticator refuses to use the credential at all.
+A password can be typed into `https://bank.example.evil`. A **passkey** cannot. WebAuthn credentials are generated for a **relying party ID** (usually the registrable domain). The authenticator signs a challenge together with the origin the browser believes it is on. A phishing site on another origin gets a signature that the real server will not accept, or the authenticator refuses to use the credential at all.
 
 ## Registration creates a key pair, not a shared secret
 
@@ -33,7 +33,7 @@ login:    challenge → assertion(sig) → server verifies with publicKey
 
 ## Server-side chores people skip
 
-Store credential id, public key, sign counter (if the authenticator reports it), and transports. Reject cloned counters that go backwards when the device sends a counter. Allow **multiple credentials per user** so a lost phone is not a lockout. Provide recovery that is not "email a new password" that undoes phishing resistance — recovery is the weak link; treat it as a high-risk flow with extra checks.
+Store credential id, public key, sign counter (if the authenticator reports it), and transports. Reject cloned counters that go backwards when the device sends a counter. Allow **multiple credentials per user** so a lost phone is not a lockout. Provide recovery that is not "email a new password" that undoes phishing resistance: recovery is the weak link; treat it as a high-risk flow with extra checks.
 
 Attestation can tell you the authenticator model. Most consumer RP do not need to require attestation; enterprises sometimes do. Do not confuse attestation with user identity.
 

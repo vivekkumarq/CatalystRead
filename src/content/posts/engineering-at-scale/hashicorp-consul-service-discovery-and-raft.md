@@ -23,13 +23,13 @@ Before Consul, a surprising number of production fleets still answered "where is
 
 ## Two protocols, two jobs
 
-Consul splits a problem that looks like one problem into two. Agent-to-agent membership and failure detection ride on a gossip layer derived from Serf: nodes learn about other nodes quickly, without every heartbeat traveling through a central bottleneck. The service catalog — which services exist, which instances are passing checks, which tags and metadata they carry — is a different contract. Clients need a consistent answer, not a rumor. Consul servers therefore form a Raft group per datacenter and commit catalog updates through a leader.
+Consul splits a problem that looks like one problem into two. Agent-to-agent membership and failure detection ride on a gossip layer derived from Serf: nodes learn about other nodes quickly, without every heartbeat traveling through a central bottleneck. The service catalog (which services exist, which instances are passing checks, which tags and metadata they carry) is a different contract. Clients need a consistent answer, not a rumor. Consul servers therefore form a Raft group per datacenter and commit catalog updates through a leader.
 
 That split is the design, not an implementation accident. Gossip is a good way to notice that a host vanished. Raft is a good way to decide that an instance is registered, deregistered, or marked critical, and to make that decision survive a server restart. Mixing the two into a single all-gossip catalog would make "who is healthy?" a function of who you asked. Mixing them into a single all-Raft membership mesh would make join and leave chatter expensive.
 
 ## Health is part of discovery
 
-A catalog that lists addresses without health is how you route to corpses. Consul agents run checks locally — process, HTTP, TCP, TTL — and report status into the catalog. Queries can ask for passing instances only. DNS and HTTP interfaces sit on top of the same data, so an application that only knows how to resolve a name still gets a filtered set. Intentions and later service mesh pieces layered onto this same identity, but the original insight is smaller: discovery that ignores liveness is a distributed hosts file with extra steps.
+A catalog that lists addresses without health is how you route to corpses. Consul agents run checks locally (process, HTTP, TCP, TTL) and report status into the catalog. Queries can ask for passing instances only. DNS and HTTP interfaces sit on top of the same data, so an application that only knows how to resolve a name still gets a filtered set. Intentions and later service mesh pieces layered onto this same identity, but the original insight is smaller: discovery that ignores liveness is a distributed hosts file with extra steps.
 
 WAN gossip and prepared queries exist because datacenters are not one flat LAN. Consul's model is a datacenter as a Raft domain, with coarser federation across them, rather than one global consensus group that has to wait on every ocean.
 

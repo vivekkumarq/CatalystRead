@@ -1,7 +1,7 @@
 ---
 title: "equals, hashCode, and the Contracts That Break Collections"
 slug: "equals-hashcode-contracts-that-break-collections"
-description: "A broken equals or hashCode doesn't crash your program — it quietly corrupts HashMaps and HashSets in ways that only show up much later."
+description: "A broken equals or hashCode doesn't crash your program. It quietly corrupts HashMaps and HashSets in ways that only show up much later."
 publishedAt: "2025-04-21"
 updatedAt: "2026-09-16"
 category: "Java"
@@ -12,7 +12,7 @@ tags:
   - hashCode
 ---
 
-Of all the contracts in the Java standard library, the `equals`/`hashCode` contract is the one most likely to be violated silently. Get it wrong and nothing throws an exception — your `HashSet` just starts allowing duplicates, or your `HashMap.get()` returns `null` for a key you're certain you put in. These bugs are miserable to track down precisely because the failure is delayed and looks unrelated to the code that caused it.
+Of all the contracts in the Java standard library, the `equals`/`hashCode` contract is the one most likely to be violated silently. Get it wrong and nothing throws an exception. Your `HashSet` just starts allowing duplicates, or your `HashMap.get()` returns `null` for a key you're certain you put in. These bugs are miserable to track down precisely because the failure is delayed and looks unrelated to the code that caused it.
 
 ## The Contract, Precisely
 
@@ -22,7 +22,7 @@ Of all the contracts in the Java standard library, the `equals`/`hashCode` contr
 2. **If two objects are equal according to `equals()`, they must have the same `hashCode()`.** This is the one that breaks collections.
 3. Two unequal objects are *not* required to have different hash codes (collisions are legal and expected).
 
-Rule 2 is not optional guidance — it's a hard requirement for `HashMap` and `HashSet` to function. Here's what happens when it's violated:
+Rule 2 is not optional guidance: it's a hard requirement for `HashMap` and `HashSet` to function. Here's what happens when it's violated:
 
 ```java
 public class OrderId {
@@ -67,7 +67,7 @@ tags.contains(urgent);  // often false — it's now in the wrong bucket
 tags.remove(urgent);    // often false too — same reason
 ```
 
-The object is still in the set — iterating will find it — but `contains` and `remove` compute the current hash code, look in the bucket that hash now maps to, and don't find it there because it's still sitting in the bucket for its *old* hash code. This is a strong argument for making any class used as a hash key immutable, or at minimum never mutating the fields involved in `equals`/`hashCode` while the object is a live collection member.
+The object is still in the set, iterating will find it, but `contains` and `remove` compute the current hash code, look in the bucket that hash now maps to, and don't find it there because it's still sitting in the bucket for its *old* hash code. This is a strong argument for making any class used as a hash key immutable, or at minimum never mutating the fields involved in `equals`/`hashCode` while the object is a live collection member.
 
 ## A Practical Checklist
 
@@ -78,7 +78,7 @@ The object is still in the set — iterating will find it — but `contains` and
 | equals must be reflexive, symmetric, transitive | Comparisons behave inconsistently depending on argument order |
 | Don't use mutable fields in equals/hashCode for map/set keys | Object becomes unfindable after mutation |
 
-If you're overriding one of `equals` or `hashCode` by hand and not the other, stop — that's very likely a bug waiting to be discovered in production, not in code review. Prefer records or your IDE's generator, both of which keep the two in lockstep automatically.
+If you're overriding one of `equals` or `hashCode` by hand and not the other, stop. That's very likely a bug waiting to be discovered in production, not in code review. Prefer records or your IDE's generator, both of which keep the two in lockstep automatically.
 
 ## A worked failure mode
 
@@ -88,4 +88,4 @@ An entity uses mutable `id` in `hashCode`. It is put in a `HashSet` before persi
 
 Custom equality is the wrong tool when identity is enough. Do not implement `equals` for entities "because the IDE warned." Value objects should be equal by value; entities usually by id once assigned. Keep collections honest.
 
-Treat the counterexample as part of the spec. Someone will apply "equals, hashCode, and the Contracts That Break Collections" to a problem that only looks similar at the noun level—same words, different constraints. Require a one-page fit check: scale, consistency, failure domains, and who is on call. If two of those are guesses, run a spike, not a rewrite. The expensive bugs are not the ones in the happy-path tutorial; they are the ones where the tutorial's silent assumptions were load-bearing.
+Treat the counterexample as part of the spec. Someone will apply "equals, hashCode, and the Contracts That Break Collections" to a problem that only looks similar at the noun level: same words, different constraints. Require a one-page fit check: scale, consistency, failure domains, and who is on call. If two of those are guesses, run a spike, not a rewrite. The expensive bugs are not the ones in the happy-path tutorial; they are the ones where the tutorial's silent assumptions were load-bearing.

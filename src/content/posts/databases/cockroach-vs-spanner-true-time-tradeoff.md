@@ -26,7 +26,7 @@ Google Spanner and CockroachDB both sell **serializable SQL** on a replicated ke
 
 Spanner's paper (Corbett et al.) is explicit: if ε (clock uncertainty) is small, wait times are small, and you can assign commit timestamps that induce a globally consistent order without a single bottleneck sequencer for every transaction. If you do not have TrueTime, you cannot honestly copy Spanner's commit-wait. Cloud Spanner is that bet as a service. DIY "we'll NTP really well" is not TrueTime; NTP does not give you a closed uncertainty interval with Google's failure model.
 
-Cockroach's SIGMOD 2020 paper describes ranges (shards) with Raft, a sorted KV, and SQL on top — closer to the Spanner architecture diagram than to a single-node Postgres. For time, HLC captures causal ticks plus physical time. **Read uncertainty** can force retries under clock skew. Operators still must bound NTP, but the protocol has a software retry story when skew exceeds assumptions.
+Cockroach's SIGMOD 2020 paper describes ranges (shards) with Raft, a sorted KV, and SQL on top: closer to the Spanner architecture diagram than to a single-node Postgres. For time, HLC captures causal ticks plus physical time. **Read uncertainty** can force retries under clock skew. Operators still must bound NTP, but the protocol has a software retry story when skew exceeds assumptions.
 
 ```text
 Spanner:   commit timestamp t, wait until now > t + ε
@@ -41,7 +41,7 @@ Cockroach is often chosen because it speaks PostgreSQL wire protocol and runs on
 
 ## What to tell a design review
 
-If the requirement is "no stale reads, globally, on commodity VMs," you are buying retry latency under skew, not Spanner. If the requirement is "multi-region reads of slightly stale data," both offer bounded-staleness or follower-read style escapes — use them on the paths that can tolerate it.
+If the requirement is "no stale reads, globally, on commodity VMs," you are buying retry latency under skew, not Spanner. If the requirement is "multi-region reads of slightly stale data," both offer bounded-staleness or follower-read style escapes: use them on the paths that can tolerate it.
 
 Do not compare TPC-C numbers from a single region to a three-continent deployment. The papers' diagrams hide your WAN. Measure p99 commit with clock skew injected. That experiment is more honest than a feature matrix that says both are "Google-style SQL."
 

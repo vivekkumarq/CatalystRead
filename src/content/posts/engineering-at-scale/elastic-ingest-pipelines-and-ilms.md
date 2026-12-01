@@ -25,7 +25,7 @@ Two operational problems dominate Elasticsearch in logging and metrics estates: 
 
 A pipeline is a list of processors with failure handlers. Grok that does not match can drop the document, keep it, or send it to a failure index. Enrich processors that call a policy to join a CMDB are powerful and are a dependency: if enrich is down, ingest stalls or skips. Putting heavy grok on ingest nodes is right; putting it on data nodes that also search is how p99 dies.
 
-Pipeline versioning matters because a bad grok shipped to production is a parse outage. Simulate APIs exist — use them in CI. The alternative is discovering that 40% of logs no longer extract `status_code` after an app change.
+Pipeline versioning matters because a bad grok shipped to production is a parse outage. Simulate APIs exist: use them in CI. The alternative is discovering that 40% of logs no longer extract `status_code` after an app change.
 
 ## ILM is a product policy
 

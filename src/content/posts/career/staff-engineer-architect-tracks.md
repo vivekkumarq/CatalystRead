@@ -1,7 +1,7 @@
 ---
 title: "Staff Engineer vs Architect Tracks: Same Ladder, Different Leverage"
 slug: "staff-engineer-architect-tracks"
-description: "How companies split IC ladders: staff as deep execution and influence, architect as cross-system design — and the failure mode of title without scope."
+description: "How companies split IC ladders: staff as deep execution and influence, architect as cross-system design, and the failure mode of title without scope."
 publishedAt: "2026-09-06"
 category: "Career"
 tags:
@@ -20,7 +20,7 @@ sources:
     url: "https://www.oreilly.com/library/view/the-staff-engineers-path/9781098118723/"
 ---
 
-At senior, the next step is often **Staff** (or Principal) on an IC track. Some companies also have **Architect** as a parallel title. The healthy split: Staff is **scope of influence plus delivery** — a sticky problem, a team of teams, still close to code and incidents. Architect is **cross-cutting design authority** — standards, target landscapes, review boards — still useless if they never see production. Unhealthy: Architect as a drawing-only role, Staff as "senior but we ran out of manager heads."
+At senior, the next step is often **Staff** (or Principal) on an IC track. Some companies also have **Architect** as a parallel title. The healthy split: Staff is **scope of influence plus delivery**. A sticky problem, a team of teams, still close to code and incidents. Architect is **cross-cutting design authority** (standards, target landscapes, review boards) still useless if they never see production. Unhealthy: Architect as a drawing-only role, Staff as "senior but we ran out of manager heads."
 
 ## Archetypes (Larson)
 
@@ -30,7 +30,7 @@ Architect tracks fail when they cannot say no to a snowflake, or when they say n
 
 ## How to pick (or push back)
 
-If you want to stay in a product org and grow scope, Staff is the usual path. If the company truly needs a small set of people to bind domains (payments + ledger + fraud), an Architect title can match — **if** it includes veto-with-rationale and time in design reviews that ship. Ask how promotion packets look. If Architect packets are "produced a reference architecture" with no adoption, walk.
+If you want to stay in a product org and grow scope, Staff is the usual path. If the company truly needs a small set of people to bind domains (payments + ledger + fraud), an Architect title can match: **if** it includes veto-with-rationale and time in design reviews that ship. Ask how promotion packets look. If Architect packets are "produced a reference architecture" with no adoption, walk.
 
 Compensation bands should overlap. A title that pays less for more meetings is a trap.
 

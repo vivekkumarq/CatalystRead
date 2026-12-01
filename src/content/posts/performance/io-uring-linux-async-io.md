@@ -1,7 +1,7 @@
 ---
 title: "io_uring: Linux Async I/O Without a Thread per Operation"
 slug: "io-uring-linux-async-io"
-description: "Submission and completion rings, SQPOLL, and when io_uring beats epoll plus worker threads — plus the security history you should patch."
+description: "Submission and completion rings, SQPOLL, and when io_uring beats epoll plus worker threads, plus the security history you should patch."
 publishedAt: "2026-08-19"
 category: "Performance"
 tags:
@@ -23,7 +23,7 @@ sources:
 
 ## The rings
 
-Map SQ and CQ. Fill an SQE with `opcode`, `fd`, buffer. Advance the tail. Completions include a result code. **Registered buffers and files** skip per-I/O bookkeeping. **SQPOLL** is a kernel thread that polls the SQ so you can submit without syscalls in the hottest path — at the cost of a pinned core and a bigger attack surface. Most servers should start without SQPOLL.
+Map SQ and CQ. Fill an SQE with `opcode`, `fd`, buffer. Advance the tail. Completions include a result code. **Registered buffers and files** skip per-I/O bookkeeping. **SQPOLL** is a kernel thread that polls the SQ so you can submit without syscalls in the hottest path, at the cost of a pinned core and a bigger attack surface. Most servers should start without SQPOLL.
 
 ```text
 user: SQE read fd 7 buf A → ring

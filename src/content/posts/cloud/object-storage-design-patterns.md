@@ -12,7 +12,7 @@ tags:
   - Infrastructure
 ---
 
-Object storage looks deceptively simple from the outside — put a blob, get it back by key — but the design decisions made early, especially around key naming and access patterns, determine whether the system scales gracefully or hits throttling limits under real load. Most of the painful lessons here show up only once traffic grows past what worked fine in testing.
+Object storage looks deceptively simple from the outside (put a blob, get it back by key) but the design decisions made early, especially around key naming and access patterns, determine whether the system scales gracefully or hits throttling limits under real load. Most of the painful lessons here show up only once traffic grows past what worked fine in testing.
 
 ## Key naming and the sequential-prefix trap
 
@@ -32,7 +32,7 @@ Prepending a hash prefix (a few hex characters derived from a hash of the object
 
 ## Lifecycle policies instead of manual cleanup
 
-Object storage costs accumulate quietly because nothing forces you to delete old data — it just sits there accruing storage charges indefinitely unless a policy says otherwise. Lifecycle rules automate the transition to cheaper storage classes and eventual expiration:
+Object storage costs accumulate quietly because nothing forces you to delete old data. It just sits there accruing storage charges indefinitely unless a policy says otherwise. Lifecycle rules automate the transition to cheaper storage classes and eventual expiration:
 
 ```yaml
 # S3 bucket lifecycle configuration
@@ -80,11 +80,11 @@ Rules:
       NoncurrentDays: 30
 ```
 
-Pair versioning with MFA delete for genuinely critical buckets, and treat cross-region replication as the actual disaster-recovery mechanism — versioning handles "someone overwrote the wrong key," replication handles "the primary region is gone."
+Pair versioning with MFA delete for genuinely critical buckets, and treat cross-region replication as the actual disaster-recovery mechanism: versioning handles "someone overwrote the wrong key," replication handles "the primary region is gone."
 
 ## A worked example
 
-Keys: `tenant/id/yyyy/mm/uuid`. Multipart upload over a size threshold. Presigned PUT from the client with content-type and length limits. Server-side encryption. Lifecycle to IA after 30 days. Listing is not a query API — you keep an index in a DB.
+Keys: `tenant/id/yyyy/mm/uuid`. Multipart upload over a size threshold. Presigned PUT from the client with content-type and length limits. Server-side encryption. Lifecycle to IA after 30 days. Listing is not a query API. You keep an index in a DB.
 
 A virus scan on a workflow after PUT, not in the hot path of the presign.
 
@@ -96,7 +96,7 @@ Using object storage for a queue.
 
 ## When this is the wrong tool
 
-POSIX workloads that need append and rename atomicity. Low-latency tiny KV — use Redis/Dynamo. Databases of record that need transactions. If you need SQL over objects, you will build a warehouse. Block storage for databases; object storage for blobs. Do not store the only copy of a legal record without immutability/compliance settings you understand.
+POSIX workloads that need append and rename atomicity. Low-latency tiny KV: use Redis/Dynamo. Databases of record that need transactions. If you need SQL over objects, you will build a warehouse. Block storage for databases; object storage for blobs. Do not store the only copy of a legal record without immutability/compliance settings you understand.
 
 ## A worked failure mode
 
@@ -104,4 +104,4 @@ Uploads go to a public bucket with guessable keys (`invoices/123.pdf`). A listin
 
 Object storage patterns are the wrong tool for a lock service or a 100-byte config you change twenty times a second. Do not store the only copy of a database backup in a bucket without versioning and replication if that backup is the company. Use the patterns when the blob is the product's data, not when you needed Redis.
 
-Treat the counterexample as part of the spec. Someone will apply "S3 and Object Storage Design Patterns That Scale" to a problem that only looks similar at the noun level—same words, different constraints. Require a one-page fit check: scale, consistency, failure domains, and who is on call. If two of those are guesses, run a spike, not a rewrite. The expensive bugs are not the ones in the happy-path tutorial; they are the ones where the tutorial's silent assumptions were load-bearing.
+Treat the counterexample as part of the spec. Someone will apply "S3 and Object Storage Design Patterns That Scale" to a problem that only looks similar at the noun level: same words, different constraints. Require a one-page fit check: scale, consistency, failure domains, and who is on call. If two of those are guesses, run a spike, not a rewrite. The expensive bugs are not the ones in the happy-path tutorial; they are the ones where the tutorial's silent assumptions were load-bearing.

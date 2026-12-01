@@ -12,11 +12,11 @@ tags:
   - Migration
 ---
 
-For its first several years, Spotify ran its backend primarily out of self-managed data centers, an approach common among infrastructure-heavy companies of that era that wanted full control over hardware and cost. Around 2015, Spotify announced it would migrate to Google Cloud Platform, a decision it later wrote about candidly in its engineering blog as being driven less by any single technical failure and more by the growing operational tax of running data centers themselves — capacity planning, hardware procurement lead times, and physical infrastructure work that pulled engineering time away from building product.
+For its first several years, Spotify ran its backend primarily out of self-managed data centers, an approach common among infrastructure-heavy companies of that era that wanted full control over hardware and cost. Around 2015, Spotify announced it would migrate to Google Cloud Platform, a decision it later wrote about candidly in its engineering blog as being driven less by any single technical failure and more by the growing operational tax of running data centers themselves: capacity planning, hardware procurement lead times, and physical infrastructure work that pulled engineering time away from building product.
 
 ## Buying elasticity instead of building it
 
-Spotify's own account of the decision emphasized elasticity as the deciding factor. Music streaming has pronounced usage patterns — daily and weekly cycles, regional differences, spikes around new releases — and provisioning physical data center capacity for peak load meant paying for idle hardware most of the time. Cloud infrastructure let Spotify provision for typical load and burst for peaks, shifting a capital expenditure and lead-time problem into an operational one. Beyond compute elasticity, Spotify also cited access to managed data infrastructure — services like BigQuery and Bigtable — as reducing how much undifferentiated infrastructure engineering Spotify's own teams needed to build and operate themselves, letting them focus more of their effort on product and less on keeping databases alive.
+Spotify's own account of the decision emphasized elasticity as the deciding factor. Music streaming has pronounced usage patterns (daily and weekly cycles, regional differences, spikes around new releases) and provisioning physical data center capacity for peak load meant paying for idle hardware most of the time. Cloud infrastructure let Spotify provision for typical load and burst for peaks, shifting a capital expenditure and lead-time problem into an operational one. Beyond compute elasticity, Spotify also cited access to managed data infrastructure (services like BigQuery and Bigtable) as reducing how much undifferentiated infrastructure engineering Spotify's own teams needed to build and operate themselves, letting them focus more of their effort on product and less on keeping databases alive.
 
 ## Migrating a live service without a big-bang cutover
 
@@ -31,6 +31,6 @@ Operational gotcha: network costs. Egress from cloud to leftover appliances or t
 ## What you can borrow
 
 - A large infrastructure migration is safer executed incrementally, service by service, by the teams who understand each service's traffic and failure modes, rather than as one coordinated cutover owned centrally.
-- When evaluating a move to managed infrastructure, weigh the elasticity and reduced operational burden against the loss of low-level control — the right call depends heavily on how spiky your load is and how much undifferentiated infrastructure work you're currently absorbing.
+- When evaluating a move to managed infrastructure, weigh the elasticity and reduced operational burden against the loss of low-level control. The right call depends heavily on how spiky your load is and how much undifferentiated infrastructure work you're currently absorbing.
 - Running old and new environments side by side during a migration, and cutting over incrementally once each piece is verified, reduces the risk of any single step compared to a wholesale switch.
 - Letting the team that owns a system also own its migration keeps context where it belongs, rather than making a platform team relearn every consumer's edge cases from scratch.

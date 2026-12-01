@@ -1,7 +1,7 @@
 ---
 title: "Nomad: A Scheduler That Treats Bin Packing as the Product"
 slug: "hashicorp-nomad-scheduler"
-description: "How HashiCorp Nomad scheduled jobs across a fleet with evaluations, allocations, and bin packing — without requiring a control plane that looks like a second operating system."
+description: "How HashiCorp Nomad scheduled jobs across a fleet with evaluations, allocations, and bin packing, without requiring a control plane that looks like a second operating system."
 publishedAt: "2026-09-16"
 updatedAt: "2026-09-16"
 category: "HashiCorp"
@@ -31,7 +31,7 @@ The interesting bit is the scheduler types. A service scheduler keeps a count he
 
 Nomad's placement loop is closer to a compiler than to a chatbot. It filters infeasible nodes (wrong attributes, not enough memory), ranks the rest (bin packing scores, affinities, anti-affinities), and picks. Preemption exists because a cluster that never evicts low-priority batch work will refuse production services at 3 a.m. for lack of a contiguous memory hole. That is a product decision encoded as priority classes.
 
-Drivers — Docker, exec, qemu, Java — keep the scheduler from dictating a single packaging religion. That is why Nomad showed up in shops that had not finished a container migration and in shops that needed both. The cost is that "the cluster" is a thinner abstraction: networking and service identity are often Consul's problem, secrets Vault's, and Nomad is the placement engine. Teams who wanted one YAML object that means "service" sometimes found that honesty refreshing and sometimes found it incomplete.
+Drivers (Docker, exec, qemu, Java) keep the scheduler from dictating a single packaging religion. That is why Nomad showed up in shops that had not finished a container migration and in shops that needed both. The cost is that "the cluster" is a thinner abstraction: networking and service identity are often Consul's problem, secrets Vault's, and Nomad is the placement engine. Teams who wanted one YAML object that means "service" sometimes found that honesty refreshing and sometimes found it incomplete.
 
 ## What goes wrong when the scheduler is "simple"
 

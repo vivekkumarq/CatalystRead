@@ -18,7 +18,7 @@ sources:
     url: "https://m3.material.io/"
 ---
 
-Angular Material's **M3** theming is built on **design tokens**: primary, secondary, tertiary, error, surface, and a nest of on-color roles. You generate a theme with Sass mixins (`mat.theme` / the current `define-theme` family — names moved) from a seed color or a full scheme, then include component mixins. Copy-pasting an M2 `$mat-indigo` map into an M3 app is how you get a half-migrated visual bug.
+Angular Material's **M3** theming is built on **design tokens**: primary, secondary, tertiary, error, surface, and a nest of on-color roles. You generate a theme with Sass mixins (`mat.theme` / the current `define-theme` family: names moved) from a seed color or a full scheme, then include component mixins. Copy-pasting an M2 `$mat-indigo` map into an M3 app is how you get a half-migrated visual bug.
 
 ## Roles versus one primary hex
 
@@ -47,4 +47,4 @@ M2 components left in the app will look wrong next to M3. Migrate by component, 
 
 Contrast on `on-primary` text is a token problem. Do not put low-contrast gray on `surface-container`. Test both schemes.
 
-Read the current Angular Material theming guide and M3 color roles. Then delete custom CSS that sets `mat-button` background to a hex. If the mixin does not express the brand, extend tokens — don't fight the component internals. The theme is a map of roles. Hex-by-hex is how M2 stylesheets became unmaintainable.
+Read the current Angular Material theming guide and M3 color roles. Then delete custom CSS that sets `mat-button` background to a hex. If the mixin does not express the brand, extend tokens: don't fight the component internals. The theme is a map of roles. Hex-by-hex is how M2 stylesheets became unmaintainable.

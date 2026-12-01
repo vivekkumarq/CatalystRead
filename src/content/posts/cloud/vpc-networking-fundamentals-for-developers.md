@@ -12,7 +12,7 @@ tags:
   - Infrastructure
 ---
 
-Most application developers treat the VPC as infrastructure someone else set up, right up until a service can't reach a database and the debugging session turns into a crash course in route tables and security groups under time pressure. A working mental model of the handful of concepts that actually matter — subnets, route tables, and security boundaries — turns that debugging session from guesswork into a five-minute checklist.
+Most application developers treat the VPC as infrastructure someone else set up, right up until a service can't reach a database and the debugging session turns into a crash course in route tables and security groups under time pressure. A working mental model of the handful of concepts that actually matter (subnets, route tables, and security boundaries) turns that debugging session from guesswork into a five-minute checklist.
 
 ## Public and private subnets are a routing decision, not a label
 
@@ -28,7 +28,7 @@ Private subnet route table:
 10.0.0.0/16 -> local
 ```
 
-The practical consequence: a private subnet resource can initiate outbound connections (pulling a package, calling an external API) through the NAT gateway, but nothing on the internet can initiate a connection inbound to it. That asymmetry is exactly why databases and internal services belong in private subnets — they need outbound access for updates and calls to other services, but should never be directly reachable from outside the VPC.
+The practical consequence: a private subnet resource can initiate outbound connections (pulling a package, calling an external API) through the NAT gateway, but nothing on the internet can initiate a connection inbound to it. That asymmetry is exactly why databases and internal services belong in private subnets. They need outbound access for updates and calls to other services, but should never be directly reachable from outside the VPC.
 
 ## Security groups are stateful, NACLs are not
 
@@ -43,7 +43,7 @@ Inbound:  ALLOW  tcp/443       from 0.0.0.0/0
 Outbound: ALLOW  tcp/1024-65535 to 0.0.0.0/0   # ephemeral response ports
 ```
 
-Most teams should default to security groups for day-to-day access control and reserve NACLs for coarse, subnet-wide deny rules — blocking a known bad IP range at the subnet level, for instance — where their stateless, explicit nature is actually an asset rather than a source of confusing misconfiguration.
+Most teams should default to security groups for day-to-day access control and reserve NACLs for coarse, subnet-wide deny rules (blocking a known bad IP range at the subnet level, for instance) where their stateless, explicit nature is actually an asset rather than a source of confusing misconfiguration.
 
 ## Why "it can't reach the database" is usually one of three things
 
@@ -55,11 +55,11 @@ aws ec2 describe-security-groups --group-ids sg-0123456789 \
   --query 'SecurityGroups[0].IpPermissions'
 ```
 
-Checking security group rules first is usually the fastest path to an answer, since route table misconfigurations tend to fail loudly (complete timeout, no partial connectivity) while security group misconfigurations look identical from the client's perspective — both present as a connection that simply hangs.
+Checking security group rules first is usually the fastest path to an answer, since route table misconfigurations tend to fail loudly (complete timeout, no partial connectivity) while security group misconfigurations look identical from the client's perspective, both present as a connection that simply hangs.
 
 ## VPC peering and transit gateways don't propagate routes automatically
 
-Setting up a VPC peering connection or attaching a VPC to a transit gateway doesn't automatically make routing work — each side's route table still needs an explicit route pointing traffic for the other VPC's CIDR at the peering connection or transit gateway attachment. This is the single most common cause of "I set up peering but it still doesn't connect," and checking both sides' route tables, not just confirming the peering connection is in `active` state, is the fix.
+Setting up a VPC peering connection or attaching a VPC to a transit gateway doesn't automatically make routing work, each side's route table still needs an explicit route pointing traffic for the other VPC's CIDR at the peering connection or transit gateway attachment. This is the single most common cause of "I set up peering but it still doesn't connect," and checking both sides' route tables, not just confirming the peering connection is in `active` state, is the fix.
 
 ## A worked failure mode
 

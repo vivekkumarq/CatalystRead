@@ -13,11 +13,11 @@ tags:
   - Analytics
 ---
 
-A table with a timestamp column is not automatically a time-series problem. What actually defines time-series data is the write pattern (append-only, almost always inserting the current timestamp, essentially never updating old rows) and the read pattern (range scans over time, usually aggregated — averages, percentiles, downsampled buckets — rather than point lookups by primary key). When both of those are true at real volume, a general-purpose relational database starts fighting its own strengths, and that's the actual signal to reach for something purpose-built.
+A table with a timestamp column is not automatically a time-series problem. What actually defines time-series data is the write pattern (append-only, almost always inserting the current timestamp, essentially never updating old rows) and the read pattern (range scans over time, usually aggregated (averages, percentiles, downsampled buckets) rather than point lookups by primary key). When both of those are true at real volume, a general-purpose relational database starts fighting its own strengths, and that's the actual signal to reach for something purpose-built.
 
 ## Why a plain table degrades under this workload
 
-A regular table with a B-tree index on `timestamp`, taking a metric reading every second from a few thousand devices, accumulates rows fast — and every one of those rows carries per-row overhead (MVCC visibility metadata in Postgres, index entries on every indexed column) that a system designed for narrow, append-only rows doesn't pay. Aggregation queries — "average CPU usage per minute for the last day" — mean scanning and computing over potentially millions of individual rows every time, unless you build and maintain that rollup yourself.
+A regular table with a B-tree index on `timestamp`, taking a metric reading every second from a few thousand devices, accumulates rows fast, and every one of those rows carries per-row overhead (MVCC visibility metadata in Postgres, index entries on every indexed column) that a system designed for narrow, append-only rows doesn't pay. Aggregation queries ("average CPU usage per minute for the last day") mean scanning and computing over potentially millions of individual rows every time, unless you build and maintain that rollup yourself.
 
 ```sql
 -- Works, but re-scans raw rows every single time it runs
@@ -31,7 +31,7 @@ ORDER BY 1;
 
 ## What purpose-built time-series systems actually do differently
 
-The core techniques — used by TimescaleDB (a Postgres extension), InfluxDB, and ClickHouse alike, with different implementations — are automatic time-based partitioning (so old data can be dropped or compressed as whole chunks instead of row-by-row deletes), column-oriented storage for the metric values (which compresses extremely well because adjacent readings from the same sensor are numerically similar), and continuous aggregates that maintain rollups incrementally as data arrives instead of recomputing them from raw rows on every query.
+The core techniques (used by TimescaleDB (a Postgres extension), InfluxDB, and ClickHouse alike, with different implementations) are automatic time-based partitioning (so old data can be dropped or compressed as whole chunks instead of row-by-row deletes), column-oriented storage for the metric values (which compresses extremely well because adjacent readings from the same sensor are numerically similar), and continuous aggregates that maintain rollups incrementally as data arrives instead of recomputing them from raw rows on every query.
 
 ```sql
 -- TimescaleDB: a materialized, incrementally-refreshed rollup —
@@ -45,11 +45,11 @@ FROM metrics
 GROUP BY minute, device_id;
 ```
 
-That single feature — continuous, incrementally-maintained aggregates — is usually the biggest practical win: dashboards querying "last 24 hours by minute" hit a small precomputed table instead of scanning and re-aggregating raw data on every page load, regardless of how much raw data has accumulated behind it.
+That single feature (continuous, incrementally-maintained aggregates) is usually the biggest practical win: dashboards querying "last 24 hours by minute" hit a small precomputed table instead of scanning and re-aggregating raw data on every page load, regardless of how much raw data has accumulated behind it.
 
 ### Retention as a first-class feature
 
-Time-series data almost always has a natural expiration — nobody needs per-second metrics from three years ago, though they might want the daily average from that period. Purpose-built systems make dropping old raw data (while keeping downsampled rollups) a first-class, cheap operation, because it's built on the same chunk-based partitioning used for writes and reads:
+Time-series data almost always has a natural expiration: nobody needs per-second metrics from three years ago, though they might want the daily average from that period. Purpose-built systems make dropping old raw data (while keeping downsampled rollups) a first-class, cheap operation, because it's built on the same chunk-based partitioning used for writes and reads:
 
 ```sql
 -- Drop raw data older than 30 days; the continuous aggregate above
@@ -57,11 +57,11 @@ Time-series data almost always has a natural expiration — nobody needs per-sec
 SELECT add_retention_policy('metrics', INTERVAL '30 days');
 ```
 
-Doing the equivalent in a plain table means either an unindexed `DELETE` sweeping millions of rows on a schedule, or partition-based tricks you'd have to build by hand — which is exactly the plumbing a time-series system gives you out of the box.
+Doing the equivalent in a plain table means either an unindexed `DELETE` sweeping millions of rows on a schedule, or partition-based tricks you'd have to build by hand, which is exactly the plumbing a time-series system gives you out of the box.
 
 ## What you give up
 
-Purpose-built time-series databases are usually worse at, or entirely unsuited to, arbitrary relational joins, ad hoc transactional writes, and general-purpose application data — they're specialized, and using one as your primary application database for non-time-series data tends to fight the same way a general-purpose database fights time-series workloads. TimescaleDB is the middle path most teams should evaluate first specifically because it's still Postgres — normal joins, foreign keys, and transactions still work, with time-series features layered on top — rather than a fully separate system with its own query language and operational model to learn.
+Purpose-built time-series databases are usually worse at, or entirely unsuited to, arbitrary relational joins, ad hoc transactional writes, and general-purpose application data. They're specialized, and using one as your primary application database for non-time-series data tends to fight the same way a general-purpose database fights time-series workloads. TimescaleDB is the middle path most teams should evaluate first specifically because it's still Postgres (normal joins, foreign keys, and transactions still work, with time-series features layered on top) rather than a fully separate system with its own query language and operational model to learn.
 
 ## The actual threshold
 

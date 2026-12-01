@@ -16,7 +16,7 @@ tags:
 
 ## Why wildcard policies are the default failure mode
 
-It's much faster to grant `s3:*` on `*` than to figure out the six specific actions a service actually calls, so under deadline pressure, broad policies win by default. The risk isn't abstract — a compromised credential or a vulnerable dependency with that role attached now has the blast radius of the wildcard, not the blast radius of what the service actually does:
+It's much faster to grant `s3:*` on `*` than to figure out the six specific actions a service actually calls, so under deadline pressure, broad policies win by default. The risk isn't abstract. A compromised credential or a vulnerable dependency with that role attached now has the blast radius of the wildcard, not the blast radius of what the service actually does:
 
 ```json
 {
@@ -26,7 +26,7 @@ It's much faster to grant `s3:*` on `*` than to figure out the six specific acti
 }
 ```
 
-versus the policy that actually matches what an image-processing service does — reading from one bucket, writing to another:
+versus the policy that actually matches what an image-processing service does, reading from one bucket, writing to another:
 
 ```json
 {
@@ -41,11 +41,11 @@ versus the policy that actually matches what an image-processing service does �
 }
 ```
 
-The second version means a compromised credential for this service can read from one bucket and write to another — it cannot delete objects, list unrelated buckets, or touch any other AWS service, even though that takes more upfront work to write correctly.
+The second version means a compromised credential for this service can read from one bucket and write to another. It cannot delete objects, list unrelated buckets, or touch any other AWS service, even though that takes more upfront work to write correctly.
 
 ## Using access analyzer output instead of guessing
 
-Writing a minimal policy from scratch by reading documentation is slow and error-prone — it's easy to miss an action a service calls only in an edge case. AWS IAM Access Analyzer's policy generation, built from actual CloudTrail activity over a observation period, produces a policy based on what a role really did, not what you assumed it needed:
+Writing a minimal policy from scratch by reading documentation is slow and error-prone. It's easy to miss an action a service calls only in an edge case. AWS IAM Access Analyzer's policy generation, built from actual CloudTrail activity over a observation period, produces a policy based on what a role really did, not what you assumed it needed:
 
 ```bash
 aws accessanalyzer start-policy-generation \
@@ -57,7 +57,7 @@ This flips the workflow from "guess broad, tighten later" (which rarely happens)
 
 ## Scoping by resource, not just by action
 
-Limiting which actions are allowed is only half of least privilege — the other half is limiting which resources those actions apply to. A policy that allows `s3:GetObject` on `*` still lets a compromised role read every bucket in the account:
+Limiting which actions are allowed is only half of least privilege. The other half is limiting which resources those actions apply to. A policy that allows `s3:GetObject` on `*` still lets a compromised role read every bucket in the account:
 
 ```json
 {

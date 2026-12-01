@@ -19,7 +19,7 @@ sources:
     url: "https://eng.lyft.com/"
 ---
 
-ETA models fail in a boring, expensive way: the feature you trained on is not the feature you serve. Training jobs join historical GPS traces, traffic tiles, and driver states from a warehouse. The production path has milliseconds, a partial view of the world, and a different code path that recomputes "time of day" or "distance to pickup" with another library. The model looks great offline and biased online. Lyft's machine learning platform (LyftLearn and related infrastructure posts) put a *feature store* in the middle so marketplace models — ETAs, ETAs-to-destination, fraud, and dispatch helpers — read named features with the same definition in batch and in the online path.
+ETA models fail in a boring, expensive way: the feature you trained on is not the feature you serve. Training jobs join historical GPS traces, traffic tiles, and driver states from a warehouse. The production path has milliseconds, a partial view of the world, and a different code path that recomputes "time of day" or "distance to pickup" with another library. The model looks great offline and biased online. Lyft's machine learning platform (LyftLearn and related infrastructure posts) put a *feature store* in the middle so marketplace models (ETAs, ETAs-to-destination, fraud, and dispatch helpers) read named features with the same definition in batch and in the online path.
 
 ## Point-in-time correctness is the whole product
 
@@ -29,7 +29,7 @@ Online serving then becomes a key-value lookup plus a small set of request-time 
 
 ## Dual pipelines and the drift you can measure
 
-Even with a store, batch feature compute (Spark or similar) and streaming compute (Flink, custom) can diverge if they do not share code. The winning pattern is one transformation definition compiled into both, or a strict contract test that samples production lookups against a batch rebuild. Lyft's public engineering writing on ML platforms emphasizes productionizing models as a platform problem, not a data-science laptop problem. Feature monitoring — distribution shift, null rates, join miss rates — is how you catch a broken map tile pipeline before Prime Time misprices a city.
+Even with a store, batch feature compute (Spark or similar) and streaming compute (Flink, custom) can diverge if they do not share code. The winning pattern is one transformation definition compiled into both, or a strict contract test that samples production lookups against a batch rebuild. Lyft's public engineering writing on ML platforms emphasizes productionizing models as a platform problem, not a data-science laptop problem. Feature monitoring (distribution shift, null rates, join miss rates) is how you catch a broken map tile pipeline before Prime Time misprices a city.
 
 Entity modeling is a design choice with long consequences. If every feature is glued to `driver_id`, you cannot share "speed on this road segment" across drivers without duplication. If everything is a giant geocell key, you lose per-driver history. ETA systems typically mix: segment-level traffic, driver-level recent speed, and trip-level request features. The store should make those grains first-class, including documentation of expected cardinality, or you will blow Redis (or whatever online KV) with an unbounded key space.
 

@@ -23,7 +23,7 @@ React's old reconciler was recursive and hard to interrupt. **Fiber** (Andrew Cl
 
 ## Lanes, not a single FIFO
 
-Updates get **lanes** (priority bands): discrete user input higher than default transitions, which sit above idle work. `startTransition` marks updates as non-urgent so a keystroke can render before a heavy list filter. The scheduler may **render** a tree speculatively and throw it away if a higher lane arrives — hence "tearing" rules and why some reads need `useDeferredValue`.
+Updates get **lanes** (priority bands): discrete user input higher than default transitions, which sit above idle work. `startTransition` marks updates as non-urgent so a keystroke can render before a heavy list filter. The scheduler may **render** a tree speculatively and throw it away if a higher lane arrives: hence "tearing" rules and why some reads need `useDeferredValue`.
 
 ```text
 fiber A (App)

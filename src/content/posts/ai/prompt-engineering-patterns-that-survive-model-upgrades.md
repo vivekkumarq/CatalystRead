@@ -11,11 +11,11 @@ tags:
   - LLMs
 ---
 
-Every model upgrade breaks somebody's prompts, and it's almost never because the new model is worse. It's because the old prompt was quietly relying on a quirk of the previous model's training — a specific phrasing that happened to trigger the right behavior, a delimiter style the model was overfit to, or a workaround for a weakness the new model no longer has. The prompts that survive upgrades are the ones written against the model's actual capabilities, not its accidents.
+Every model upgrade breaks somebody's prompts, and it's almost never because the new model is worse. It's because the old prompt was quietly relying on a quirk of the previous model's training. A specific phrasing that happened to trigger the right behavior, a delimiter style the model was overfit to, or a workaround for a weakness the new model no longer has. The prompts that survive upgrades are the ones written against the model's actual capabilities, not its accidents.
 
 ## Write instructions, not incantations
 
-The most brittle pattern in production prompts is the "magic phrase" — a sentence someone found through trial and error that happened to fix a specific failure mode, copy-pasted forward without anyone remembering why it's there. "Take a deep breath and think step by step" was a real, empirically useful prefix on older models. On newer reasoning-tuned models it's often inert or actively confusing, because the model already reasons internally and the instruction reads as noise. Audit prompts for lines that describe *how to think* rather than *what you want* — those age the worst.
+The most brittle pattern in production prompts is the "magic phrase". A sentence someone found through trial and error that happened to fix a specific failure mode, copy-pasted forward without anyone remembering why it's there. "Take a deep breath and think step by step" was a real, empirically useful prefix on older models. On newer reasoning-tuned models it's often inert or actively confusing, because the model already reasons internally and the instruction reads as noise. Audit prompts for lines that describe *how to think* rather than *what you want*. Those age the worst.
 
 ## Structure over persuasion
 
@@ -40,11 +40,11 @@ This survives upgrades because it's describing a contract, not performing a pers
 
 ## Pin behavior with examples, not adjectives
 
-"Be concise" means something different to every model version. A single well-chosen few-shot example of the exact output length and tone you want is far more durable than an adjective, because it constrains behavior structurally rather than relying on the model's interpretation of a vague word. When you do use few-shot examples, keep them minimal — one or two is usually enough, and large example blocks can anchor the model to surface patterns in the examples that don't generalize to new inputs.
+"Be concise" means something different to every model version. A single well-chosen few-shot example of the exact output length and tone you want is far more durable than an adjective, because it constrains behavior structurally rather than relying on the model's interpretation of a vague word. When you do use few-shot examples, keep them minimal. One or two is usually enough, and large example blocks can anchor the model to surface patterns in the examples that don't generalize to new inputs.
 
 ## Separate the stable core from the tuned edges
 
-Split every production prompt into two layers conceptually: the stable core (task definition, output contract, hard constraints) and the tuned edges (a handful of few-shot examples or phrasing tweaks that were adjusted empirically for the current model). Version these separately. When a new model ships, the core prompt should need zero changes — only the tuned edges get re-validated against your eval set.
+Split every production prompt into two layers conceptually: the stable core (task definition, output contract, hard constraints) and the tuned edges (a handful of few-shot examples or phrasing tweaks that were adjusted empirically for the current model). Version these separately. When a new model ships, the core prompt should need zero changes, only the tuned edges get re-validated against your eval set.
 
 | Layer | Changes on upgrade? | Example |
 |---|---|---|
@@ -53,7 +53,7 @@ Split every production prompt into two layers conceptually: the stable core (tas
 
 ## Regression-test prompts like code
 
-The single highest-leverage habit is maintaining a small eval set — 30-100 representative inputs with expected properties (not exact strings, but checkable properties like "contains no PII" or "cites a valid ticket ID") — and running it against every candidate model before switching. This turns "the new model broke our prompts" from a production incident into a five-minute diff you catch before deploy. Prompts that pass this bar tend to be exactly the ones written as explicit contracts rather than persuasive essays, which is the real reason the two habits — testing and structured writing — reinforce each other.
+The single highest-leverage habit is maintaining a small eval set: 30-100 representative inputs with expected properties (not exact strings, but checkable properties like "contains no PII" or "cites a valid ticket ID"), and running it against every candidate model before switching. This turns "the new model broke our prompts" from a production incident into a five-minute diff you catch before deploy. Prompts that pass this bar tend to be exactly the ones written as explicit contracts rather than persuasive essays, which is the real reason the two habits, testing and structured writing, reinforce each other.
 
 ## A worked example
 
@@ -69,4 +69,4 @@ Optimizing prompts on the eval set until it memorizes.
 
 ## When this is the wrong tool
 
-A deterministic parser. If the task is classification with labels, a classifier may be cheaper. Prompting will not add knowledge after the cutoff — use RAG or tools. Do not prompt-engineer a sorting algorithm. Safety filters belong in a policy layer, not only a please-be-nice line. When you need guaranteed JSON, use constrained decoding / schema APIs, not a longer prompt alone.
+A deterministic parser. If the task is classification with labels, a classifier may be cheaper. Prompting will not add knowledge after the cutoff: use RAG or tools. Do not prompt-engineer a sorting algorithm. Safety filters belong in a policy layer, not only a please-be-nice line. When you need guaranteed JSON, use constrained decoding / schema APIs, not a longer prompt alone.

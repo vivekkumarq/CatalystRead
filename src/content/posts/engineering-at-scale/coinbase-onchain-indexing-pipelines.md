@@ -31,7 +31,7 @@ Throughput means parallelism, but order matters for some projections. You can pa
 
 Bitcoin and Ethereum have different finality stories. In any case, exchanges typically wait N confirmations before crediting. The indexer still needs to ingest unconfirmed or low-confirmation data for speed of detection, then mark it pending. When a reorg happens, unwind the derived rows for orphaned blocks and apply the new fork. If you only ever insert, your "balance" is a fanfic.
 
-Node diversity matters. A single RPC vendor is a vendor outage. Multiple implementations reduce the chance that a client bug hides a chain split from you — or that you follow a split they invented. Watch peer counts and head lag as SLOs.
+Node diversity matters. A single RPC vendor is a vendor outage. Multiple implementations reduce the chance that a client bug hides a chain split from you, or that you follow a split they invented. Watch peer counts and head lag as SLOs.
 
 ## Failure modes of onchain pipelines
 

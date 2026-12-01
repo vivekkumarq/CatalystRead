@@ -12,11 +12,11 @@ tags:
   - Frontend Engineering
 ---
 
-An uncaught render error anywhere in a React tree unmounts the whole tree by default — a broken avatar component can take down an entire dashboard, not just the corner it lives in. Error boundaries exist to contain that blast radius, but most codebases either skip them entirely or wrap the whole app in exactly one, which barely improves on the default behavior. The value comes from where you place them, not just whether they exist.
+An uncaught render error anywhere in a React tree unmounts the whole tree by default. A broken avatar component can take down an entire dashboard, not just the corner it lives in. Error boundaries exist to contain that blast radius, but most codebases either skip them entirely or wrap the whole app in exactly one, which barely improves on the default behavior. The value comes from where you place them, not just whether they exist.
 
 ## The boundary itself
 
-Error boundaries are still class components — there's no hook equivalent, since `getDerivedStateFromError` and `componentDidCatch` rely on lifecycle semantics hooks don't expose. Most teams write one reusable version:
+Error boundaries are still class components. There's no hook equivalent, since `getDerivedStateFromError` and `componentDidCatch` rely on lifecycle semantics hooks don't expose. Most teams write one reusable version:
 
 ```jsx
 class ErrorBoundary extends React.Component {
@@ -39,11 +39,11 @@ class ErrorBoundary extends React.Component {
 }
 ```
 
-`componentDidCatch` is where reporting belongs — it receives the component stack alongside the error, which is often more useful for tracking down *which instance* failed than the JS stack trace alone.
+`componentDidCatch` is where reporting belongs. It receives the component stack alongside the error, which is often more useful for tracking down *which instance* failed than the JS stack trace alone.
 
 ## Placement: contain the blast radius, not the app
 
-Wrapping `<App>` in a single boundary means any failure anywhere replaces the entire UI with a fallback — technically resilient, practically useless. Placing boundaries around independent, self-contained sections keeps the rest of the page usable when one part fails:
+Wrapping `<App>` in a single boundary means any failure anywhere replaces the entire UI with a fallback: technically resilient, practically useless. Placing boundaries around independent, self-contained sections keeps the rest of the page usable when one part fails:
 
 ```jsx
 function Dashboard() {
@@ -63,7 +63,7 @@ function Dashboard() {
 }
 ```
 
-If `ActivityFeed` throws on a malformed API response, the other two widgets keep rendering and stay interactive. That's the actual point of error boundaries — degrade one section, not the page.
+If `ActivityFeed` throws on a malformed API response, the other two widgets keep rendering and stay interactive. That's the actual point of error boundaries: degrade one section, not the page.
 
 ## What boundaries don't catch
 
@@ -94,11 +94,11 @@ function WidgetError({ name, onRetry }) {
 }
 ```
 
-Bump a `key` on the boundary's child when retrying — changing the key forces React to unmount and remount, clearing whatever internal state caused the crash in the first place, rather than re-rendering the same broken instance and hitting the identical error again.
+Bump a `key` on the boundary's child when retrying: changing the key forces React to unmount and remount, clearing whatever internal state caused the crash in the first place, rather than re-rendering the same broken instance and hitting the identical error again.
 
 ## A worked example
 
-A dashboard wraps the chart widget in `<ErrorBoundary fallback={<ChartDown />}>`. A thrown error in the chart does not blank the filters. The boundary logs to your error service in `componentDidCatch` / equivalent. A retry button remounts via `key={retryCount}`. Event handler errors still need `window.onerror` or try/catch — boundaries miss those.
+A dashboard wraps the chart widget in `<ErrorBoundary fallback={<ChartDown />}>`. A thrown error in the chart does not blank the filters. The boundary logs to your error service in `componentDidCatch` / equivalent. A retry button remounts via `key={retryCount}`. Event handler errors still need `window.onerror` or try/catch: boundaries miss those.
 
 Route-level boundary for chunk load failures with a refresh CTA.
 
@@ -110,7 +110,7 @@ Using an error boundary as control flow for expected 404s.
 
 ## When this is the wrong tool
 
-Error boundaries do not catch errors in event handlers, server actions unless rethrown into render, or the boundary's own fallback. They are the wrong tool for form validation. `try/catch` around await in an effect is still required. If you need isolation between micro-frontends, you need more than a React boundary (runtime and CSS). Do not use a boundary to hide a broken deploy — page and rollback.
+Error boundaries do not catch errors in event handlers, server actions unless rethrown into render, or the boundary's own fallback. They are the wrong tool for form validation. `try/catch` around await in an effect is still required. If you need isolation between micro-frontends, you need more than a React boundary (runtime and CSS). Do not use a boundary to hide a broken deploy: page and rollback.
 
 ## A worked failure mode
 

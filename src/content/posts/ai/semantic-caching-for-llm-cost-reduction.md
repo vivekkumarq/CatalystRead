@@ -13,7 +13,7 @@ tags:
   - Embeddings
 ---
 
-Exact-match caching catches the same string sent twice, which in most real applications is a small fraction of traffic — users phrase the same question a dozen different ways. Semantic caching catches "what's your refund policy" and "how do refunds work" as the same underlying question, which is where the real cost savings live for high-traffic, repetitive-query applications like support bots and internal search.
+Exact-match caching catches the same string sent twice, which in most real applications is a small fraction of traffic: users phrase the same question a dozen different ways. Semantic caching catches "what's your refund policy" and "how do refunds work" as the same underlying question, which is where the real cost savings live for high-traffic, repetitive-query applications like support bots and internal search.
 
 ## The basic mechanism
 
@@ -38,13 +38,13 @@ The threshold is the entire product decision compressed into one number, and it'
 
 ## The threshold trade-off is a correctness problem, not a tuning knob
 
-Set the similarity threshold too low and you'll serve a cached answer to a question that's superficially similar but actually different — "what's your refund policy for annual plans" matching a cached answer about monthly plans is a wrong answer delivered with full confidence, which is worse than no cache at all because the user has no reason to doubt it. Set it too high and the cache barely fires, and you've added latency and infrastructure for negligible savings. There's no universal safe number; it depends on how semantically distinct your query space is and how costly a wrong-but-confident answer is for your use case.
+Set the similarity threshold too low and you'll serve a cached answer to a question that's superficially similar but actually different: "what's your refund policy for annual plans" matching a cached answer about monthly plans is a wrong answer delivered with full confidence, which is worse than no cache at all because the user has no reason to doubt it. Set it too high and the cache barely fires, and you've added latency and infrastructure for negligible savings. There's no universal safe number; it depends on how semantically distinct your query space is and how costly a wrong-but-confident answer is for your use case.
 
-A practical mitigation: don't cache based on similarity alone for high-stakes answers. Add a cheap secondary check — does the cached answer's key entities (plan names, dates, amounts) actually match entities extracted from the new query — before serving a cache hit for anything where being wrong has real consequences.
+A practical mitigation: don't cache based on similarity alone for high-stakes answers. Add a cheap secondary check (does the cached answer's key entities (plan names, dates, amounts) actually match entities extracted from the new query) before serving a cache hit for anything where being wrong has real consequences.
 
 ## Cache invalidation is the part nobody plans for upfront
 
-A cached answer is only valid as long as the underlying facts are. If the refund policy changes, every cached response about refund policy is now confidently wrong until it expires. Tie cache TTLs to how volatile the underlying information is, not a single global default — pricing and policy answers need short TTLs or explicit invalidation hooks tied to your CMS/database updates; answers to genuinely static questions (how a feature works, conceptually) can cache much longer.
+A cached answer is only valid as long as the underlying facts are. If the refund policy changes, every cached response about refund policy is now confidently wrong until it expires. Tie cache TTLs to how volatile the underlying information is, not a single global default: pricing and policy answers need short TTLs or explicit invalidation hooks tied to your CMS/database updates; answers to genuinely static questions (how a feature works, conceptually) can cache much longer.
 
 | Query type | Suggested TTL strategy |
 |---|---|
@@ -55,7 +55,7 @@ A cached answer is only valid as long as the underlying facts are. If the refund
 
 ## Measure hit rate against savings, not in isolation
 
-A high cache hit rate feels like a win, but the number that matters is dollars saved versus the infrastructure cost of running the cache (embedding every query, maintaining the index, the latency cost of the cache lookup itself on a miss). For low-traffic applications, the embedding call on every query can eat a meaningful chunk of the savings semantic caching was supposed to provide. It's most worth building for high-volume, repetitive-query workloads — a support bot fielding thousands of daily variations on a few dozen actual questions is the textbook case; a low-traffic internal tool with highly varied queries usually isn't.
+A high cache hit rate feels like a win, but the number that matters is dollars saved versus the infrastructure cost of running the cache (embedding every query, maintaining the index, the latency cost of the cache lookup itself on a miss). For low-traffic applications, the embedding call on every query can eat a meaningful chunk of the savings semantic caching was supposed to provide. It's most worth building for high-volume, repetitive-query workloads. A support bot fielding thousands of daily variations on a few dozen actual questions is the textbook case; a low-traffic internal tool with highly varied queries usually isn't.
 
 ## A worked failure mode
 
