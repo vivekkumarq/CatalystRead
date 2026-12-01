@@ -13,7 +13,7 @@ tags:
   - Transactions
 ---
 
-Ask why a `SELECT` in Postgres never blocks behind an `UPDATE`, and the honest answer is that it isn't reading the same row the updater is writing at all. Multi-Version Concurrency Control (MVCC) is the mechanism that makes that possible, and it's worth understanding not as trivia but because its trade-offs (mainly bloat and the need for vacuuming) are things you'll debug directly in production.
+Why doesn't a `SELECT` in Postgres ever wait behind an `UPDATE`? Because it isn't reading the same copy of the row that the update is writing. The mechanism is called **MVCC**, multi-version concurrency control. It's worth understanding properly, because its side effects, mainly bloat and the need for vacuuming, are things you'll end up debugging in production.
 
 ```flow
 {
@@ -67,20 +67,29 @@ Ask why a `SELECT` in Postgres never blocks behind an `UPDATE`, and the honest a
 }
 ```
 
-## Rows aren't updated in place
+## Rows aren't changed in place
 
-When you `UPDATE` a row in Postgres, it doesn't overwrite the existing row version. It writes a brand new row version with the new values, marks the old version as expired (by setting its `xmax` to the current transaction ID), and leaves the old version physically in place on disk. A `DELETE` similarly just sets `xmax` and doesn't reclaim space immediately. Every row carries two hidden system columns, `xmin` and `xmax`, that record the transaction IDs that created and expired that particular version.
+When you `UPDATE` a row, Postgres doesn't overwrite it. It writes a **new version** of the row with the new values, marks the old version as expired, and leaves the old one sitting on disk. A `DELETE` just marks the row as expired; it doesn't free the space straight away.
+
+Every row has two hidden columns that make this work:
+
+- `xmin`: the id of the transaction that created this version.
+- `xmax`: the id of the transaction that expired it, if any.
 
 ```sql
 -- These are real, queryable columns on every table
 SELECT xmin, xmax, id, status FROM orders WHERE id = 501;
 ```
 
-When any transaction runs a query, it isn't looking at "the current data". It's looking at a snapshot: a specific set of transaction IDs that were already committed at the moment the snapshot was taken. For each row version it considers, it checks whether the `xmin` that created it is visible to the snapshot and whether the `xmax` that expired it (if any) is not. That's the entire trick: many versions of the same logical row can coexist on disk, and each transaction simply sees the version consistent with its own snapshot.
+When a transaction runs a query, it doesn't see "the current data". It sees a **snapshot**: the set of transactions that had already committed when the snapshot was taken. For each row version, it asks two questions. Was the version created by a transaction I can see? Was it not yet expired from my point of view?
 
-## Why this makes readers and writers non-blocking
+That's the whole trick. Several versions of the same row can exist on disk at once, and each transaction simply sees the one that matches its snapshot.
 
-Because a reader never needs to wait for a writer's expired row version to be cleaned up, and a writer never needs to wait for a reader to finish looking at the old version, `SELECT` and `UPDATE` can proceed concurrently on the same logical row without either one blocking the other. This is the headline benefit of MVCC over lock-based concurrency control, where a reader taking a shared lock would block a writer wanting an exclusive lock. Writers still block writers: two concurrent `UPDATE`s on the same row will serialize, but the far more common read/write mix gets to run in parallel.
+## Why readers and writers don't block each other
+
+A reader never has to wait for a writer, and a writer never has to wait for a reader still looking at the old version. So `SELECT` and `UPDATE` can work on the same row at the same moment.
+
+That's the big win over lock-based designs, where a reader's shared lock would block a writer's exclusive lock. Writers still block other writers: two `UPDATE`s on the same row take turns. But the much more common mix of reads and writes runs side by side.
 
 ```sql
 -- Session A: long-running read, sees a consistent snapshot
@@ -91,20 +100,26 @@ SELECT * FROM orders WHERE status = 'pending';
 UPDATE orders SET status = 'shipped' WHERE id = 501;
 ```
 
-## The bill comes due later
+## The bill arrives later
 
-Old row versions don't vanish on their own. Something has to physically remove them once no active snapshot can possibly need them anymore, and that job belongs to `VACUUM`. If autovacuum falls behind a high-write workload, dead row versions ("bloat") accumulate, tables and indexes grow larger than their live data would justify, and sequential scans get slower because they're wading through dead rows to find live ones. This is also the mechanism behind Postgres's infamous transaction ID wraparound problem: transaction IDs are a finite 32-bit counter, and if vacuum can't freeze old row versions fast enough, the whole system eventually forces itself into a conservative, single-user maintenance mode to protect data integrity.
+Old row versions don't disappear by themselves. Once no running snapshot could possibly need them, something has to remove them, and that's the job of `VACUUM`.
 
-## Practical takeaways
+If autovacuum falls behind on a busy table, dead versions (**bloat**) pile up. Tables and indexes grow much bigger than their live data, and full scans slow down because they wade through dead rows to find live ones.
 
-MVCC means you generally don't need to reach for explicit read locks to get consistent reporting queries against a live system. A plain snapshot already gives you that. But it also means long-running transactions are more dangerous than they look: an old open transaction holds back the point up to which vacuum can safely clean up dead versions, so a forgotten `BEGIN` left open in a psql session can quietly cause bloat across the entire database, not just the tables it touched.
+The same mechanism is behind Postgres's famous **transaction ID wraparound** problem. Transaction ids come from a finite 32-bit counter. If vacuum can't "freeze" old rows fast enough, the database eventually protects itself by refusing normal writes until maintenance is done.
 
-## A worked failure mode
+## What it means in practice
 
-A long transaction is opened by a forgotten admin session. VACUUM cannot reclaim dead tuples; bloat explodes; a reporting query sees a snapshot from hours ago and double-counts. Another app uses `SELECT ... FOR UPDATE` on a hot row for a cache fill, serializing the site. The failure is ignoring snapshot age and lock duration. Keep transactions short, watch `n_dead_tup` and idle-in-transaction, and do not hold row locks while calling the network.
+Thanks to MVCC, you usually don't need explicit read locks to get a consistent report from a live database; a normal snapshot already gives you that.
 
-## When this is the wrong tool
+But long-running transactions are more dangerous than they look. An old open transaction stops vacuum from cleaning up anything newer than its snapshot. A forgotten `BEGIN` left open in someone's psql window can quietly cause bloat across the **whole** database, not just the tables it touched.
 
-Reasoning about MVCC is the wrong rabbit hole if you need a queue; use `FOR UPDATE SKIP LOCKED` or a real queue. MVCC will not make a lost-update go away if you read-modify-write without a version check. Do not raise isolation to SERIALIZABLE as a first fix for application bugs. Understand MVCC when you operate Postgres; use application-level versioning for business invariants.
+## A real way this goes wrong
 
-A second, quieter failure is operational: the idea is copied from a talk into a path that has no rollback, no owner, and no metric that would show the invariant breaking. For "MVCC: How Postgres Handles Concurrency Without Locking Everything", that usually means a Friday deploy with production as the first realistic test. Write down the user-visible symptom, the invariant, and the revert before you scale the pattern. If revert is a data rewrite, you do not have a revert. You have a project. Practice the failure in staging with production-sized data at least once, or you will practice it on customers.
+A forgotten admin session leaves a transaction open. VACUUM can't remove dead rows, so bloat explodes, and a reporting query working from an hours-old snapshot double-counts. Meanwhile another part of the app uses `SELECT ... FOR UPDATE` on one hot row to fill a cache, and the whole site queues up behind that lock.
+
+The fixes: keep transactions short, watch `n_dead_tup` and sessions that are "idle in transaction", and never hold a row lock while calling another service over the network.
+
+## When MVCC isn't the thing to think about
+
+If you need a job queue, use `FOR UPDATE SKIP LOCKED` or a real queue rather than reasoning about versions. MVCC won't prevent a **lost update** if you read a value, change it in your app and write it back without checking a version number. Don't jump to the SERIALIZABLE isolation level as the first fix for an application bug. Understand MVCC to run Postgres well, and use version checks in your app to protect business rules.

@@ -18,11 +18,18 @@ sources:
     url: "https://vitess.io/docs/reference/features/vschema/"
 ---
 
-Vitess sits in front of many MySQL processes and presents a mostly-MySQL protocol. **VTGate** is the stateless proxy that parses SQL, consults **VSchema**, and sends work to **VTTablet** (one per MySQL). The application's superpower is not knowing which shard owns `user_id=42`. The operational reality is that VTGate can only hide sharding when the SQL is routable.
+**Vitess** sits in front of many MySQL servers and presents them to your app as (mostly) one MySQL. Two pieces do the work:
 
-## VSchema is the contract
+- **VTGate** is a stateless proxy. It reads your SQL, checks the **VSchema** (Vitess's map of how data is split), and sends the work to the right place.
+- **VTTablet** runs alongside each MySQL server and handles the requests VTGate sends it.
 
-You declare keyspaces, sharded tables, and the **sharding key** columns. VTGate hashes or looks up that key from equality predicates (`WHERE tenant_id = ?`). If the predicate is missing, the query **scatters** to all shards (or is rejected, depending on settings). `SELECT * FROM users` on a sharded table is a fleet event. `SELECT * FROM users WHERE id = ?` with `id` as vindex is one shard.
+The promise is that your app never needs to know which shard holds `user_id = 42`. The catch is that VTGate can only hide the sharding when your SQL gives it enough information to route the query.
+
+## The VSchema is the contract
+
+In the VSchema you declare keyspaces (logical databases), which tables are sharded, and the **sharding key** columns. VTGate finds the right shard by hashing or looking up that key from an equality condition like `WHERE tenant_id = ?`.
+
+If the condition is missing, the query goes to **every** shard (scatter), or is rejected, depending on settings. `SELECT * FROM users` on a sharded table is an event for the whole fleet. `SELECT * FROM users WHERE id = ?`, with `id` as the shard key (a **vindex**), touches just one shard.
 
 ```sql
 -- targeted: vindex on customer_id
@@ -32,18 +39,28 @@ SELECT * FROM orders WHERE customer_id = 42;
 SELECT * FROM orders WHERE status = 'OPEN';
 ```
 
-**Unique vindexes** give you global uniqueness (a lookup table or a predetermined hash). **Non-unique vindexes** map many rows to a shard. Cross-shard JOINs are limited; Vitess can do some scatter-merge, but the happy path is denormalization or joining only within a shard. OLTP that needs `JOIN orders JOIN inventory` without a shared key will push you toward a reference unsharded keyspace or a different model.
+There are two kinds of vindex:
+
+- **Unique vindexes** guarantee global uniqueness, using a lookup table or a fixed hash.
+- **Non-unique vindexes** map many rows to one shard.
+
+Joins across shards are limited. Vitess can do some scatter-and-merge, but the happy path is joining only within one shard, or copying data so you don't need the join. An OLTP query like `JOIN orders JOIN inventory` with no shared key will push you towards an unsharded keyspace for reference data, or a different data model.
 
 ## Transactions and sessions
 
-VTGate sessions pin you to shards involved in the transaction. A transaction that touches two shards becomes a **2PC** (when enabled) or is forbidden. Keep transactions single-shard. `LAST_INSERT_ID()`, connection state, and some MySQL session variables are emulated; ORM "smart" features that inspect `information_schema` per request will surprise you.
+A VTGate session is pinned to whichever shards your transaction touches. A transaction across two shards becomes two-phase commit (if you've enabled it) or isn't allowed, so keep transactions to one shard.
 
-Resharding is a Vitess feature: split/merge shards while serving. It depends on VReplication. It does not depend on the app changing hash functions mid-flight: that is the point of the routing layer. You still plan reshard windows and watch lag.
+Things like `LAST_INSERT_ID()`, connection state and some MySQL session variables are emulated. ORM "smart" features that query `information_schema` on every request will surprise you.
 
-## Failure modes
+**Resharding** is a built-in Vitess feature: it splits or merges shards while still serving traffic, using VReplication. Your app doesn't change its hash function mid-flight; hiding that is the whole point of the routing layer. You still plan resharding windows and watch replication lag.
 
-VTGate is in the data path: scale it horizontally, watch CPU on parse/plan, and cache plans. A wrong VSchema deploys as a wrong routing table. Scatter storms show up as all MySQLs spiking together. Pinning bugs show up as uneven shard CPU.
+## What goes wrong
 
-If you only have one primary MySQL, you do not need Vitess. If you are about to hash `user_id` in every service, VTGate is cheaper than N ad-hoc routers. PlanetScale's product is this architecture as a service; the routing model is still VSchema.
+- **VTGate is in the data path.** Run several, watch the CPU spent parsing and planning, and cache query plans.
+- **A wrong VSchema** deploys as a wrong routing table.
+- **Scatter storms** show up as every MySQL server spiking at once.
+- **Pinning bugs** show up as uneven CPU across shards.
 
-Read the VSchema reference until you can classify each of your top queries as targeted, scatter, or illegal. Then put CI on `vtexplain` for the query set. The proxy cannot invent a shard key you did not put in the WHERE clause.
+If you only have one primary MySQL, you don't need Vitess. But if you're about to hash `user_id` by hand in every service, VTGate is cheaper than building N home-made routers. PlanetScale's product is this architecture as a service; the routing model is still the VSchema.
+
+Read the VSchema reference until you can label each of your top queries as targeted, scatter or not allowed. Then put `vtexplain` in CI for that set of queries. The proxy can't invent a shard key you didn't put in the `WHERE` clause.

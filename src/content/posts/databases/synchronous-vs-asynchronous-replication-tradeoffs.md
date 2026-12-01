@@ -13,7 +13,9 @@ tags:
   - Reliability
 ---
 
-Replication decisions tend to get made once, early, based on whatever the default was, and then never revisited until a failover actually happens and someone discovers what "replica" meant under the hood. The sync-versus-async choice isn't about throughput as the primary axis. It's about how much committed data you're willing to lose when the primary dies, which is a business question wearing a technical costume.
+Replication settings usually get decided once, early, by accepting whatever the default was. Nobody looks again until a failover happens and someone finds out what "replica" really meant.
+
+The sync-versus-async choice isn't mainly about speed. It's about how much **committed** data you're willing to lose if the main database (the **primary**) dies. That's a business question dressed up as a technical one.
 
 ```flow
 {
@@ -87,11 +89,11 @@ Replication decisions tend to get made once, early, based on whatever the defaul
 }
 ```
 
-## What "committed" means changes with the mode
+## What "committed" means depends on the mode
 
-In asynchronous replication, the primary commits a transaction, acknowledges it to the client, and *then* streams the change to replicas whenever it gets around to it. If the primary crashes before a replica catches up, that committed, acknowledged transaction is gone. It exists nowhere else. This is the default in Postgres streaming replication and in most managed database services, precisely because it doesn't add latency to the write path.
+With **asynchronous** replication, the primary commits, tells the client "done", and then sends the change to replicas whenever it gets to it. If the primary crashes before a replica catches up, that transaction is gone, even though the client was told it succeeded. This is the default for Postgres streaming replication and most managed databases, because it adds no delay to writes.
 
-In synchronous replication, the primary waits for at least one replica to confirm it has received (and, depending on configuration, applied) the transaction before acknowledging the commit to the client. Lose the primary, and the data you were told was committed is guaranteed to exist on at least one other node.
+With **synchronous** replication, the primary waits until at least one replica confirms it has the transaction before telling the client "done". Lose the primary, and anything you were told was committed is guaranteed to exist on another machine.
 
 ```sql
 -- postgresql.conf on the primary
@@ -99,26 +101,40 @@ synchronous_standby_names = 'ANY 1 (replica_a, replica_b)'
 synchronous_commit = on
 ```
 
-`synchronous_commit` also has intermediate settings worth knowing: `remote_write` waits for the replica to receive and write the data to its OS but not necessarily fsync it, while `local` only waits for the local WAL flush and behaves like async for replication purposes. These knobs exist because "synchronous" isn't binary. It's a spectrum of exactly what durability guarantee you're paying latency for.
+`synchronous_commit` also has in-between settings:
 
-## The latency tax is real and compounding
+- `remote_write` waits until the replica has received the data and handed it to its operating system, but not necessarily written it to disk.
+- `local` waits only for the primary's own log flush, so for replication purposes it behaves like async.
 
-Synchronous replication means every commit waits for a network round-trip to the replica, plus whatever fsync cost the replica incurs. If the replica is in the same availability zone, that might add single-digit milliseconds. If it's cross-region for disaster-recovery purposes, it can add tens to low hundreds of milliseconds: applied to every single write transaction, not just the slow ones. This is why most systems that use synchronous replication for durability keep the synchronous replica close (same region, different AZ) and use asynchronous replication for the geographically distant disaster-recovery copy, layering the two rather than picking one globally.
+These exist because "synchronous" isn't on-or-off. It's a range of exactly how much safety you're paying for in delay.
 
-## The failure mode nobody plans for
+## The delay adds up
 
-The dangerous edge case with synchronous replication is what happens when the synchronous replica itself becomes unreachable. Depending on configuration, the primary can either block all writes until the replica comes back (turning a single replica outage into a full outage) or silently fall back to asynchronous behavior, which quietly removes the durability guarantee you thought you had without any alarm going off. Postgres's `ANY n (...)` syntax, shown above, mitigates this by requiring acknowledgment from any *n* of a named set rather than one specific node, so a single replica's failure doesn't halt the primary.
+With sync replication, every commit waits for a network round trip to the replica, plus the replica's own disk write. In the same availability zone, that might be a few milliseconds. To a replica in another region for disaster recovery, it can be tens to hundreds of milliseconds, on **every** write.
 
-## Choosing deliberately
+That's why most teams that use sync replication keep the synchronous replica nearby (same region, different zone) and use async for the far-away disaster-recovery copy. They layer the two rather than picking one for everything.
 
-The right question isn't "sync or async" in the abstract, it's: for this specific data, what does losing the last few seconds of writes actually cost if the primary dies right now? For an audit log or financial ledger, that answer is usually "unacceptable," which justifies the latency tax of synchronous replication for at least one nearby replica. For an analytics events table or a cache-adjacent dataset, async is almost always the right default, because the latency savings compound across every write and the data loss window, in practice, rarely gets exercised and rarely matters when it does.
+## The failure nobody plans for
 
-## A worked failure mode
+The dangerous case is when the synchronous replica itself becomes unreachable. Depending on configuration, one of two things happens:
 
-A payment API commits on the primary with async replica. Failover promotes a replica missing the last 2 seconds of charges. Support refunds based on a replica read that never saw the commit (read-your-writes miss). Marketing wanted "HA" without synchronous commit cost. The failure is HA theater. If failover must not lose commits, you pay sync (or quorum) latency. If reads can lag, isolate them and never read payment status from a lagging replica.
+- The primary **blocks all writes** until the replica returns, turning one replica outage into a full outage.
+- The primary **quietly falls back to async**, removing the safety you thought you had, without any alarm.
 
-## When this is the wrong tool
+Postgres's `ANY n (...)` setting, shown above, softens this. It needs confirmation from any `n` of a named group rather than one specific server, so a single replica failing doesn't freeze the primary.
 
-Synchronous replication is the wrong tool if the replica is in another continent and the SLA is 20ms p99. Async is the wrong tool for the only copy of ledger rows you will promote. Do not mix them without telling the application. Choose based on a written RPO, not a checkbox.
+## Choosing on purpose
 
-Copy-paste from an internal success is still a failure mode. The last team had different traffic, a different datastore, and six months of scars. "Synchronous vs Asynchronous Replication: The Real Trade-offs" should be adopted with the scars attached: the dashboard they wished they had, the migration they feared, the incident that made the rule. If those artifacts are missing, you are adopting a slide. Spend a day interviewing the last on-call before you spend a quarter implementing their diagram.
+Don't ask "sync or async?" in the abstract. Ask: for this particular data, what would it cost to lose the last few seconds of writes if the primary died right now?
+
+For an audit log or a financial ledger, the answer is usually "unacceptable", which justifies paying the delay for at least one nearby synchronous replica. For analytics events or data you could rebuild, async is almost always right: the speed saving applies to every write, and in practice that small loss window rarely matters.
+
+## A real way this goes wrong
+
+A payment API commits on a primary that uses an async replica. During a failover, the replica that gets promoted is missing the last 2 seconds of charges. Support then issues refunds based on reads from that replica, which never saw those commits. Marketing wanted "high availability", but nobody agreed to pay for synchronous commits.
+
+If a failover must never lose committed data, you pay the sync (or quorum) delay. If reads are allowed to lag, keep them separate, and never read something like payment status from a lagging replica.
+
+## When each is the wrong choice
+
+Sync replication is wrong if the replica is on another continent and your target is 20 ms at p99. Async is wrong for the only copy of ledger rows you'll promote in a failover. Don't mix the two without telling the application which it's getting. Decide based on a written **RPO** (recovery point objective: how much data you can afford to lose), not a checkbox.

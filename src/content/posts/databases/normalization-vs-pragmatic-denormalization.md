@@ -13,11 +13,15 @@ tags:
   - Schema Design
 ---
 
-Normalization gets taught as a correctness discipline and then, once it's learned, gets applied as a religion. Every fact in exactly one place, joins everywhere, no exceptions. That's the right default, but it's a default, not a law, and knowing precisely which normal form you're violating and why buys you the ability to break the rule on purpose instead of by accumulated accident.
+**Normalisation** means storing each fact in exactly one place and joining tables to bring facts together. It's taught as a correctness rule and then, once learned, often treated as a religion: every fact in one place, joins everywhere, no exceptions.
 
-## What normal forms actually buy you
+That's the right **default**, but it's a default, not a law. If you know exactly which rule you're breaking and why, you can break it on purpose instead of by accident.
 
-Third normal form's real guarantee is that every non-key column depends on the key, the whole key, and nothing but the key, which in practice means an update to one fact only ever needs to touch one row. Denormalize a customer's name into every order row, and a name change becomes an update across every historical order instead of one row in `customers`. That's not a performance question, it's a correctness one: those denormalized copies will drift out of sync the moment any update path forgets to touch all of them, and now your data is lying to you in a way that's hard to detect.
+## What normalisation actually gives you
+
+Third normal form boils down to one practical promise: updating a fact means touching **one** row.
+
+Copy a customer's name into every order row, and a name change becomes an update across every past order instead of one row in `customers`. That isn't a speed issue; it's a correctness issue. Those copies will drift apart the moment any code path forgets to update all of them, and then your data is quietly wrong.
 
 ```sql
 -- Normalized: one source of truth for the customer's current name
@@ -27,13 +31,19 @@ JOIN customers c ON c.id = o.customer_id
 WHERE o.id = 501;
 ```
 
-## Where the join actually starts to hurt
+## When joins really start to hurt
 
-The honest case for denormalization shows up when a read path needs to join across several tables at high frequency and low latency, and the joined data changes rarely relative to how often it's read: think a product catalog's category name shown on every single product listing view, or an author's display name shown on every post in a feed. Joining is not inherently slow; a well-indexed join on small tables is often faster than people assume. The real trigger is when the join count multiplies (joining five tables to render one row), when one side of the join is enormous and un-indexable for the access pattern, or when the query needs to run at a scale where even a few extra milliseconds per join compounds into a real latency budget problem.
+The genuine case for **denormalising** (deliberately copying data) is a read path that joins several tables very often, needs to be fast, and reads data that rarely changes compared with how often it's read. Think of a category name shown on every product listing, or an author's name shown on every post in a feed.
 
-## Denormalizing on purpose
+Joins aren't slow by nature. A well-indexed join on small tables is often faster than people assume. The real triggers are:
 
-The disciplined version of denormalization keeps the normalized tables as the source of truth and treats the denormalized copy as a derived, rebuildable cache, not a second, independently-updated source of facts.
+- the number of joins multiplying, like five tables joined to draw one row;
+- one side of the join being huge and impossible to index for this query;
+- a query running at such volume that a few extra milliseconds per join add up to a real latency problem.
+
+## Denormalising on purpose
+
+The disciplined way keeps the normalised tables as the source of truth. The copy is treated as a derived, rebuildable cache, not a second source of facts that's updated separately.
 
 ```sql
 ALTER TABLE orders ADD COLUMN customer_name_snapshot text;
@@ -49,18 +59,31 @@ END;
 $$ LANGUAGE plpgsql;
 ```
 
-Note this specific example is actually a case where you *want* the drift — `customer_name_snapshot` on a historical order should reflect the name at the time of purchase, not update forever. That distinction (a point-in-time snapshot vs. a live-synced cache) is worth making explicit in the column name and the code, because the two look identical in the schema but behave completely differently, and conflating them is where most "denormalization bugs" actually come from.
+There's a twist here, though. For a past order, you might actually **want** the copy to stay as it was. The name on an old invoice should show the name at the time of purchase, not keep changing forever. So there are two different things that look identical in the schema:
+
+- a **snapshot**, frozen at a point in time;
+- a **live cache**, kept in sync.
+
+Make the difference obvious in the column name and the code. Mixing the two up is where most "denormalisation bugs" really come from.
 
 ## A practical rule of thumb
 
-Normalize by default, and only denormalize a specific column or table once you can point to the actual query that's slow, the actual join that's expensive at your real data volume, and a plan for how the denormalized copy stays correct: trigger, application-level write-through, or an accepted eventual-consistency window via a background job. Denormalization adopted as a blanket strategy up front, before any of that is known, tends to produce a schema with sync bugs and no measured benefit to show for the risk.
+Normalise by default. Only denormalise a particular column or table once you can point to three things:
 
-## A worked failure mode
+1. the actual query that's slow;
+2. the actual join that's expensive at your real data volume;
+3. how the copy will stay correct: a trigger, a write-through in the application, or an agreed delay handled by a background job.
 
-An orders table stores `customer_email` copied from users. Emails change; receipts go to ghosts. A trigger was "going to be added later." The opposite failure: a 5-way join on every page view of a hot path that could have stored a snapshot of the shipping address at purchase time (which must not change). The failure is denormalizing mutable facts without an update policy, or normalizing historical snapshots that are facts-in-time. Snapshot what must freeze; join what must stay live; document which is which.
+Denormalising across the board up front, before you know any of that, usually gives you sync bugs and no measured benefit.
 
-## When this is the wrong tool
+## A real way this goes wrong
 
-Third-normal-form purity is the wrong tool for a high-volume read model you can rebuild. Denormalization is the wrong tool for the source of truth of balances. Do not cache joins in the write path without a rebuild plan. Normalize by default; denormalize with an owner and a refresh story.
+An orders table stores `customer_email` copied from the users table. Users change their email, and receipts go to old addresses. A trigger "was going to be added later".
 
-A second, quieter failure is operational: the idea is copied from a talk into a path that has no rollback, no owner, and no metric that would show the invariant breaking. For "Normalization vs Pragmatic Denormalization", that usually means a Friday deploy with production as the first realistic test. Write down the user-visible symptom, the invariant, and the revert before you scale the pattern. If revert is a data rewrite, you do not have a revert. You have a project. Practice the failure in staging with production-sized data at least once, or you will practice it on customers.
+The opposite mistake happens too: a five-table join on every view of a busy page, when the shipping address should simply have been copied onto the order at purchase time. It must never change anyway.
+
+Both mistakes come from the same confusion: copying facts that change without a plan to update them, or joining live data for facts that should be frozen. Snapshot what must freeze, join what must stay current, and write down which is which.
+
+## When each is the wrong choice
+
+Strict normalisation is the wrong tool for a high-volume read model you can rebuild from scratch. Denormalisation is the wrong tool for the source of truth for balances. Don't cache joins in the write path without a way to rebuild them. Normalise by default; when you denormalise, give the copy an owner and a refresh plan.

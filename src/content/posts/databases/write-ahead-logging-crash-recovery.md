@@ -17,7 +17,11 @@ sources:
     url: "https://dl.acm.org/doi/10.1145/128765.128770"
 ---
 
-A database cannot rewrite every dirty page to disk at commit time and still be fast. It writes a sequential **log record** describing the change, flushes that log, then tells the client COMMIT. Pages wander to disk later. After a crash, recovery **redoes** logged work that might not have reached the data files, and **undoes** transactions that never committed. ARIES (Mohan et al.) is the canonical description of this dance; Postgres, InnoDB, and a long list of engines are cousins of that design.
+A database can't write every changed page to its exact place on disk each time you commit; that would be far too slow. So it cheats, safely. It writes a short **log record** describing the change, makes sure that record is on disk, and only then tells you "committed". The actual table pages are written to disk later, whenever convenient.
+
+If the machine crashes, recovery reads the log and **redoes** committed work that hadn't reached the table files yet, and **undoes** anything from transactions that never committed. ARIES (Mohan and others) is the classic description of this process, and Postgres, InnoDB and many other engines are relatives of that design.
+
+Think of a shopkeeper who writes every sale in a notebook first and updates the stock shelves later. If the lights go out, the notebook tells them exactly what happened.
 
 ```flow
 {
@@ -84,9 +88,9 @@ A database cannot rewrite every dirty page to disk at commit time and still be f
 }
 ```
 
-## WAL before data, always
+## The log always goes first
 
-The rule is mechanical: a page may not hit stable storage until the log records that protect it are stable. Violate that and a crash can leave a page that reflects a change whose log never made it, or worse, a torn page with no way to reconstruct. Checkpoints exist to bound how far recovery must replay, not to skip the rule.
+The rule is strict: a changed page may not reach disk until the log records protecting it are safely on disk. Break that rule and a crash can leave a page holding a change whose log never made it, or a half-written page with no way to rebuild it. **Checkpoints** exist to limit how much log recovery has to replay. They don't let you skip the rule.
 
 ```text
 commit():
@@ -96,40 +100,48 @@ commit():
   # data pages flush whenever the buffer manager feels like it
 ```
 
-`fsync` (or `fdatasync`, or a group commit that batches many transactions into one flush) is the latency you feel on COMMIT. Turning it off because a benchmark got prettier is how you advertise durability you do not have. `synchronous_commit = off` in Postgres is an explicit, documented lie to the client: use it only when the product owner agrees lost-last-transactions are acceptable.
+That `fsync`, forcing the log onto the physical disk, is the delay you feel when you commit. (Some databases use `fdatasync`, or **group commit**, which flushes many transactions in one go.) Turning it off because a benchmark looked better means promising durability you don't have.
 
-## REDO, UNDO, and why compensation records exist
+In Postgres, `synchronous_commit = off` openly tells the client "committed" before the log is safely on disk. Only use it when the product owner has agreed that losing the last few transactions in a crash is acceptable.
 
-Restart: read the last checkpoint, replay the log forward (REDO) so the heap matches what committed and in-flight transactions had done to pages, then roll back losers (UNDO). ARIES uses compensation log records so undo itself is logged; a crash during crash recovery does not require inventing a third algorithm.
+## Redo, undo, and logging the undo
 
-Partial rollbacks (savepoints) and fine-grained locks are why ARIES was a big deal compared to "undo the whole transaction or nothing with coarse locks." Application developers meet this as "I rolled back a savepoint and the row is visible correctly." Storage engineers meet it as a log that must never be truncated past the oldest dirty page plus in-flight undo.
+On restart, the database finds the last checkpoint and replays the log forwards (**redo**), so the table pages match everything that happened. Then it rolls back transactions that never committed (**undo**).
 
-## Replication is WAL by another name
+ARIES also logs the undo steps themselves, using **compensation log records**. So if the machine crashes again in the middle of recovery, it just carries on; there's no need for a third algorithm.
 
-Physical replication ships the same bytes. Logical replication decodes those bytes into row events. If you do not understand WAL, "replica lag" is a cloud dashboard; if you do, it is "the subscriber has not replayed up to this LSN." Tuning `max_wal_size`, slot retention, and archive_command is capacity planning for the log, not a side quest.
+This is also what makes savepoints and fine-grained locking work. You see it as "I rolled back to a savepoint and the data looks right". Storage engineers see it as a log that can never be trimmed past the oldest unwritten page or an undo still in progress.
 
-When a postmortem says "we lost 3 seconds of writes," ask whether the log was on the same disk as a full table scan, whether fsync was disabled, and whether the cloud volume's flush actually reached media. WAL is only as honest as the storage underneath it.
+## Replication is the same log
+
+**Physical replication** ships those same log bytes to a replica. **Logical replication** decodes them into row changes. If you don't understand the WAL, "replica lag" is just a number on a cloud dashboard. If you do, it means "the replica hasn't replayed the log up to this position yet".
+
+Settings like `max_wal_size`, replication slot retention and `archive_command` are capacity planning for the log, not side quests.
+
+When a postmortem says "we lost 3 seconds of writes", ask three things. Was the log on the same disk as a huge table scan? Was fsync turned off? Did the cloud disk's flush actually reach physical storage? The WAL is only as trustworthy as the storage under it.
 
 ## A worked example
 
-Postgres: `COMMIT` returns after WAL is flushed (depending on `synchronous_commit`). Crash: replay WAL from the last checkpoint. A test: insert, commit, `kill -9`, restart, row still there. Uncommitted data gone. You see why a disk full on WAL stops writes.
+In Postgres, `COMMIT` returns once the WAL is flushed, depending on `synchronous_commit`. After a crash, the database replays WAL from the last checkpoint.
 
-Replicas stream WAL; a lagging replica is a WAL consumer.
+A simple test proves it: insert a row, commit, `kill -9` the database, restart it, and the row is still there, while uncommitted data is gone. You'll also see why a full WAL disk stops all writes.
 
-## Failure modes
+Replicas stream the WAL; a lagging replica is just a slow reader of the log.
 
-`synchronous_commit=off` then a crash losing "committed" from the app's view. WAL on the same failing disk without a story. Checkpoints too rare (long recovery) or too often (IO). Truncating WAL too soon. App assuming fsync of a file it wrote without the DB WAL.
+## Common mistakes
 
-Copying data files without WAL backup.
+- `synchronous_commit=off`, then a crash loses orders the app thought were committed.
+- `fsync=off` to win a benchmark, then a power cut loses "committed" data.
+- WAL on the same failing disk with no backup plan.
+- Checkpoints too rare, so recovery takes ages, or too frequent, so the disk is hammered.
+- Deleting WAL files too early.
+- An app assuming a file it wrote is durable just because the database is.
+- Backing up data files without the WAL needed to make them consistent.
+- Building a home-made WAL in Redis lists and never checkpointing, so recovery replays for hours.
+- Treating the WAL as a business audit log and grepping it for events. It was never meant for that.
 
-## When this is the wrong tool
+## When it's the wrong tool
 
-WAL is not a product audit log (use a table or event store). Do not implement your own WAL for an app that should use a database. In-memory caches do not have WAL unless you built Redis AOF: that is a different durability knob. If you cannot afford fsync latency, you are choosing a durability tier; say so. Object storage versioning is not a WAL.
+The WAL isn't a product audit log; for that, use a table or an event store. Don't write your own WAL for an app that should simply use a database. In-memory caches have no WAL unless you turn on something like Redis's AOF, which is a separate durability setting. Object storage versioning isn't crash recovery for a running database.
 
-## A worked failure mode
-
-An app sets `fsync=off` in Postgres to win a benchmark, then a power loss loses "committed" orders. Another team builds a custom WAL in Redis lists and never checkpoints; recovery replays hours and exceeds the SLA. A third treats the WAL as an audit log and greps it for business events that were never guaranteed stable. The failure is durability as a flag. Know what a commit waits for, test crash recovery, and keep business audit in a table. If you cannot pay fsync, you are choosing a different product promise: write that down.
-
-A WAL is the wrong tool for analytics event history you can rebuild. Do not implement one in the application if a database already offers it. Object-storage versioning is not crash recovery for a running OLTP system. Use the database WAL as intended; use higher-level logs for product-visible history.
-
-A worked anti-pattern: the team ships the architecture, then staffs it like a toy. "Write-Ahead Logging: The Contract Between Crash Recovery and Your Commits" needs boring operations, backups, timeouts, ownership, and a budget for the tax the idea always charges (compaction, replay, dual writes, extra latency, extra types). Unstaffed taxes come due at 2am. Put the tax in the design doc's cost section. If leadership wants the benefit without the tax, the honest answer is a smaller idea, not a heroic on-call rotation.
+If you can't afford the fsync delay, you're choosing a weaker durability promise. That's allowed, but write it down.

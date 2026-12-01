@@ -13,11 +13,13 @@ tags:
   - Data Modeling
 ---
 
-A query with three levels of nested subqueries is technically correct and practically unreadable, by the time you're three parentheses deep, tracking which alias refers to which intermediate result becomes a real cognitive tax, and every reviewer has to reconstruct the query's logic from the inside out. Common table expressions exist to name each step, so the query reads top to bottom in the order you actually reasoned about it.
+A query with three levels of nested subqueries can be perfectly correct and still impossible to read. Three brackets deep, keeping track of which alias means which intermediate result is real mental effort, and every reviewer has to rebuild the logic from the inside out.
 
-## CTEs as readability, not magic
+**Common table expressions** (CTEs) let you name each step, so the query reads top to bottom in the order you actually thought about it.
 
-A `WITH` clause doesn't do anything a subquery couldn't do. It names an intermediate result and lets you reference it, once or several times, in the main query. The value is entirely in structure and readability.
+## CTEs are about readability, not magic
+
+A `WITH` clause does nothing a subquery couldn't. It names an intermediate result so you can refer to it, once or several times, in the main query. The value is all in structure and readability.
 
 ```sql
 WITH high_value_customers AS (
@@ -38,11 +40,11 @@ LEFT JOIN recent_orders r ON r.customer_id = h.customer_id
 GROUP BY h.customer_id, h.lifetime_value;
 ```
 
-One caveat worth knowing per engine: older Postgres versions (before 12) treated every CTE as an optimization fence, materializing it fully before the outer query could push predicates into it. Postgres 12+ will inline a CTE when it's safe to, same as a subquery, unless you force materialization explicitly with `MATERIALIZED` — useful when you deliberately want the CTE computed once rather than potentially re-evaluated per reference.
+One caveat, depending on your database version. Before version 12, Postgres always computed each CTE completely before the main query, which stopped the planner from pushing filters into it. Since version 12, Postgres folds a CTE into the main query when that's safe, just like a subquery. You can still force it to be computed once with `MATERIALIZED`, which is useful when you deliberately want that.
 
-## Where CTEs stop being just readability: recursion
+## Where CTEs become essential: recursion
 
-`WITH RECURSIVE` is the actual feature that subqueries can't replace at all. It lets a query reference its own output, which is exactly what's needed for tree and graph traversal: org charts, category trees, bill-of-materials explosions, or a comment thread's reply structure.
+`WITH RECURSIVE` is the part subqueries can't replace at all. It lets a query refer to its own output, which is exactly what you need to walk trees and graphs: org charts, category trees, bills of materials, or the replies in a comment thread.
 
 ```sql
 WITH RECURSIVE org_chart AS (
@@ -63,11 +65,17 @@ FROM org_chart
 ORDER BY depth, name;
 ```
 
-The anchor query runs once to seed the result. The recursive term then runs repeatedly, each time joining against only the rows produced in the *previous* iteration, accumulating into the final result, until an iteration produces zero new rows. This is genuinely a fixed-point computation happening inside SQL, not a loop simulated by the application layer issuing one query per level of depth.
+Here's how it runs:
 
-## Guarding against infinite recursion
+1. The **anchor** query runs once to seed the result: here, the person at the top with no manager.
+2. The **recursive** part then runs again and again. Each time, it joins only against the rows produced by the **previous** round, and adds what it finds to the result.
+3. It stops when a round finds no new rows.
 
-Real hierarchical data occasionally has cycles (a data entry error where an employee is accidentally set as their own manager's manager) and an unguarded recursive CTE on cyclic data will run forever (or until it hits Postgres's default statement timeout). Track the path explicitly and check for revisits:
+So the whole tree is walked inside the database, not by your app sending one query per level.
+
+## Guarding against endless loops
+
+Real hierarchical data sometimes contains loops, for example a data-entry mistake that makes someone their own manager's manager. An unguarded recursive CTE on looped data runs forever, or until it hits the statement timeout. Track the path you've taken and stop when you revisit a node:
 
 ```sql
 WITH RECURSIVE org_chart AS (
@@ -85,14 +93,20 @@ WITH RECURSIVE org_chart AS (
 SELECT * FROM org_chart;
 ```
 
-## When to reach for it versus an adjacency-list library call
+## Recursive query or something else?
 
-For shallow, occasional hierarchy queries, a recursive CTE run directly against the database is simpler and more consistent than fetching flat rows and reconstructing the tree in application code. For very deep or very frequently traversed hierarchies where performance matters more than simplicity, a materialized path or nested-set model (storing the ancestry directly on each row) trades write complexity for read speed: worth it only once profiling shows the recursive query is actually the bottleneck, not by default.
+For shallow, occasional hierarchy queries, a recursive CTE is simpler and more consistent than fetching flat rows and rebuilding the tree in application code.
 
-## A worked failure mode
+For very deep or very frequently walked hierarchies, consider storing each row's ancestry directly, with a **materialised path** or **nested sets**. That makes writes more complex in exchange for faster reads. It's worth it only once profiling shows the recursive query is actually the bottleneck, not by default.
 
-A recursive CTE walks an org chart with no cycle guard. A bad row points a manager at themselves; the query runs until timeout and takes a worker. Another CTE is referenced twice and executed twice in a planner that does not materialize, scanning a large table twice and surprising the author who thought it was a temp table. The failure is recursion without bounds and CTE-as-cache folklore. Use `CYCLE` / path arrays, cap depth, `EXPLAIN`, and `MATERIALIZED` when you mean it.
+## A real way this goes wrong
 
-## When this is the wrong tool
+A recursive CTE walks an org chart with no loop guard. One bad row makes a manager report to themselves, and the query runs until it times out, tying up a worker.
 
-Recursive SQL is the wrong tool for graphs with frequent writes and deep, hot traversals; a graph store or a closure table maintained in the app may be better. A CTE is the wrong tool if a temp table with indexes would be clearer. Do not recurse in the request path on unbounded user-defined trees without a limit. Use CTEs for readability and bounded hierarchy walks you can explain.
+Separately, a CTE is referenced twice and, because the planner didn't materialise it, it runs twice, scanning a big table twice. The author assumed it behaved like a temp table.
+
+The fixes: use the `CYCLE` clause or a path array, cap the depth, check `EXPLAIN`, and use `MATERIALIZED` when you really mean "compute this once".
+
+## When it's the wrong tool
+
+Recursive SQL isn't ideal for graphs that are written to often and walked deeply and constantly; a graph database, or a closure table maintained by the app, may fit better. If a temporary table with indexes would be clearer, use that instead of a CTE. And never run unbounded recursion over user-created trees inside a web request without a limit. Use CTEs for readability, and recursion for hierarchy walks whose size you can bound.

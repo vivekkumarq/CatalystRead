@@ -18,29 +18,50 @@ sources:
     url: "https://www.citusdata.com/blog/"
 ---
 
-Citus is a Postgres extension that adds a **coordinator** and **workers**. You pick a distribution column, Citus hashes it, and each worker stores a subset of shards as ordinary Postgres tables. The pitch is real: keep SQL, keep indexes, keep `COPY`, scale out the data that grew past one primary. The lie to avoid is "it is still one Postgres." Cross-shard joins and transactions have rules.
+**Citus** is a Postgres extension that splits your data across several machines. One server becomes the **coordinator**, which receives queries, and the others become **workers**, which hold the data.
 
-## Table types are the design
+You pick a **distribution column**. Citus hashes it, and each worker stores some of the shards as ordinary Postgres tables.
 
-**Distributed tables** are sharded on a key (`tenant_id` is the usual SaaS pattern). **Reference tables** are replicated to every worker so joins to small dimension data stay local. **Local tables** live only on the coordinator. If you distribute `orders` on `customer_id` and `order_items` on `order_id`, you have created a distributed join problem. If both use `customer_id`, colocated joins can run per worker.
+The pitch is real: you keep SQL, indexes and `COPY`, and you can grow past what one primary server can hold. The trap is believing "it's still just one Postgres". Joins and transactions that cross shards come with rules.
+
+## Table types are the real design
+
+- **Distributed tables** are split by a key; `tenant_id` is the usual choice for SaaS apps.
+- **Reference tables** are copied to every worker, so joins to small lookup tables stay local.
+- **Local tables** live only on the coordinator.
+
+The key choice matters for joins. If you distribute `orders` by `customer_id` but `order_items` by `order_id`, joining them means shipping data between workers. If both use `customer_id`, matching rows sit on the same worker (**colocated**) and the join runs there.
 
 ```sql
 SELECT create_distributed_table('orders', 'tenant_id');
 SELECT create_reference_table('countries');
 ```
 
-Queries that filter on the distribution column route to one worker. Queries that do not scatter-gather. Aggregates can push down partial aggregates. `ORDER BY` / `LIMIT` without a shard key still touch all shards. `EXPLAIN` on the coordinator is mandatory; an app that assumes coordinator CPU is free will discover the coordinator is a bottleneck.
+A query that filters on the distribution column goes to just one worker. A query that doesn't has to ask every worker and combine the answers (**scatter-gather**). Aggregates can be partly computed on each worker. But `ORDER BY` with `LIMIT` and no shard key still touches every shard.
+
+Always check `EXPLAIN` on the coordinator. An app that assumes coordinator CPU is free will find the coordinator becomes the bottleneck.
 
 ## Transactions and foreign keys
 
-Single-shard transactions (all rows the same tenant) behave like Postgres. Multi-shard writes use 2PC. Foreign keys from a distributed table to a reference table work; foreign keys across arbitrary distributed tables often do not, or only in colocated cases. Unique constraints must include the distribution column. That last sentence is how "email is globally unique" becomes a product argument, not a `UNIQUE(email)` you copy from the monolith schema.
+- **Single-shard transactions**, where every row belongs to the same tenant, behave just like normal Postgres.
+- **Multi-shard writes** use two-phase commit.
+- **Foreign keys** from a distributed table to a reference table work. Foreign keys between arbitrary distributed tables often don't, or only when colocated.
+- **Unique constraints must include the distribution column.**
 
-`COPY` and autovacuum still exist per worker. You inherited N Postgres operational planes. Autovacuum settings, bloat, and `ANALYZE` are per shard table. A single huge tenant on one shard is not solved by Citus; it is a hotspot, same as any hash shard.
+That last rule is how "email must be unique across everyone" stops being a simple `UNIQUE(email)` copied from your old schema and becomes a product discussion.
+
+`COPY` and autovacuum still happen on each worker. In effect, you now run N Postgres servers: autovacuum settings, bloat and `ANALYZE` are per shard table. And Citus doesn't fix one enormous tenant on one shard; that's a hotspot, as with any hash sharding.
 
 ## When Citus is the right Postgres
 
-Multi-tenant apps with a strict tenant key, real-time analytics where you can pre-aggregate per shard, and teams that already know Postgres. Wrong: a social graph with unpredictable joins, or a workload that needs SERIALIZABLE across all tenants every request.
+It suits:
 
-Managed Hyperscale / Cosmos DB for PostgreSQL (the Azure Citus offering) and self-hosted Citus share the model. Design the distribution key as if you will never change it: resharding is a project. Start with tenant_id, reference-table the rest of the small stuff, and ban cross-tenant joins in the application.
+- multi-tenant apps with a strict tenant key;
+- real-time analytics you can pre-aggregate per shard;
+- teams that already know Postgres well.
 
-Read the Citus SQL reference for what is supported, not a conference demo. Then take your top 20 queries and mark each as single-shard or scatter. If most are scatter, you bought a coordinator for a warehouse-shaped job; a columnar warehouse might be cheaper than sharded row Postgres.
+It doesn't suit a social graph with unpredictable joins, or a workload that needs SERIALIZABLE transactions across every tenant on every request.
+
+Azure's managed offering, Cosmos DB for PostgreSQL (formerly Hyperscale (Citus)), and self-hosted Citus share the same model. Design your distribution key as if you'll never change it, because resharding is a project. Start with `tenant_id`, make the other small tables reference tables, and don't allow cross-tenant joins in the application.
+
+Read the Citus SQL reference for what's actually supported, not a conference demo. Then take your 20 most important queries and mark each one "single shard" or "scatter". If most are scatter, you've bought a coordinator for a warehouse-shaped job, and a columnar warehouse might be cheaper than sharded row-based Postgres.

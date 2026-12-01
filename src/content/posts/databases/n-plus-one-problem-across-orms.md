@@ -13,9 +13,11 @@ tags:
   - Backend
 ---
 
-Every ORM, from ActiveRecord to Django's ORM to Hibernate to Prisma, produces the same bug in the same shape, because it's not a bug in any specific library. It's the natural consequence of letting object access patterns silently trigger database queries. You loop over a collection, touch a related object on each item, and each touch fires its own round trip. One query becomes N+1 queries, and it's invisible in code review because the code reads like ordinary object access, not like a loop full of database calls.
+Every ORM, whether ActiveRecord, Django's ORM, Hibernate or Prisma, produces the same bug in the same shape. It isn't a bug in any one library. It's what naturally happens when touching a field on an object can quietly run a database query.
 
-## What it actually looks like
+You loop over a list, touch a related object on each item, and each touch makes its own trip to the database. One query becomes N+1 queries. It slips through code review because the code looks like ordinary object access, not a loop full of database calls.
+
+## What it looks like
 
 ```python
 # Django, but structurally identical in every ORM
@@ -24,7 +26,9 @@ for order in orders:
     print(order.customer.name)  # 1 query per order — N additional queries
 ```
 
-The code is correct and readable, which is exactly the problem. Nothing about `order.customer.name` signals "this hits the database." At 10 orders this is invisible in local testing. At 10,000 orders in production, it's 10,001 round trips where one join would have worked, and the latency shows up as a page that mysteriously gets slower as a specific list grows, not as an obvious error. What actually hits the database is the query log made visible:
+The code is correct and readable, and that's exactly the problem. Nothing about `order.customer.name` says "this hits the database". With 10 orders you'll never notice it locally. With 10,000 orders in production it's 10,001 round trips where one join would have done, and it shows up as a page that mysteriously gets slower as one particular list grows, not as an error.
+
+Here's what the database actually sees:
 
 ```sql
 -- One query for the list
@@ -36,13 +40,15 @@ SELECT id, name FROM customers WHERE id = 2;
 -- ...repeated once per order, N times
 ```
 
-### Why it survives code review
+### Why it keeps getting past reviewers
 
-The reason this pattern keeps shipping isn't carelessness, it's that the fix lives in a different layer than the bug. The loop looks fine on its own; the problem is only visible if you already know that `.customer` is a lazy-loaded relation, which requires either reading the ORM's query log or already being burned by this exact pattern once. Query logging in development (`django-debug-toolbar`, Rails' `bullet` gem, Hibernate's `show_sql`, or just turning on your ORM's SQL logging locally) is the single highest-leverage habit here, because it turns an invisible problem into an obvious one. A request log showing 200 nearly-identical queries is unmissable in a way the source code isn't.
+It isn't carelessness. The cause lives in a different place from the code that triggers it. The loop looks fine; you only see the problem if you already know `.customer` is **lazy-loaded** (fetched on first touch). That means reading the ORM's query log, or having been burned before.
 
-## The actual fix: eager loading
+So turn on query logging during development. Use `django-debug-toolbar`, Rails' `bullet` gem, Hibernate's `show_sql`, or simply your ORM's SQL logging. It's the single most useful habit here, because it makes the invisible obvious: a request log with 200 nearly identical queries is impossible to miss in a way the source code never is.
 
-Every mainstream ORM has a mechanism to fetch the related data in a fixed number of additional queries, typically one extra query using `WHERE id IN (...)`, or a single join, instead of one per row.
+## The fix: load related data up front
+
+Every mainstream ORM can fetch related data in a fixed number of extra queries instead of one per row. That's **eager loading**: usually either one extra `WHERE id IN (...)` query, or a single join.
 
 ```python
 # Django: one extra query total, not one per order
@@ -56,22 +62,26 @@ Order.where(status: 'pending').includes(:customer).each do |order|
 end
 ```
 
-`select_related` (and Rails' `.includes` in its join form) generates a single SQL join. Some ORMs also offer a batched-fetch mode. A separate `WHERE id IN (...)` query instead of a join, which is preferable when the relation is one-to-many and a join would multiply row counts unnecessarily; know which one your ORM's eager-loading call actually produces, because they have different performance characteristics on large relations.
+`select_related`, and Rails' `.includes` in its join form, produces a single SQL join. Some ORMs offer a batched mode instead: a separate `WHERE id IN (...)` query. That's better for one-to-many relations, where a join would repeat the parent row for every child. Know which one your ORM's call actually produces, because they behave very differently on large relations.
 
 ## When eager loading isn't enough
 
-Eager loading everything by default has its own cost: fetching relations you don't actually render on every request adds real overhead. The pattern that scales is loading relations deliberately per code path: list views load only the fields the list actually shows, detail views eager-load what the detail page needs, and nothing is fetched by default just because the model has a relation defined. This also means N+1 bugs tend to reappear whenever a template or serializer is extended to show one more related field, so the query log check belongs in the review process for any change that touches a loop over a collection, not just as a one-time audit.
+Eager-loading everything by default has its own cost: you fetch related data you never display. The approach that scales is loading relations deliberately per page. List pages load only what the list shows, detail pages load what the detail page needs, and nothing is fetched just because a relation exists on the model.
 
-## Catching it before production
+It also means N+1 bugs tend to come back whenever someone adds "just one more related field" to a template or serializer. So checking the query log belongs in the review of any change that loops over a collection, not just a one-off audit.
 
-The durable fix isn't vigilance, it's automation: tools like Rails' `bullet` gem or Django's `select_related`-detection linters raise the alarm in development or CI the moment a lazy load happens inside a loop, which catches the pattern at the point it's introduced instead of after it's degraded a production page for months.
+## Catch it before production
 
-## A worked failure mode
+The lasting fix is automation, not vigilance. Tools like Rails' `bullet`, or Django linters that spot missing `select_related`, raise an alarm in development or CI the moment a lazy load happens inside a loop. That catches the problem when it's introduced, not after it has slowed a production page for months.
 
-A list page loads 50 orders; each lazily loads customer and 20 lines. 1,000 queries, p99 2s. The ORM dashboard looks "fine" because each query is 2ms. A naive `join fetch` then cartesian-products lines and customers and allocates a 200MB graph. The failure is lazy defaults plus unmeasured pages. Log query count per request, use a batch IN / dataloader, or a dedicated query with aggregation. Fix the page, not a global EAGER that destroys other endpoints.
+## A real way this goes wrong
 
-## When this is the wrong tool
+A list page loads 50 orders, and each one lazily loads its customer and 20 line items: about 1,000 queries and a 2-second p99. The ORM dashboard looks "fine" because each query takes only 2 ms.
 
-Micro-optimizing the ORM is the wrong tool when the page should not load 50 full graphs. An ORM is the wrong layer for a reporting cube. Do not "solve N+1" by prefetching the entire database. Use explicit queries for list endpoints and keep the ORM for simple CRUD.
+Someone then adds one big `join fetch`, which multiplies line items by customers and builds a 200 MB object graph in memory. That's a different disaster.
 
-A worked anti-pattern: the team ships the architecture, then staffs it like a toy. "The N+1 Problem Across ORMs, and How to Actually Fix It" needs boring operations: backups, timeouts, ownership, and a budget for the tax the idea always charges (compaction, replay, dual writes, extra latency, extra types). Unstaffed taxes come due at 2am. Put the tax in the design doc's cost section. If leadership wants the benefit without the tax, the honest answer is a smaller idea, not a heroic on-call rotation.
+The fixes: log the number of queries per request, use batched `IN` queries or a dataloader, or write one dedicated query that does the aggregation. Fix that page. Don't switch the whole app to "always eager", which breaks other endpoints.
+
+## When the ORM isn't the right place to fix it
+
+If the page shouldn't be loading 50 full object graphs at all, tuning the ORM won't help; change what the page asks for. An ORM is also the wrong tool for a reporting cube. Don't "solve" N+1 by pre-loading the whole database. Use explicit queries for list endpoints, and keep the ORM for simple create-read-update-delete.

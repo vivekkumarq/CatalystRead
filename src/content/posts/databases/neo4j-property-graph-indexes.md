@@ -18,11 +18,15 @@ sources:
     url: "https://neo4j.com/docs/cypher-manual/current/query-tuning/"
 ---
 
-A property graph is nodes, relationships, labels, and key-value properties. Neo4j will still table-scan if you treat it like a document pile. Indexes in recent Neo4j are named types (**RANGE**, **TEXT**, **POINT**, **LOOKUP**) and they exist so Cypher can start from a **node set of known size** instead of walking the store.
+A **property graph** is made of nodes, relationships between them, labels on nodes (like `:User`), and key-value properties on both. Neo4j is built for this, but it will still scan everything if you treat it like a pile of documents.
 
-## Start from a label + property, not from the whole graph
+Recent Neo4j versions have several named index types: **RANGE**, **TEXT**, **POINT** and **LOOKUP**. They exist so a Cypher query can start from a **small, known set of nodes** instead of walking the whole store.
 
-The default lookup indexes let the planner find nodes by label and relationships by type. That is not enough for `MATCH (u:User {email: $e})`. You want a uniqueness or RANGE/TEXT index on `User(email)`. Without it, the planner may filter every `:User`. Relationship property indexes exist too, but most models keep queryable attributes on nodes and keep relationship types selective (`FOLLOWS` versus a generic `RELATED`).
+## Start from a label plus a property, not the whole graph
+
+The default **lookup** indexes let the planner find nodes by label and relationships by type. That's not enough for `MATCH (u:User {email: $e})`. For that you want a uniqueness constraint, or a RANGE or TEXT index, on `User(email)`. Without one, the planner may check every `:User` node.
+
+You can index relationship properties too, but most models keep the attributes you query on nodes, and keep relationship types specific (`FOLLOWS` rather than a generic `RELATED`).
 
 ```cypher
 CREATE CONSTRAINT user_email IF NOT EXISTS
@@ -32,20 +36,30 @@ EXPLAIN MATCH (u:User {email: $e})-[:FRIEND]->(f)
 RETURN f.name;
 ```
 
-`EXPLAIN` / `PROFILE` show whether you got `NodeIndexSeek` or `NodeByLabelScan`. The second is how "graphs are slow" stories start.
+`EXPLAIN` and `PROFILE` show which you got. `NodeIndexSeek` means the index was used; `NodeByLabelScan` means every node with that label was checked, which is how "graphs are slow" stories begin.
 
 ## Dense nodes and supernodes
 
-Indexes do not save you from a celebrity node with millions of relationships. Traversing `:FOLLOWS` off a megahub is a dense-node problem: relationship chain walking dominates. Modeling tricks include sharding relationships by type/date (`FOLLOWS_2026`), intermediate nodes, or not storing the high-degree edge in the OLTP graph at all.
+Indexes won't save you from a celebrity node with millions of relationships. Following `:FOLLOWS` out of such a hub means walking a huge chain of relationships; that's the **dense node** problem.
 
-TEXT indexes (and full-text indexes) are for search, not for equality of emails. POINT indexes are for spatial predicates. Using RANGE for everything is simpler until tokenization matters.
+Modelling tricks help:
+
+- Split relationships by type or date, like `FOLLOWS_2026`.
+- Add intermediate nodes.
+- Don't store the high-degree edge in the transactional graph at all.
+
+Use the right index type for the job. TEXT indexes, and full-text indexes, are for searching text, not for exact matches on emails. POINT indexes are for location queries. Using RANGE for everything is simpler, until tokenisation matters.
 
 ## Transactions and consistency
 
-Neo4j's clustered offering (Causal Clustering / later architecture) gives causal consistency for reads if you use bookmarks. An index is updated transactionally with the node; you should not see a committed node missing from a unique index. What you will see is planner surprises after you add an index: a new constraint can change a working query's plan. Treat indexes as schema, reviewed like migrations.
+Neo4j's clustered setup (Causal Clustering, and the architecture that replaced it) gives you causally consistent reads if you pass **bookmarks** between requests. Indexes update in the same transaction as the node, so you should never see a committed node missing from a unique index.
 
-Do not index every property "just in case." Write amplification and store size are real. Index the predicates in the top queries, plus uniqueness that the domain requires.
+What you **will** see are planner surprises after adding an index: a new constraint can change the plan of a query that used to work fine. Treat indexes as schema, and review them like migrations.
 
-Graphs shine when the **join is the data**: variable-length paths, pattern matching, fraud rings. If every query is `WHERE id = ?` with no path, a relational PK lookup is simpler. If every query is an unindexed property filter across a label, you built a slower Postgres.
+Don't index every property "just in case". Extra writes and storage size are real costs. Index the conditions your top queries use, plus the uniqueness rules your domain actually requires.
 
-Read the operations manual on index types, then `PROFILE` the five Cypher queries that hit production. The first operator in the plan is the whole conversation.
+## When a graph is the right tool
+
+Graphs shine when **the relationships are the data**: variable-length paths, pattern matching, spotting fraud rings. If every query is `WHERE id = ?` with no path to follow, a relational primary key lookup is simpler. If every query filters an unindexed property across a whole label, you've built a slower Postgres.
+
+Read the operations manual on index types, then `PROFILE` the five Cypher queries that run most in production. The first step in each plan tells you almost everything.

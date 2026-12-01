@@ -13,15 +13,17 @@ tags:
   - PostgreSQL
 ---
 
-The SQL standard defines four isolation levels, and most engineers can recite their names without being able to say what actually breaks at each one. That gap matters because the default isolation level in your database (READ COMMITTED for Postgres and SQL Server, REPEATABLE READ for MySQL's InnoDB) is a real trade-off someone made on your behalf, and leaving it at the default without understanding what it permits means you're accepting anomalies you may not know exist.
+The SQL standard defines four **isolation levels**: how much one running transaction is shielded from others. Most engineers can name all four without being able to say what actually goes wrong at each.
 
-## The three classic anomalies
+That gap matters, because your database's default is a trade-off someone made for you. Postgres and SQL Server default to READ COMMITTED; MySQL's InnoDB defaults to REPEATABLE READ. Leaving the default in place without understanding it means accepting problems you may not know exist.
 
-**Dirty reads** happen when a transaction reads data written by another transaction that hasn't committed yet. If that other transaction rolls back, you've made a decision based on data that never actually existed. Only READ UNCOMMITTED allows this, and in practice almost nobody runs at that level: Postgres doesn't even implement it distinctly, silently upgrading it to READ COMMITTED.
+## The three classic problems
 
-**Non-repeatable reads** happen when you read a row twice in the same transaction and get different values because another transaction committed a change in between. READ COMMITTED allows this; REPEATABLE READ prevents it by giving your transaction a consistent snapshot for its duration.
+**Dirty read.** You read data another transaction has written but not yet committed. If that transaction then rolls back, you made a decision based on data that never really existed. Only READ UNCOMMITTED allows this, and almost nobody uses it. Postgres doesn't even implement it separately; it quietly treats it as READ COMMITTED.
 
-**Phantom reads** happen when a range query returns different *rows* on a second execution, not just different values in existing rows, but new rows that satisfy the predicate. REPEATABLE READ prevents non-repeatable reads but, per the standard, still permits phantoms. Postgres's actual implementation of REPEATABLE READ is stricter than the standard requires and blocks phantoms too, which is a good example of why you should verify behavior against your specific engine's docs rather than the SQL standard alone.
+**Non-repeatable read.** You read the same row twice in one transaction and get different values, because someone else committed a change in between. READ COMMITTED allows this. REPEATABLE READ prevents it by giving your transaction one consistent snapshot for its whole life.
+
+**Phantom read.** You run the same range query twice and get different **rows**: not changed values, but new rows that now match your filter. By the standard, REPEATABLE READ still allows phantoms. Postgres's REPEATABLE READ is stricter than the standard requires and blocks them too. It's a good reminder to check your own database's documentation, not just the standard.
 
 ```sql
 -- Session A
@@ -35,11 +37,15 @@ INSERT INTO tickets (status) VALUES ('open');
 SELECT count(*) FROM tickets WHERE status = 'open';  -- still returns 5 in Postgres
 ```
 
-## SERIALIZABLE and what it actually costs
+## SERIALIZABLE, and what it really costs
 
-SERIALIZABLE guarantees that the outcome of concurrent transactions is equivalent to running them one at a time in some order. It's the only level that prevents write skew. The anomaly where two transactions each read a value, each make a decision based on it, and both write, producing a result neither would have produced if it had known about the other. A classic example is two doctors both checking that at least one of them is on call before both going off duty simultaneously, because each check was individually valid against the state each transaction saw.
+SERIALIZABLE guarantees that running transactions side by side gives the same result as running them one after another in some order. It's the only level that prevents **write skew**.
 
-Postgres implements SERIALIZABLE using SSI (Serializable Snapshot Isolation) rather than locking everything, which means it detects conflicts and aborts one of the transactions with a serialization failure rather than blocking. That has a direct implication for application code: at SERIALIZABLE, you must be prepared to catch a serialization error and retry the transaction. If your code doesn't have retry logic, running at SERIALIZABLE will just produce user-facing errors under load instead of the anomalies you were trying to avoid.
+Write skew is when two transactions each read something, each make a decision based on it, and each write. The combined result is one neither would have produced if it had known about the other.
+
+The classic example: a hospital rule says at least one doctor must be on call. Two doctors both check, both see the other is still on call, and both go off duty at the same moment. Each check was valid on its own; together they broke the rule.
+
+Postgres implements SERIALIZABLE with **SSI** (Serializable Snapshot Isolation). Instead of locking everything, it watches for conflicts and cancels one of the transactions with a serialization error. That has a direct consequence for your code: at SERIALIZABLE, you **must** catch that error and retry the whole transaction. Without retry logic, SERIALIZABLE just turns the anomalies you were avoiding into errors users see under load.
 
 ```sql
 BEGIN ISOLATION LEVEL SERIALIZABLE;
@@ -48,16 +54,21 @@ COMMIT;
 -- On error: SQLSTATE 40001, serialization_failure — retry the whole transaction
 ```
 
-## Picking a level deliberately
+## Choosing a level on purpose
 
-For most CRUD workloads, READ COMMITTED is genuinely fine because individual statements are short and the anomalies it permits rarely matter at that grain. The cases that need something stronger are usually narrow: financial balance checks, inventory decrements, anything with a read-modify-write pattern where two concurrent instances of the same logic could both pass their check and both act. For those, either use SERIALIZABLE with retry logic, or sidestep isolation levels entirely with an explicit `SELECT ... FOR UPDATE` to lock the specific rows you're about to modify, often simpler to reason about than transaction-wide isolation guarantees.
+For most CRUD work, READ COMMITTED really is fine. Statements are short, and the problems it allows rarely matter at that scale.
 
-## A worked failure mode
+The cases that need more are usually narrow: balance checks, stock decrements, anything that reads a value, decides, and writes it back, where two copies of the same code could both pass the check and both act. For those, you have two good options:
 
-Two tickets decrement inventory at READ COMMITTED. Both read 1, both write 0, both sell. A later switch to SERIALIZABLE without retry loops causes random user-facing failures. The failure is an invariant enforced only in application memory. Use a single UPDATE ... WHERE quantity >= 1, a version column, or serializable with retry. Name the anomaly you fear (lost update, write skew) and pick the cheapest control that prevents it.
+- Use SERIALIZABLE **with retry logic**.
+- Skip isolation levels and lock exactly the rows you're about to change with `SELECT ... FOR UPDATE`. This is often simpler to reason about.
 
-## When this is the wrong tool
+## A real way this goes wrong
 
-SERIALIZABLE everywhere is the wrong tool for a read-heavy catalog. Isolation lore is the wrong fix for missing unique constraints. Do not raise isolation to hide race conditions you can express as one statement. Use stronger isolation when the business rule spans multiple reads and writes you cannot make atomic otherwise.
+Two buyers check out the last item at READ COMMITTED. Both read a stock of 1, both write 0, and both orders go through, so you've sold one item twice. The team then switches everything to SERIALIZABLE without adding retries, and users start seeing random errors.
 
-Copy-paste from an internal success is still a failure mode. The last team had different traffic, a different datastore, and six months of scars. "Transaction Isolation Levels and the Anomalies They Allow" should be adopted with the scars attached: the dashboard they wished they had, the migration they feared, the incident that made the rule. If those artifacts are missing, you are adopting a slide. Spend a day interviewing the last on-call before you spend a quarter implementing their diagram.
+The real problem was a rule enforced only in application memory. Better options: a single `UPDATE ... WHERE quantity >= 1` that checks and changes in one step, a version column, or SERIALIZABLE with retries. Name the problem you're worried about (lost update, write skew), then pick the cheapest control that prevents it.
+
+## When raising isolation isn't the answer
+
+SERIALIZABLE everywhere is the wrong move for a read-heavy product catalogue. Isolation levels can't stand in for a missing unique constraint. And don't raise isolation to hide a race condition you could write as one atomic statement. Use stronger isolation when a business rule really does span several reads and writes that you can't make atomic any other way.

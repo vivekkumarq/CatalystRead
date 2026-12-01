@@ -13,11 +13,13 @@ tags:
   - Query Optimization
 ---
 
-There's a specific, recognizable moment in a lot of SQL codebases: a correlated subquery, or a self-join with an inequality condition, computing something like "this row's rank within its group" or "the running total up to this row." It usually works, it's usually slow, and it's usually replaceable with a window function in a fraction of the code and often an order of magnitude less work for the planner, because a window function computes its result in a single pass over data the engine has already grouped and sorted, instead of re-scanning the table once per row.
+Many SQL codebases have a familiar moment: a correlated subquery, or a table joined to itself with a `>` condition, to work out something like "this row's rank within its group" or "the running total so far". It usually works, it's usually slow, and it can usually be replaced with a **window function**: far less code, and often ten times less work for the database.
 
-## The core idea: aggregate without collapsing rows
+Why the speed-up? A window function computes its result in one pass over data the database has already grouped and sorted. The old approach re-scans the table once for every row.
 
-A regular aggregate with `GROUP BY` collapses many rows into one. A window function computes an aggregate-like value *per row*, using a defined "window" of related rows, without reducing the row count at all. That distinction is the whole feature.
+## The core idea: summarise without collapsing rows
+
+A normal aggregate with `GROUP BY` squashes many rows into one. A window function computes a summary value **for each row**, using a defined "window" of related rows, and leaves the number of rows unchanged. That's the whole idea.
 
 ```sql
 SELECT
@@ -28,11 +30,11 @@ SELECT
 FROM orders;
 ```
 
-Every row keeps its identity, but now also carries an aggregate computed over its partition (here, all of that customer's orders). No self-join, no subquery, no `GROUP BY` collapsing the order-level detail you still need in the output.
+Every order row stays as it was, but now also carries the customer's lifetime total, calculated over all of that customer's orders (its **partition**). No self-join, no subquery, and no `GROUP BY` throwing away the order details you still need.
 
-## Ranking, without the self-join
+## Ranking without the self-join
 
-Ranking rows within a group used to mean a self-join counting how many rows in the same group have a higher value: quadratic in the worst case and painful to read. `ROW_NUMBER`, `RANK`, and `DENSE_RANK` replace that entirely:
+Ranking rows within a group used to mean joining the table to itself and counting how many rows in the same group had a bigger value. That's slow in the worst case and painful to read. `ROW_NUMBER`, `RANK` and `DENSE_RANK` replace it:
 
 ```sql
 SELECT
@@ -43,7 +45,13 @@ SELECT
 FROM orders;
 ```
 
-`RANK` leaves gaps after ties (1, 1, 3), `DENSE_RANK` doesn't (1, 1, 2), and `ROW_NUMBER` breaks ties arbitrarily but guarantees uniqueness, useful for deduplication, which is one of the most common practical uses of a window function in production: keep only the latest row per key.
+The three differ only in how they handle ties:
+
+- `RANK` leaves gaps after a tie: 1, 1, 3.
+- `DENSE_RANK` doesn't: 1, 1, 2.
+- `ROW_NUMBER` breaks ties arbitrarily but always gives unique numbers.
+
+That uniqueness makes `ROW_NUMBER` great for removing duplicates, one of the most common real-world uses: keep only the newest row for each key.
 
 ```sql
 -- Deduplicate: keep only the most recent row per email
@@ -59,9 +67,9 @@ WHERE id IN (
 );
 ```
 
-## Running totals and moving averages: the frame clause
+## Running totals and moving averages: the frame
 
-`OVER (PARTITION BY ... ORDER BY ...)` alone gives you a running aggregate up to the current row by default, but the explicit frame clause is what lets you control exactly which rows are included: critical for moving averages.
+`OVER (PARTITION BY ... ORDER BY ...)` on its own gives a running total up to the current row by default. The **frame clause** lets you choose exactly which rows count, which is what you need for moving averages.
 
 ```sql
 SELECT
@@ -74,11 +82,11 @@ SELECT
 FROM daily_revenue;
 ```
 
-`ROWS BETWEEN 6 PRECEDING AND CURRENT ROW` defines a 7-row frame ending at the current row. A rolling 7-day average with no subquery, no join, and no application-side loop. Swap `ROWS` for `RANGE` when you want the frame defined by value proximity rather than row count, which matters when your rows aren't evenly spaced (gaps in daily data, for instance).
+`ROWS BETWEEN 6 PRECEDING AND CURRENT ROW` means "this row and the six before it": a rolling 7-day average with no subquery, no join and no loop in your app. Use `RANGE` instead of `ROWS` when you want the frame defined by values rather than row counts. That matters when rows aren't evenly spaced, like daily data with missing days.
 
-### LAG and LEAD: comparing a row to its neighbor
+### LAG and LEAD: comparing a row with its neighbour
 
-Comparing a row to the previous or next row in an ordered sequence (day-over-day change, time between consecutive events for the same user) is another pattern that used to require a self-join on a computed row number.
+Comparing a row with the one before or after it (day-over-day change, or time between one user's events) used to need a self-join on a computed row number. Now it's one function:
 
 ```sql
 SELECT
@@ -88,16 +96,18 @@ SELECT
 FROM daily_revenue;
 ```
 
-## Why this matters beyond convenience
+## Why it matters beyond saving typing
 
-Beyond being less code, window functions genuinely execute better: the engine sorts and partitions the data once and computes the windowed values in that single pass, whereas the equivalent self-join or correlated subquery typically forces repeated scans or joins proportional to the row count. If you're writing a query with `GROUP BY` just to compute a value you then join back to the ungrouped rows, that's almost always a window function that hasn't been recognized as one yet.
+Window functions really do run better. The database sorts and partitions the data once and computes everything in that single pass, while a self-join or correlated subquery usually means repeated scans that grow with the number of rows.
 
-## A worked failure mode
+Here's a handy sign: if you're writing a `GROUP BY` only to join the result back onto the ungrouped rows, that's almost certainly a window function nobody recognised yet.
 
-`ROW_NUMBER() OVER (PARTITION BY user ORDER BY ts DESC)` is used to pick latest rows, but the query lacks a filter on `rn = 1` in an outer query, so the UI still shows everything and is just slower. Another window omits `PARTITION BY` and ranks globally, assigning rank 1 to a single user. `EXPLAIN` shows a sort of the whole table every request. The failure is windows as decoration. Filter after ranking, partition on the entity, and materialize a "latest" table if this is the hot path.
+## A real way this goes wrong
 
-## When this is the wrong tool
+Someone uses `ROW_NUMBER() OVER (PARTITION BY user ORDER BY ts DESC)` to pick each user's latest row, then forgets the outer `WHERE rn = 1`. The screen still shows every row, just more slowly. Another query leaves out `PARTITION BY`, so it ranks across all users and only one user gets rank 1. `EXPLAIN` shows the whole table being sorted on every request.
 
-Window functions are the wrong tool for graph traversal. They can be the wrong tool if a `DISTINCT ON` (Postgres) or a grouped `max` plus join is simpler. Do not window a billion-row table on each page view. Use them for analytic shapes (running totals, latest-n, gaps) you can bound.
+The fixes: filter after ranking, partition by the thing you're grouping on, and if this is a hot path, keep a pre-computed "latest" table.
 
-When this pattern is stretched past its assumptions, the first outage looks like a mysterious performance cliff instead of a design limit. "Window Functions Every Developer Should Know" fails that way when traffic mix, data shape, or team skill does not match the blog that sold the approach. Keep a kill switch: feature flag, smaller blast radius, or an older path that still works. Measure the thing the idea claims to improve, not a vanity graph. If you cannot name a workload where you would refuse to use it, you have not finished the design.
+## When to use something else
+
+Window functions aren't for walking graphs. In Postgres, `DISTINCT ON`, or a grouped `max` plus a join, is sometimes simpler. Don't run a window over a billion-row table on every page view. Use them for analytic questions (running totals, latest N, gaps between events) over data whose size you can control.

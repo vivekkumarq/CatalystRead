@@ -13,11 +13,11 @@ tags:
   - Software Engineering
 ---
 
-The ORM-versus-raw-SQL debate usually gets argued as a philosophy, when it's really a per-query decision that depends on what the query needs to do. Most CRUD operations are genuinely well served by an ORM. Some queries fight the ORM's abstraction hard enough that raw SQL is not just faster to write, it produces a plan the database can actually optimize well, and knowing which is which up front saves a rewrite later.
+The "ORM or raw SQL?" debate is usually argued as a philosophy. It's really a decision you make per query, based on what that query needs to do. Most everyday create-read-update-delete work suits an ORM well. Some queries fight the ORM so hard that raw SQL is not only quicker to write but also gives the database a plan it can optimise properly. Knowing which is which up front saves you a rewrite later.
 
-## Where the ORM is clearly the right call
+## Where the ORM is clearly right
 
-Simple CRUD (fetch a record by ID, insert a row, update a handful of fields, delete with a straightforward condition) is exactly what an ORM is good at, and writing it as raw SQL buys nothing but more code to maintain and more surface area for SQL injection if parameterization is done by hand instead of automatically.
+Simple CRUD is exactly what an ORM is good at: fetch a record by id, insert a row, update a few fields, delete with a simple condition. Writing that as raw SQL buys you nothing but more code to maintain, and more risk of SQL injection if you build queries by hand instead of letting the ORM handle parameters.
 
 ```python
 # This is the right level of abstraction — no reason to hand-write SQL
@@ -26,11 +26,13 @@ order.status = 'shipped'
 order.save()
 ```
 
-The ORM also earns its keep on anything involving object identity and relationships in application logic (building up a domain object, validating it, and persisting it as a unit) because that's genuinely a different job than "run this query," and hand-writing SQL for it just re-implements what the ORM already does correctly.
+ORMs also shine when your code works with objects and their relationships: build up a domain object, validate it, and save it as one unit. That's a different job from "run this query", and hand-writing SQL for it just re-implements what the ORM already does correctly.
 
 ## Where the ORM starts fighting you
 
-The tell that a query belongs in raw SQL is when you're chaining ORM methods to coax out a query shape the query builder wasn't designed to produce: deeply nested aggregations, window functions, `CASE` expressions inside a `SELECT`, recursive CTEs, or multi-table joins with conditional aggregation. At that point you're often writing more code, in a less familiar dialect (the ORM's query DSL), to produce SQL you could write directly and immediately verify with `EXPLAIN`.
+The sign a query belongs in raw SQL is when you're chaining ORM methods to coax out a shape the query builder wasn't designed for: deeply nested aggregations, window functions, `CASE` expressions inside a `SELECT`, recursive CTEs, or multi-table joins with conditional sums.
+
+At that point you're often writing more code, in a less familiar language (the ORM's query builder), to produce SQL you could have written directly and checked straight away with `EXPLAIN`.
 
 ```sql
 -- Window function + conditional aggregation:
@@ -47,11 +49,18 @@ WHERE status = 'completed'
 GROUP BY customer_id, date_trunc('month', created_at);
 ```
 
-Reporting and analytics queries are the most common home for raw SQL in an otherwise ORM-heavy codebase, precisely because they tend to need exactly this kind of SQL feature that maps poorly onto an object-relational abstraction built around fetching and persisting rows.
+Reports and analytics are where raw SQL most often lives in an otherwise ORM-heavy codebase, because they need exactly these SQL features, which don't map well onto a tool built for loading and saving rows.
 
-## The middle ground most teams miss
+## The middle ground many teams miss
 
-Most ORMs let you drop to raw SQL for one query while staying inside the framework: Django's `.raw()` or `connection.cursor()`, ActiveRecord's `find_by_sql`, Prisma's `$queryRaw`, SQLAlchemy's `text()`. This is usually a better default than a hard binary choice, because it means the bulk of the codebase stays in the ORM's normal, well-tested query path, and only the handful of queries that genuinely need it drop into SQL, with the escape hatch used sparingly and locally rather than becoming the whole architecture.
+Most ORMs let you write raw SQL for one query while staying inside the framework:
+
+- Django: `.raw()` or `connection.cursor()`
+- ActiveRecord: `find_by_sql`
+- Prisma: `$queryRaw`
+- SQLAlchemy: `text()`
+
+That's usually better than an all-or-nothing choice. Most of the codebase stays on the ORM's normal, well-tested path, and only the few queries that really need it drop into SQL, used sparingly and locally.
 
 ```python
 # Prisma: staying in the framework's transaction and typing while using raw SQL
@@ -64,16 +73,18 @@ result = await prisma.query_raw(
 )
 ```
 
-## A rule that actually scales
+## A rule that scales
 
-Default to the ORM for anything shaped like fetch-mutate-persist a single entity or a simple filtered list, because readability and safety win there and performance is rarely the bottleneck. Reach for raw SQL the moment a query needs a feature the ORM's builder doesn't model well, or the moment you catch yourself checking `EXPLAIN` on ORM-generated SQL more than once for the same query, at that point, writing it directly is both less code and more honest about what's actually being asked of the database.
+Default to the ORM for anything shaped like "fetch one thing, change it, save it", or a simple filtered list. Readability and safety win there, and performance is rarely the bottleneck.
 
-## A worked failure mode
+Switch to raw SQL as soon as a query needs a feature the ORM's builder doesn't handle well, or the moment you catch yourself checking `EXPLAIN` on the ORM's generated SQL for the same query more than once. At that point, writing it directly is both less code and more honest about what you're asking the database to do.
 
-A reporting endpoint is built with ORM loops because "we do not write SQL." It times out. Someone pastes a 200-line query into the codebase with no name, no EXPLAIN, and string-concatenated filters. SQL injection returns. The line is: ORM for CRUD with clear relations; SQL for set-based reads you can EXPLAIN, in a repository function with bound parameters and a test. The failure is ideology either way.
+## A real way this goes wrong
 
-## When this is the wrong tool
+A reporting endpoint is built with loops over ORM objects because "we don't write SQL here". It times out. Then someone pastes a 200-line SQL query into the codebase with no name, no `EXPLAIN`, and filters glued in by string concatenation, and SQL injection is back.
 
-Raw SQL is the wrong default for inserting a user row. An ORM is the wrong tool for a recursive graph walk you already wrote well in SQL. Do not generate dynamic SQL from user columns without a whitelist. Draw the line per query shape, not per team's identity.
+The sensible line is: the ORM for CRUD with clear relationships; SQL for set-based reads you can `EXPLAIN`, inside a named repository function, with bound parameters and a test. Ideology in either direction is the mistake.
 
-A worked anti-pattern: the team ships the architecture, then staffs it like a toy. "Raw SQL vs ORM: Where to Draw the Line" needs boring operations, backups, timeouts, ownership, and a budget for the tax the idea always charges (compaction, replay, dual writes, extra latency, extra types). Unstaffed taxes come due at 2am. Put the tax in the design doc's cost section. If leadership wants the benefit without the tax, the honest answer is a smaller idea, not a heroic on-call rotation.
+## When each is the wrong choice
+
+Raw SQL is the wrong default for inserting a user row. An ORM is the wrong tool for a recursive graph walk you've already written well in SQL. Never build dynamic SQL from user-chosen column names without an allow-list. Draw the line by the shape of each query, not by your team's identity.

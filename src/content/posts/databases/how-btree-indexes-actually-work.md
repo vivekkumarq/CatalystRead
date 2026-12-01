@@ -13,7 +13,9 @@ tags:
   - Indexing
 ---
 
-Every relational database engineer has typed `CREATE INDEX` a hundred times without ever looking at what actually gets built underneath. That's fine most of the time: until a query that should take milliseconds takes seconds, and the only way to reason about why is to understand the structure the planner is walking through. Almost every general-purpose index you've created, unless you explicitly reached for something else, is a B-tree (technically a B+tree in most implementations), and its shape explains both its strengths and its blind spots.
+Most of us have typed `CREATE INDEX` a hundred times without ever looking at what gets built. That's fine until a query that should take milliseconds takes seconds. Then the only way to understand why is to know the structure the database is walking through.
+
+Unless you deliberately asked for something else, almost every index you've created is a **B-tree** (strictly, a B+tree in most databases). Its shape explains both what it's great at and where it falls down.
 
 ```flow
 {
@@ -73,9 +75,16 @@ Every relational database engineer has typed `CREATE INDEX` a hundred times with
 
 ## The shape of the tree
 
-A B-tree is not a binary tree with extra steps. Each node holds many keys (often hundreds, depending on key size and page size) and many children, not just two. That branching factor is the whole point: it keeps the tree shallow. A table with 10 million rows might only need a tree four or five levels deep, so a lookup means four or five page reads regardless of table size, not the `log2(n)` comparisons you'd expect from a binary tree.
+A B-tree isn't a binary tree with extra steps. Each node holds **many** keys, often hundreds depending on key and page size, and points to many children, not just two. That wide branching is the whole point: it keeps the tree shallow.
 
-In a B+tree specifically, which is what Postgres, MySQL's InnoDB, and SQL Server all use for standard indexes, only the leaf nodes store the actual row pointers: internal nodes exist purely to route the search. Leaf nodes are also linked together, left to right, which is why range scans are efficient: once you find the start of the range, you walk the linked leaves instead of re-traversing the tree from the root each time.
+A table with 10 million rows might need a tree only four or five levels deep. So a lookup reads four or five pages, whatever the table size, instead of the dozens of comparisons a binary tree would need.
+
+Postgres, MySQL's InnoDB and SQL Server all use the B+tree version for normal indexes. Two details matter:
+
+- Only the **leaf** nodes (the bottom level) point to actual rows. The nodes above them just guide the search, like signposts.
+- The leaves are linked to each other, left to right.
+
+That second detail is why range queries are fast. Once you find where the range starts, you walk along the linked leaves instead of climbing back up to the root for every row.
 
 ```sql
 -- This benefits enormously from a B-tree index on created_at
@@ -86,9 +95,13 @@ WHERE created_at BETWEEN '2025-01-01' AND '2025-01-31'
 ORDER BY created_at;
 ```
 
-## Why column order in composite indexes matters
+## Why column order matters in a multi-column index
 
-A composite index on `(customer_id, created_at)` is a single tree keyed on the concatenation of those columns, sorted first by `customer_id`, then by `created_at` within each `customer_id`. That means the index is genuinely useful for `WHERE customer_id = ?`, for `WHERE customer_id = ? AND created_at > ?`, and for ordering within a customer, but it's nearly useless for `WHERE created_at > ?` alone, because rows for that date range are scattered across every branch of the tree. The prefix rule isn't a database quirk; it's a direct consequence of how the keys are sorted and stored.
+An index on `(customer_id, created_at)` is one tree, sorted first by `customer_id`, then by `created_at` within each customer. It's like a phone book sorted by surname, then first name.
+
+So it's useful for `WHERE customer_id = ?`, for `WHERE customer_id = ? AND created_at > ?`, and for sorting one customer's orders by date. But it's nearly useless for `WHERE created_at > ?` on its own, because matching rows are scattered across every customer's section of the tree, just as a phone book doesn't help you find everyone named "Rahul".
+
+This "leftmost prefix" rule isn't a database quirk; it follows directly from how the keys are sorted.
 
 ```sql
 CREATE INDEX idx_orders_customer_date
@@ -101,20 +114,32 @@ SELECT * FROM orders WHERE customer_id = 42 AND created_at > '2025-06-01';
 SELECT * FROM orders WHERE created_at > '2025-06-01';
 ```
 
-## Where B-trees stop being the right tool
+## Where B-trees are the wrong tool
 
-B-trees excel at equality and range queries on ordered scalar data, but they're the wrong structure for other access patterns. Full-text search needs an inverted index (GIN in Postgres). Nearest-neighbor lookups on vectors need something like HNSW or IVF. Array containment queries ("does this array contain X") also want GIN, because a B-tree can't efficiently index a value that isn't a single scalar sitting in a fixed position. Reaching for a B-tree on these workloads gets you a sequential scan disguised as an index scan, which is worse than no index at all because it hides the real cost.
+B-trees are excellent for "equals" and "between" queries on ordinary sortable values. They're the wrong structure for other kinds of question:
 
-## Practical implications
+- **Full-text search** needs an inverted index (GIN in Postgres).
+- **Nearest-neighbour search on vectors** needs something like HNSW or IVF.
+- **"Does this array contain X?"** also wants GIN, because a B-tree can't index a value that isn't a single item in a fixed position.
 
-Two things follow directly from the structure. First, maintenance cost is real: every insert or update that touches an indexed column can trigger a page split, which is why bulk-loading data is often faster with indexes dropped and rebuilt afterward rather than maintained incrementally. Second, bloat is a leaf-node problem: deleted or updated rows leave gaps that autovacuum (or an equivalent process) has to reclaim, and a heavily updated table with five indexes pays that cost on every one of them, not just the primary key. Treating the index as a tree you're actively maintaining, rather than a magic lookup table, turns both of those behaviors from mysterious slowdowns into predictable, plannable costs.
+Forcing a B-tree onto these gives you what amounts to a full scan dressed up as an index scan. That's worse than no index, because it hides the real cost.
 
-## A worked failure mode
+## What this means day to day
 
-A query filters `WHERE lower(email) = $1` while the index is on `email`. Seq scan. Someone adds 12 indexes "to be safe," every write updates all of them, and autovacuum never catches up. A leading-wildcard `LIKE '%foo'` still cannot use the btree. The failure is indexing the expression you do not write, and treating indexes as free. Index the predicate you run, include columns for index-only scans when it pays, and drop unused indexes from `pg_stat_user_indexes`.
+Two practical things follow from the structure.
 
-## When this is the wrong tool
+**Indexes cost something on every write.** Each insert or update that touches an indexed column may have to split a page. That's why big bulk loads are often faster if you drop the indexes, load, and rebuild them afterwards.
 
-A btree is the wrong tool for full-text search, for high-cardinality JSON soup you always scan, and for columns you never filter. Do not index boolean flags that are 95% false without a partial index. Hash indexes are a niche. Understand btrees when you have range and equality lookups; pick other access methods when the query is not that.
+**Bloat lives in the leaves.** Deleted or updated rows leave gaps that autovacuum, or your database's equivalent, has to clean up. A busy table with five indexes pays that cost on all five, not just the primary key.
 
-A worked anti-pattern: the team ships the architecture, then staffs it like a toy. "How B-Tree Indexes Actually Work" needs boring operations: backups, timeouts, ownership, and a budget for the tax the idea always charges (compaction, replay, dual writes, extra latency, extra types). Unstaffed taxes come due at 2am. Put the tax in the design doc's cost section. If leadership wants the benefit without the tax, the honest answer is a smaller idea, not a heroic on-call rotation.
+Think of an index as a tree you're constantly maintaining, not a magic lookup table, and both of these turn from mysterious slowdowns into costs you can plan for.
+
+## A real way this goes wrong
+
+A query filters on `WHERE lower(email) = $1`, but the index is on `email`, so the database scans the whole table. Someone adds 12 indexes "to be safe", every write now updates all twelve, and autovacuum can't keep up. And `LIKE '%foo'`, with the wildcard at the start, still can't use a B-tree.
+
+The fixes: index the exact expression you query (here, `lower(email)`), include extra columns when an index-only scan is worth it, and drop indexes that `pg_stat_user_indexes` shows are never used.
+
+## When not to reach for a B-tree
+
+Don't use one for full-text search, for messy JSON you always scan anyway, or for columns you never filter on. Don't index a true/false flag that's 95% false without making it a partial index. Hash indexes are a niche tool. B-trees are the answer when your queries are "equals" and "range" lookups; for anything else, pick a different kind of index.
