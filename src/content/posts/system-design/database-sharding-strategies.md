@@ -12,19 +12,19 @@ tags:
   - Distributed Systems
 ---
 
-Sharding splits one logical database across multiple physical instances because a single machine eventually runs out of disk, memory, or write throughput no amount of vertical scaling fixes. The mechanics are less important than the shard key: get that wrong and every other decision inherits the problem.
+**Sharding** means splitting one database across several machines. You do it when a single machine runs out of disk, memory or write capacity, and a bigger machine is no longer enough. How the split works matters less than one decision: the **shard key**, the column that decides which machine each row lives on. Get that wrong and every later decision inherits the problem.
 
-## Picking a Shard Key
+## Choosing a shard key
 
-The shard key determines which shard owns a row, and it has to satisfy two competing needs: even distribution across shards, and co-locating data that gets queried together.
+A good shard key does two things that pull against each other. It spreads data evenly across shards, and it keeps data that's queried together on the same shard.
 
-- **Hash-based**: `shard = hash(user_id) % N`. Distributes evenly, but range queries ("all orders this week") now have to fan out to every shard, since sequential IDs land on effectively random shards.
-- **Range-based**: shard by ranges of the key (users A-M on shard 1, N-Z on shard 2; or by date range). Range queries stay on one shard, but distribution can be wildly uneven. A viral signup spike or a skewed key distribution concentrates load on one shard.
-- **Directory-based**: a lookup table maps key to shard explicitly. Most flexible (you can rebalance by moving individual entries) but the directory itself becomes a dependency every query pays for, and a scaling bottleneck if not cached aggressively.
+- **Hash-based:** `shard = hash(user_id) % N`. Data spreads evenly, but range queries like "all orders this week" have to ask every shard, because consecutive ids land on effectively random shards.
+- **Range-based:** split by ranges of the key, like users A to M on shard 1 and N to Z on shard 2, or by date. Range queries stay on one shard, but the load can be very uneven. A sudden signup surge, or a key that isn't spread out, piles everything onto one shard.
+- **Directory-based:** a lookup table records which shard each key lives on. It's the most flexible, since you can move individual entries to rebalance, but every query now depends on that table, and it becomes a bottleneck unless it's heavily cached.
 
-## The Query That Breaks First
+## The query that breaks first
 
-Sharding is invisible until a query needs data from more than one shard. Joins across shards don't exist at the database level. They have to be done in application code, fetching from each shard and merging, which is slower and loses the transactional guarantees a single-database join gets for free.
+You don't notice sharding until a query needs data from more than one shard. The database can't join across shards, so your application has to fetch from each one and stitch the results together. That's slower, and you lose the transaction safety a normal join gives you for free.
 
 ```python
 # What used to be one SQL JOIN becomes application-level fan-out
@@ -36,39 +36,38 @@ def get_order_with_customer(order_id):
     return merge(order, customer)
 ```
 
-This is why shard key selection is really a question about your access patterns, not your data model: pick a key that keeps the queries you run *often* on one shard, and accept that the queries you run *rarely* pay the fan-out cost.
+So picking a shard key is really about how your data is used, not how it's modelled. Choose a key that keeps your most frequent queries on one shard, and accept that rare queries will have to visit several.
 
-## Resharding Is the Expensive Part
+## Resharding is the expensive part
 
-Choosing wrong doesn't fail immediately: it fails at the next capacity wall, when you need to go from N shards to N+M and redistribute data live, without downtime, while writes keep landing. Two approaches:
+A bad choice doesn't fail on day one. It fails at the next capacity wall, when you need to go from N shards to more and move data around live, with no downtime, while writes keep coming in. Two ways to handle it:
 
-1. **Pre-split more shards than you need on day one** (e.g., 4096 logical shards mapped many-to-one onto a handful of physical databases), so growth means moving logical shards between physical hosts. No key remapping, just relocation.
-2. **Dual-write during migration**: write to old and new shard layouts simultaneously, backfill history, verify parity, then cut reads over, operationally heavier but works when pre-splitting wasn't planned for.
+1. **Create far more shards than you need from the start.** For example, use 4,096 logical shards spread over a handful of physical databases. Growing then means moving whole logical shards to new machines, not recalculating where every key goes.
+2. **Write to both layouts during the move.** Send writes to the old and new layouts at once, copy over the history, check they match, then switch reads to the new one. It's more work to run, but it works when you didn't plan ahead.
 
-## A Rule of Thumb
+## A rule of thumb
 
-Don't shard until a single primary genuinely can't keep up: read replicas, better indexing, and caching solve most scaling problems more cheaply than a sharded topology, which trades every cross-shard operation's simplicity for horizontal headroom. When you do shard, spend more design time on the key than on the mechanism; the mechanism is a solved problem, the key is specific to your queries.
+Don't shard until a single primary truly can't keep up. Read replicas, better indexes and caching solve most scaling problems more cheaply. Sharding gives you room to grow, but every operation that crosses shards gets harder. When you do shard, spend your design time on the key, not the mechanism. The mechanism is a solved problem; the key depends entirely on your queries.
 
 ## A worked example
 
-Hash-shard users by `user_id` into 16 logical shards mapped to 4 physical DBs. Directory table (or consistent hash) maps id → shard. A request never joins across shards; a "user's orders" query is on the user's shard. Reshard: split logical shards by moving a subset with dual-write then cutover.
+Users are hashed by `user_id` into 16 logical shards on 4 physical databases. A directory table, or a consistent hash, maps each id to its shard. No request ever joins across shards: "show this user's orders" runs entirely on that user's shard. To grow, you split logical shards by moving a few at a time, writing to both places and then cutting over.
 
-Hot key: a celebrity user_id. You add a special shard or cache.
+The awkward case is a hot key, like a celebrity whose account gets enormous traffic. You might give it its own shard, or put a cache in front.
 
-## Failure modes
+## Common mistakes
 
-Sharding on a low-cardinality column. Cross-shard transactions as if they were local. Auto-increment IDs without a generator. Changing the hash function without a migration. Secondary indexes that need scatter-gather on every search. Global uniqueness without a coordinator.
+- Sharding on a column with only a few values, so most rows land on the same shard.
+- Sharding by `created_at`, so today's shard takes every write and melts.
+- Treating cross-shard transactions as if they were local.
+- Using auto-increment ids without a central id generator, so ids clash.
+- Changing the hash function without migrating the data.
+- Searches on other columns that have to ask every shard, every time.
+- Needing globally unique values, like usernames, with no coordinator to enforce them.
+- ORMs quietly making a round trip to every shard.
+- Joining across shards in the app with huge `IN (...)` lists.
+- Leaving resharding for "later", with no plan.
 
-ORMs that hide N-shard round trips.
+## When it's the wrong tool
 
-## When this is the wrong tool
-
-Vertical scaling and partitioning inside one instance come first. Read replicas may fix read load without sharding. Sharding is the wrong tool for a 50 GB database. If the access pattern is "scan everything," a warehouse or search index is better. Multi-tenant DBs with one tenant per shard only if tenants are large; tiny tenants should share. Do not shard to look like a FAANG interview.
-
-## A worked failure mode
-
-Shard key is `created_at`; today's shard melts. Cross-shard joins are done in the app with huge IN lists. Resharding is "later." The failure is a key that does not spread writes and no rebalance plan. Pick a high-cardinality key that matches access, and practice splits.
-
-Sharding is the wrong tool before indexes and replicas. It is misery for multi-entity transactions. Stay unsharded until a metric says you must.
-
-When this pattern is stretched past its assumptions, the first outage looks like a mysterious performance cliff instead of a design limit. "Database Sharding Strategies That Survive Growth" fails that way when traffic mix, data shape, or team skill does not match the blog that sold the approach. Keep a kill switch: feature flag, smaller blast radius, or an older path that still works. Measure the thing the idea claims to improve, not a vanity graph. If you cannot name a workload where you would refuse to use it, you have not finished the design.
+Try a bigger machine and partitioning inside one database first. Read replicas may fix read load without any sharding. A 50 GB database doesn't need sharding. If your queries scan everything, a data warehouse or search index fits better. One tenant per shard only makes sense for large tenants; small ones should share. And don't shard because it's what big tech companies do. Stay unsharded until a real metric says you must.

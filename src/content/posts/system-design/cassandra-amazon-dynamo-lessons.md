@@ -20,31 +20,37 @@ sources:
     url: "https://www.allthingsdistributed.com/files/amazon-dynamo-sosp2007.pdf"
 ---
 
-Facebook's inbox search needed to write a lot, survive datacenter mishaps, and stay online when a replica was down. Avinash Lakshman and Prashant Malik described Cassandra in 2010 as a decentralized store that borrowed Amazon Dynamo's membership and replication ideas and married them to a Bigtable-style data model. If you only remember "Cassandra is AP," you will mis-tune quorum and then blame the database.
+Facebook's inbox search needed a database that could take a huge number of writes, survive data-centre problems, and stay online when a copy of the data was unavailable. In 2010, Avinash Lakshman and Prashant Malik described **Cassandra**, which borrowed Amazon Dynamo's ideas for spreading and copying data and combined them with a Bigtable-style data model.
+
+If all you remember is "Cassandra is AP", you'll tune it wrong and then blame the database.
 
 ## Dynamo's ring, Cassandra's columns
 
-Dynamo showed that **consistent hashing** plus virtual nodes lets you add capacity without reshuffling the whole keyspace, and that **sloppy quorum** with hinted handoff keeps writes accepted when the "right" replica is sick. Cassandra kept the token ring and gossip membership. Keys hash to tokens; each key lives on `RF` successive nodes on the ring. There is no leader for a row in the Dynamo sense: any replica can coordinate a request.
+Dynamo showed two useful things. First, **consistent hashing** with virtual nodes lets you add machines without reshuffling every key. Second, **sloppy quorum** with **hinted handoff** keeps accepting writes even when the "right" replica is sick: another node holds the write and passes it on later.
 
-The data model is not a blob KV. Rows have column families; columns are name/value pairs ordered by name, which made inbox search and later time-series patterns natural. That is why Cassandra looks like a distributed map of sorted maps, not like Redis.
+Cassandra kept the ring and the gossip protocol servers use to learn about each other. Each key is hashed to a position on the ring and stored on the next `RF` nodes (RF is the replication factor, the number of copies). No single server leads a row; any replica can coordinate a request.
 
-## Tunable consistency is a client choice, not a slogan
+The data model isn't a simple key-to-blob store. Rows hold columns, stored as name-value pairs sorted by name. That suited inbox search, and later time-series data, very well. It's why Cassandra looks like a distributed map of sorted maps rather than something like Redis.
 
-A read or write specifies a consistency level: `ONE`, `QUORUM`, `LOCAL_QUORUM`, `ALL`. Dynamo's insight was `R + W > N` for overlapping quorums. Cassandra operators still get this wrong in two directions. Setting everything to `ONE` maximizes availability and maximizes the chance that a client reads a value another client never saw. Setting everything to `ALL` makes a single slow replica your p99.
+## Consistency is a setting you choose per request
+
+Every read or write says how many replicas must respond: `ONE`, `QUORUM` (a majority), `LOCAL_QUORUM`, or `ALL`. Dynamo's key insight was the rule `R + W > N`: if the replicas you read from and the replicas you wrote to must overlap, every read sees the latest write.
+
+Operators still get this wrong both ways. Everything at `ONE` gives the best availability, and also the best chance of reading something another client never saw. Everything at `ALL` means one slow replica decides your slowest response times.
 
 ```text
 N = 3, W = QUORUM, R = QUORUM  →  overlapping majority, last-write-wins per cell
 N = 3, W = ONE,    R = ONE     →  hinted handoff and read repair become load-bearing
 ```
 
-Conflict resolution is last-write-wins with client timestamps (and later server-side timestamps). That is not CRDTs. Clock skew can resurrect an old column. Application-level timestamps and idempotent writes matter more here than in a linearizable SQL store.
+Conflicts are settled by "last write wins", using timestamps that clients set (and later, servers). That's not a smart merge. If clocks disagree, an older value can come back to life. Sensible timestamps and writes that are safe to repeat matter much more here than in a regular SQL database.
 
-## What the paper's architecture implies on-call
+## What the design means when you're on call
 
-**Commit log + memtable + SSTables** is the LSM path. Compaction is not a background courtesy; it is how reads stay cheap. If compaction cannot keep up, you pay with tombstone storms and unbounded read latency. A failure mode Dynamo's original shopping-cart paper did not have to foreground the same way.
+- **Writes go to a commit log and an in-memory table, then into sorted files on disk** (SSTables). This is the LSM-tree approach. Merging those files (**compaction**) isn't optional housekeeping; it's what keeps reads cheap. If compaction falls behind, deleted-data markers (tombstones) pile up and reads slow down without limit.
+- **Gossip** spreads information about the ring. A network split that heals with conflicting schemas or ring layouts is a real incident, not a footnote.
+- **Hinted handoff** has a coordinator hold writes for a replica that's down. If hints overflow or the coordinator dies too, you rely on **repair**, a background process that compares replicas and fixes differences. Teams that switch repair off because it's expensive learn why the Dynamo paper spent pages on Merkle trees, the hash trees that make comparing replicas cheap.
 
-**Gossip** spreads ring state. A partition that heals with conflicting schemas or tokens is an ops event, not a theoretical footnote. **Hinted handoff** stores writes for a down replica on a coordinator; if hints overflow or coordinators die, you rely on anti-entropy repair. Teams that disable repair because it is expensive discover why Dynamo spent pages on Merkle trees.
+The 2010 promise still holds: you can scale writes by adding nodes, you can survive losing replicas, and you don't get full transactions for free. **Lightweight transactions**, which run Paxos for a single partition, came later for exactly that reason. Use them for things like "this username must be unique", not as a general transactional workload you wish ran on Spanner.
 
-Cassandra's 2010 claim is still the product claim: you can scale writes by adding nodes, you can survive replica loss, and you will not get serializable transactions as a free gift. Lightweight transactions (Paxos per partition) arrived later for a reason. Use them for uniqueness constraints, not for a general OLTP workload you wish was Spanner.
-
-When you choose Cassandra today, you are choosing Dynamo's availability math plus LSM operational load. Read Lakshman and Malik for the ring and the column API. Read DeCandia et al. for why hinted handoff exists. Then budget for repair, compaction, and the consistency level your product actually meant.
+Choosing Cassandra today means choosing Dynamo's availability maths plus the day-to-day work of an LSM database. Read Lakshman and Malik for the ring and the column model, and DeCandia and colleagues (the Dynamo paper) for why hinted handoff exists. Then plan time for repair, compaction, and choosing the consistency level your product actually needs.

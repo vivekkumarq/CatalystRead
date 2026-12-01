@@ -20,21 +20,31 @@ sources:
     url: "https://lamport.azurewebsites.net/pubs/lamport-paxos.pdf"
 ---
 
-Leslie Lamport's "Paxos Made Simple" is fourteen pages that still show up in design reviews as a talisman. The paper does not give you a database. It specifies how a set of processes can agree on **one value** despite crash-stop failures and arbitrary message delay, as long as a majority of acceptors remain reachable long enough. If you remember only that sentence, you already know more than the slide that says "we use Paxos."
+Leslie Lamport's "Paxos Made Simple" is only fourteen pages, yet people still mention it in design reviews as if it were a lucky charm. The paper doesn't give you a database. It describes how a group of servers can agree on **one value**, even if some of them crash and messages arrive late, as long as a majority stays reachable for long enough.
+
+If you remember just that sentence, you already understand more than a slide that says "we use Paxos".
 
 ## Roles, not machines
 
-The protocol names three roles: **proposers**, **acceptors**, and **learners**. One JVM process usually plays all three. Confusing the roles with "the three nodes in our AZ" is how people invent illegal optimizations. Safety lives in the acceptors' persistent state: the highest prepare they have promised, and the highest-numbered proposal they have accepted.
+The paper talks about three **roles**:
 
-A proposal is a pair `(n, v)` — a ballot number and a value. Ballot numbers must be unique across proposers. Implementations typically pack a node id into the low bits of `n` so two leaders never mint the same ballot.
+- **Proposers** suggest a value.
+- **Acceptors** vote on it.
+- **Learners** find out what was chosen.
 
-## Two phases, one invariant
+Usually one server process plays all three. Mixing up roles with "our three servers" is how people invent shortcuts that aren't allowed. The safety of the whole thing lives in what each acceptor saves to disk: the highest ballot number it has promised to respect, and the highest-numbered proposal it has accepted.
 
-**Phase 1 (prepare).** The proposer sends `prepare(n)` to a majority of acceptors. An acceptor that has not promised a higher ballot replies with the highest-numbered proposal it has already accepted, if any, and promises to ignore smaller ballots. After a majority answers, the proposer must choose a value: if any reply carried an accepted proposal, it is **required** to propose the value from the highest-numbered of those. Only if none did may it pick its own value (the client command).
+A proposal is a pair `(n, v)`: a ballot number and a value. Ballot numbers must never repeat across proposers, so implementations usually build the server's id into the number. Then two leaders can never pick the same one.
 
-**Phase 2 (accept).** The proposer sends `accept(n, v)` to a majority. Acceptors that still honor `n` record `(n, v)`. Once a majority has accepted, `v` is chosen. Learners hear about it via a distinguished learner, extra broadcasts, or by piggybacking on later messages.
+## Two phases and one golden rule
 
-That "must reuse the highest accepted value" rule is the whole safety argument. It is also why a restarting proposer cannot "just propose my write" after a network blip: someone else may already have a chosen value hiding in a majority you have not talked to yet.
+**Phase 1 (prepare).** The proposer sends `prepare(n)` to a majority of acceptors. Each acceptor that hasn't already promised a higher number replies with the highest-numbered proposal it has accepted so far, if any, and promises to ignore anything lower than `n`.
+
+Once a majority replies, the proposer has to choose a value. Here's the golden rule: if any reply included an accepted proposal, it **must** propose the value from the highest-numbered one. Only if no one had accepted anything may it use its own value, like the client's command.
+
+**Phase 2 (accept).** The proposer sends `accept(n, v)` to a majority. Acceptors that are still honouring `n` record `(n, v)`. Once a majority has accepted it, `v` is **chosen**. Learners find out from a designated learner, from extra broadcasts, or from later messages.
+
+That "reuse the highest accepted value" rule is what keeps everything safe. It's also why a proposer that comes back after a network glitch can't just push its own write: another value might already be chosen, sitting on a majority it hasn't heard from yet.
 
 ```text
 Acceptor A: promised=5, accepted=(4, "x=1")
@@ -44,16 +54,20 @@ Acceptor C: promised=3, accepted=(2, "x=0")
 Proposer with n=6 hears A and B: must propose v="x=1"
 ```
 
-## From single-decree to a log
+## From one value to a whole log
 
-Production systems need a sequence of commands. **Multi-Paxos** runs the algorithm once per log slot, with a stable leader that skips Phase 1 after it has established a high ballot. The leader still must run Phase 1 after a failover, because it does not know which slots already have chosen values. etcd-era engineers meet this as "Raft is Paxos with a stronger leader story"; the accept-log is the same species of state.
+Real systems need to agree on a sequence of commands, not one value. **Multi-Paxos** runs the algorithm once for each position in a log, with a stable leader that skips Phase 1 once it has an established high ballot.
 
-What the simple paper will not tell you: how to store acceptor state without lying after a crash, how to garbage-collect chosen slots, how to change membership, or how to serve linearizable reads. Disks that acknowledge before fsync, or "learners" that apply before a majority accept, are not Paxos with extra steps. They are a different protocol that happens to use the same words.
+After a failover, the new leader must run Phase 1 again, because it doesn't know which log positions already have chosen values. If you've worked with etcd, you'll recognise this; Raft is often described as Paxos with a clearer story about leaders, and its log is the same kind of thing.
 
-## Failure modes you will actually page on
+The short paper leaves out a lot that real systems need: how to save acceptor state so a crash doesn't make it lie, how to clean up old log entries, how to add or remove servers, and how to serve reads that are guaranteed up to date. Disks that report "saved" before data is really saved, or learners that act before a majority has accepted, aren't Paxos with extra features. They're a different, broken protocol using the same words.
 
-A proposer that increments ballots on every timeout livelocks the cluster: every competing `prepare` aborts in-flight `accept`s. Randomized backoff is not optional decoration. A majority that spans one rack means the protocol is correct and the service is down. Learners that lag look like "consensus is slow" when the bottleneck is apply, not agreement.
+## Failures you'll actually be paged for
 
-If a design review cannot point to majority quorums, persistent promises, and the value-selection rule, it is not implementing Paxos. It is implementing hope with extra RPCs.
+- **Duelling proposers.** If proposers bump their ballot on every timeout, they keep cancelling each other's work and nothing gets decided. That's called a livelock. Random backoff isn't optional.
+- **A "majority" all in one rack.** The protocol is still correct, but when that rack loses power the service is down.
+- **Slow learners.** Applying the decisions can lag behind, which looks like "consensus is slow" when agreement is fine and applying is the bottleneck.
 
-Read the invariant once, then read your WAL code. The paper is short because the contract is small. Everything else is product.
+If a design can't point to majority quorums, promises saved to disk, and the value-selection rule, it isn't Paxos. It's hope with extra network calls.
+
+Read the core rule once, then read your write-ahead log code. The paper is short because the contract is small; everything else is the product you build around it.

@@ -20,7 +20,9 @@ sources:
     url: "https://raft.github.io/"
 ---
 
-Paxos is famous for being correct and infamous for being hard to teach. Diego Ongaro and John Ousterhout designed Raft so a working engineer could implement leader election, log replication, and safety without a theory seminar. If you run Kubernetes, you already depend on it: etcd's cluster is a Raft group. Consul, CockroachDB's range leases, and a long list of "we replicated this metadata" services sit on the same algorithm.
+When several servers keep copies of the same data, they need a way to agree on what that data is, even when some of them crash. That's called **consensus**. The classic algorithm, Paxos, is correct but famously hard to understand. Diego Ongaro and John Ousterhout designed **Raft** so that an ordinary engineer could build and run it.
+
+You probably already depend on it. If you use Kubernetes, its etcd cluster is a Raft group. Consul, CockroachDB and many other systems use Raft to keep their important metadata in sync.
 
 ```flow
 {
@@ -106,11 +108,13 @@ Paxos is famous for being correct and infamous for being hard to teach. Diego On
 }
 ```
 
-The guarantee is narrow and easy to misuse. Raft agrees on a **sequence of log entries**. It does not make your application linearizable by itself, does not replicate large blobs cheaply, and does not survive a majority of nodes disappearing. Treat it as a replicated state machine for small, critical metadata (membership, configuration, the head of a stream) not as a general database.
+Be clear about what Raft gives you. It makes a group of servers agree on an **ordered list of log entries**, nothing more. It doesn't automatically make your whole application consistent, it isn't a cheap way to copy large files, and it stops working if most of the servers are gone. Think of it as a tool for small, critical data, like who's in the cluster, configuration, or who owns which shard, not as a general-purpose database.
 
-## Terms, logs, and why a leader exists
+## Terms, the log, and why there's a leader
 
-Time is divided into **terms**, monotonically increasing integers. At most one leader is elected per term. Clients send writes to the leader; the leader appends them to its log and ships `AppendEntries` RPCs to followers. An entry is **committed** once a majority of servers have stored it. Only then may the leader apply it to the state machine and acknowledge the client.
+Time is split into **terms**, numbered 1, 2, 3 and so on. Each term has at most one leader.
+
+All writes go to the leader. It adds each write to its log and sends it to the other servers (the **followers**). Once a majority of servers have saved an entry, it's **committed**. Only then does the leader apply it and tell the client "done".
 
 ```text
 Leader log:   [1:set x=1] [1:set y=2] [2:set x=3]
@@ -119,36 +123,40 @@ Follower B:   [1:set x=1] [1:set y=2] [2:set x=3]
                       ^ committed up to index 2 if majority has it
 ```
 
-The safety rule that matters in production: a newly elected leader must have all committed entries from previous terms. Raft enforces this in the election: a candidate only wins if its log is at least as up-to-date as a majority of voters (compared by last-entry term, then index). That rule is why you cannot "just add a blank node and let it become leader" without catching up first.
+One safety rule matters more than the rest: a new leader must already have every committed entry. Raft enforces this during voting. A server only gets your vote if its log is at least as up to date as yours. So you can't add an empty new server and let it become leader before it has caught up.
 
-## Leader election is a timeout, not magic
+## Elections are just timeouts
 
-Followers expect heartbeats. If a follower's election timeout fires, it becomes a candidate, increments its term, votes for itself, and requests votes. Randomized timeouts are not a cute animation in the Raft visualization. They are how the algorithm avoids split votes when several nodes time out together. If you set every node's timeout to the same 150ms in a slow network, you will get flapping elections and a cluster that spends more time campaigning than serving.
+Followers expect regular "I'm alive" messages (heartbeats) from the leader. If a follower hears nothing for a while, it assumes the leader is gone. It starts a new term, votes for itself and asks the others for votes.
 
-Operational translation: election timeout must be several times the typical RPC RTT, and heartbeat interval must be several times smaller than the timeout. Cloud networks with occasional 200ms hiccups need slower timeouts than a rack-local etcd. Tuning this poorly looks like "random leadership changes" in dashboards.
+Each server waits a slightly **random** amount of time before doing this. That randomness isn't decoration; it stops several servers from starting elections at the same moment and splitting the vote. Give every server the same 150 ms timeout on a slow network and the cluster spends more time holding elections than doing work.
 
-## Membership changes are the sharp edge
+In practice: the election timeout should be several times longer than a normal network round trip, and heartbeats several times more frequent than the timeout. A cloud network with occasional 200 ms delays needs longer timeouts than servers in the same rack. Get this wrong and your dashboards show "random leader changes".
 
-The original paper's joint-consensus membership change exists because adding or removing a node changes what "majority" means, and doing it naively can elect two leaders. Most production Raft libraries expose add-voter / remove-voter APIs that implement this carefully. The failure mode you will actually hit is more mundane: a node is replaced with a new disk, rejoins with an empty log, and if you force it into the quorum before it snapshots, you shrink effective durability.
+## Adding and removing servers is the risky part
 
-Snapshots exist so followers do not replay a multi-gigabyte log. If snapshotting is slow or disabled, catch-up never finishes and the cluster cannot replace members. That is an ops problem with a paper-shaped cause.
+Adding or removing a server changes what "a majority" means. Doing it carelessly could let two leaders exist at once, so the paper describes a careful two-step method, and good Raft libraries give you safe add and remove operations.
 
-## What Raft will not save you from
+The problem you're more likely to hit is simpler. A server gets a new, empty disk and rejoins. If you count it toward the majority before it has caught up, you've quietly made your data less safe.
 
-- **Disk not fsynced.** If the implementation acknowledges before the log hits stable storage, a power loss can violate the safety the paper assumes. etcd's wal fsync settings are a production decision, not a default to ignore.
-- **Clock-dependent leases without fencing.** Many databases layer a leader lease on Raft for read locality. A long GC pause can make two processes believe they hold the lease unless you fence with the Raft term or a similar epoch.
-- **Using Raft for bulk data.** Shipping application records through the Raft log turns consensus into your write bottleneck. The usual pattern is: Raft decides the metadata (who owns the shard, where the files live); the bytes go elsewhere.
+To catch up quickly, a new server receives a **snapshot** instead of replaying a huge log from the beginning. If snapshots are slow or turned off, it never catches up, and you can't replace servers at all.
 
-If you need a mental test for a design review: "If I kill the leader and a follower with a slightly shorter log, can a stale value become committed?" If the answer is not an immediate no with a pointer to the up-to-date election rule, the implementation is not Raft, it is a gossip of logs.
+## What Raft won't protect you from
 
-Read the paper's figures for leader election and log matching once. They are clearer than most blog diagrams, and they are the contract your on-call runbook is actually enforcing.
+- **Unsaved disk writes.** If your setup says "saved" before data really reaches the disk (an fsync), a power cut can break the guarantees. In etcd, the disk-sync settings are a real decision, not a default to ignore.
+- **Leases with no fencing.** Some databases give the leader a time-based "lease" so it can serve reads quickly. A long garbage-collection pause can make two servers both think they hold it. Guard against this with the term number or a similar counter.
+- **Pushing bulk data through Raft.** Sending every application record through the log makes consensus your write bottleneck. Usually Raft decides the metadata, such as who owns a shard and where files live, and the actual data goes elsewhere.
 
-## A worked failure mode
+A good question for any design review: "If I kill the leader and a follower that's slightly behind, could an old value end up committed?" The answer should be an immediate no, because of the voting rule above. If it isn't, it's not really Raft.
 
-A three-node Raft is deployed across two AZs with two nodes in one AZ; that AZ outage loses quorum. Disk is slow; leader election flaps. Clients talk to followers without linearizable reads and see stale locks. The failure is topology and read semantics. Quorum across failure domains, fast disks, and named read guarantees.
+The paper's diagrams for elections and log matching are clearer than most blog posts. They're worth reading once.
 
-## When this is the wrong tool
+## A real way this goes wrong
 
-Raft is the wrong tool for a cache you can lose. It is heavy for a single-primary Postgres you already have. Do not implement Raft yourself for an app lock. Use a managed consensus store when you truly need it.
+Someone runs three Raft servers across two availability zones, with two in the same zone. That zone goes down, the majority is gone, and the cluster stops. Slow disks cause constant leader elections. Clients read from followers without asking for up-to-date reads and see old values.
 
-Copy-paste from an internal success is still a failure mode. The last team had different traffic, a different datastore, and six months of scars. "Raft Consensus, Explained for Engineers Who Have to Operate It" should be adopted with the scars attached: the dashboard they wished they had, the migration they feared, the incident that made the rule. If those artifacts are missing, you are adopting a slide. Spend a day interviewing the last on-call before you spend a quarter implementing their diagram.
+The fixes: spread servers so no single failure takes out a majority, use fast disks, and be explicit about which kind of read each client gets.
+
+## When not to use it
+
+Don't use Raft for a cache you can afford to lose. It's overkill if you already have a single-primary Postgres that does the job. And don't write your own Raft just to get a lock for your app; if you really need consensus, use a managed store that already does it.

@@ -19,29 +19,42 @@ sources:
     url: "https://www.rfc-editor.org/rfc/rfc9000"
 ---
 
-TCP plus TLS plus HTTP/2 still pays for a handshake stack that middleboxes ossified and that head-of-line blocking at the TCP layer undid HTTP/2's stream multiplexing. QUIC (Langley and co-authors at Google, then IETF RFC 9000) moves multiplexed streams onto **UDP**, folds **TLS 1.3** into the transport handshake, and encrypts almost everything including sequence numbers in later versions, so the internet's "helpful" boxes cannot "optimize" the protocol to death.
+A normal HTTPS page load stacks three protocols: TCP, then TLS for encryption, then HTTP/2. Each adds handshake round trips before any data flows. On top of that, network boxes along the way (firewalls, NATs, "accelerators") got so used to TCP's exact shape that TCP became almost impossible to change.
 
-## One RTT is the product requirement
+There's another problem. HTTP/2 lets many requests share one connection, but TCP delivers everything in one strict sequence. One lost packet stalls **every** request behind it until it's re-sent. That's called **head-of-line blocking**.
 
-A first connection does TLS 1.3 over QUIC: cryptographic parameters and transport parameters ride together. A returning client can use **0-RTT** application data, with the usual replay caveats TLS already documented. Connection migration (changing source IP when a phone switches from Wi-Fi to cellular) is possible because the connection is identified by a **connection ID**, not by the TCP 4-tuple alone.
+**QUIC** (designed by Langley and others at Google, now the IETF standard RFC 9000) fixes this. It runs its own independent streams on top of **UDP**, builds **TLS 1.3** into its own handshake, and encrypts almost everything, including packet numbers. Since middleboxes can't see inside, they can't "optimise" the protocol into a corner.
+
+## One round trip is the goal
+
+On a first connection, the encryption setup and connection settings travel together in the same packets, so the client can send real data sooner. A returning client can even send data immediately (**0-RTT**), with the same replay risks TLS already documents.
+
+A connection is identified by a **connection ID**, not just the IP-and-port combination. So when your phone moves from Wi-Fi to mobile data and gets a new IP address, the connection can carry on instead of starting over.
 
 ```text
 TCP:  SYN → SYN-ACK → ACK, then TLS, then HTTP
 QUIC: ClientHello + transport params in UDP, server replies, app data sooner
 ```
 
-Loss recovery is per-packet with QUIC's own ACK frames, not TCP SACK bolted on. Streams are independent at the application layer: a lost packet for stream 4 should not stall stream 7 the way TCP's single sequence space stalls HTTP/2. That is the head-of-line fix people actually wanted from HTTP/2.
+QUIC handles lost packets itself, with its own acknowledgements. And streams really are independent: losing a packet for stream 4 doesn't hold up stream 7, unlike HTTP/2 over TCP. That's the head-of-line fix people actually wanted from HTTP/2.
 
-## UDP is a political and operational choice
+## UDP is a practical and political choice
 
-Many corporate networks rate-limit or block UDP except DNS. HTTP/3 therefore needs a fallback to HTTP/2/TLS/TCP. Tuning QUIC on the server means pacing, congestion control (often CUBIC or BBR), and buffering that used to live in the kernel TCP stack. User-space implementations (cronet, quiche, msquic, nginx) become part of your reliability story: a userspace bug is a transport incident.
+Many corporate networks throttle or block UDP except for DNS, so HTTP/3, which runs over QUIC, always needs a fallback to HTTP/2 over TCP.
 
-The SIGCOMM 2017 paper reports Google's deployment numbers: reduced latency, especially on mobile, and the ability to iterate congestion control without waiting for kernel upgrades. That iteration speed is the hidden thesis. TCP congestion control lives in OS images. QUIC lives in the application or a library you ship.
+On the server side, things that used to live in the operating system's TCP stack, like pacing, congestion control (often CUBIC or BBR) and buffering, now live in a library. Implementations such as cronet, quiche, msquic and nginx's become part of your reliability story: a bug in that library is a transport outage.
 
-## What to measure before you flip the flag
+Google's SIGCOMM 2017 paper reports lower latency, especially on mobile, and the ability to improve congestion control without waiting for operating system updates. That speed of change is the hidden point. TCP's congestion control ships with the OS; QUIC's ships with your app or a library you control.
 
-Handshake time, 0-RTT accept rate, UDP block rate from clients, CPU per GB (encryption plus userspace), and tail latency under loss. Packet coalescing and GSO/GRO offloads matter at load-balancer NICs. Connection ID-aware load balancing is required if you terminate QUIC behind L4 balancers that only hash 4-tuples: otherwise a migration or a CID change lands on the wrong machine.
+## What to measure before turning it on
 
-QUIC is not "UDP is faster." UDP has no magic. QUIC is a transport that could evolve because it is encrypted and userspace. If your traffic is long-lived, in-DC, and already on well-tuned TCP, the win may be small. If your users are on lossy mobile networks and you still do three round trips before the first byte of HTML, the paper's motivation is your dashboard.
+- How long handshakes take, and how often 0-RTT is accepted.
+- How many of your users have UDP blocked.
+- CPU used per gigabyte sent, since encryption and the user-space stack cost more.
+- Slowest-request latency when packets are being lost.
 
-Read RFC 9000's invariants and the Google SIGCOMM deployment. Then look at whether your edge already speaks HTTP/3 and whether your health checks still assume TCP RST semantics that QUIC does not have.
+At high volume, network card features that batch packets (packet coalescing, GSO/GRO) matter. And if layer-4 load balancers sit in front of QUIC, they must route by connection ID. Otherwise, when a client changes IP or connection ID, its packets reach the wrong machine.
+
+QUIC isn't "UDP is faster"; UDP has no magic. QUIC matters because, being encrypted and running in user space, it can keep evolving. If your traffic is long-lived, stays inside the data centre and already runs on well-tuned TCP, the gain may be small. If your users are on patchy mobile networks and you still spend three round trips before the first byte of HTML, the paper is describing your dashboard.
+
+Read RFC 9000's core rules and Google's deployment paper. Then check whether your edge already speaks HTTP/3, and whether your health checks assume TCP behaviour, like connection resets, that QUIC doesn't have.

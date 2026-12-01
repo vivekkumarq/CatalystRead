@@ -20,29 +20,35 @@ sources:
     url: "https://mechanical-sympathy.blogspot.com/"
 ---
 
-LMAX built an exchange that needed to journal and process orders in-process at rates where `java.util.concurrent` queues became the bottleneck. The **Disruptor** is a preallocated ring buffer plus a set of rules about who may write which slot. The phrase **mechanical sympathy** (Thompson) means: respect cache lines, the memory model, and the fact that a lock that "only contends sometimes" still blows your p99.
+LMAX built a trading exchange that had to record and process orders inside one process, at speeds where Java's standard concurrent queues became the bottleneck. Their answer, the **Disruptor**, is a ring buffer created once up front, plus strict rules about who may write to which slot.
+
+The phrase **mechanical sympathy**, from Martin Thompson, means designing with the hardware in mind: respect CPU cache lines and the memory model, and accept that a lock that "only sometimes" has contention still wrecks your slowest response times.
 
 ## A ring, not a linked queue
 
-Slots live in a power-of-two array. Producers claim a **sequence**, write the event into `buffer[sequence & mask]`, then publish the sequence. Consumers wait until that sequence is visible, read, and advance their own cursor. There is no per-event allocation in the steady state if you reuse event objects. There is no linked-list pointer chasing.
+The slots sit in an array whose size is a power of two. A producer claims a **sequence number**, writes its event into `buffer[sequence & mask]`, then publishes that number. Consumers wait until the number is visible, read the slot, and move their own cursor forward.
 
-Waiting strategies range from busy-spin (lowest latency, burns a core) to yielding or blocking. Exchanges spin. Back-office processors block. Copying the spin strategy into a Kubernetes sidecar on a shared node is how you steal neighbors' CPU and still miss SLOs.
+Reuse the event objects and, once running, nothing new is allocated for each event, so the garbage collector has nothing to do. There's also no linked list whose pointers the CPU has to chase around memory.
+
+How consumers wait is a choice. **Busy-spinning** gives the lowest latency but keeps a CPU core at 100%. Yielding or blocking is gentler. Exchanges spin; back-office jobs block. Copying the spin setting into a Kubernetes sidecar on a shared machine steals CPU from your neighbours and still misses your targets.
 
 ```text
 producer claims seq 42 → writes slot 42 → publishes 42
 consumer gate waits until published ≥ 42 → handles event → advances
 ```
 
-## Sequence barriers and dependency graphs
+## Stages that follow each other
 
-Real pipelines are not one producer and one consumer. You may journal to disk, then unmarshall, then apply business logic, then replicate. The Disruptor models this as consumers that cannot pass a **barrier** until earlier consumers (or the producer) have reached a sequence. That is a dataflow graph with cache-friendly storage, not an actor framework.
+Real pipelines have more than one producer and one consumer. You might write each event to disk, then decode it, then run business logic, then copy it to a backup. The Disruptor handles this with **barriers**: a consumer can't go past a sequence number until the earlier stages have reached it. It's a flow of work through cache-friendly storage, not an actor framework.
 
-False sharing is the amateur hour failure. If two sequences sit on one cache line, two cores bounce ownership. The library pads cursors. If you roll your own ring, you will forget padding and then "prove" that Disruptors are not faster than `ArrayBlockingQueue`.
+The beginner mistake is **false sharing**. If two cursors sit on the same 64-byte cache line, two CPU cores keep fighting over it, even though they're updating different values. The library pads its cursors to avoid this. Build your own ring, forget the padding, and you'll "prove" the Disruptor is no faster than `ArrayBlockingQueue`.
 
-## When this is the wrong shape
+## When it's the wrong shape
 
-If producers and consumers are different machines, you already have a network. Kafka is the log. The Disruptor is for **in-process** handoff with extreme cache locality. If your workers are bursty and you need backpressure into HTTP threads, a blocking queue with a bounded size is easier to reason about. If you allocate on every publish, you threw away the GC thesis.
+If producers and consumers are on different machines, you already have a network in the way; that's what Kafka is for. The Disruptor is for handing work between threads **inside one process**, where cache-friendliness matters.
 
-Single-writer designs are the Disruptor's happy path. Multiple producers need CAS on the cursor and get harder. Many LMAX-style systems make ingress single-threaded on purpose: serialization is cheaper than coordinating writers.
+If your work arrives in bursts and you need to push back on HTTP threads, a bounded blocking queue is easier to reason about. And if you allocate a new object every time you publish, you've thrown away the whole point about avoiding garbage collection.
 
-Read the technical paper on the LMAX site for the wait strategies and the graph of consumers. Then profile with a tool that shows cache misses, not just "synchronized is slow." Mechanical sympathy is measurable: LLC misses per event, stall cycles, allocation rate. If those graphs are boring, you may not need a Disruptor. If they are on fire and you are still passing objects through `LinkedBlockingQueue`, you are paying for convenience on the hot path of a matching engine, which is a valid choice only if you say it out loud.
+The Disruptor is happiest with a **single writer**. Multiple producers need atomic compare-and-swap on the cursor, which makes things harder. That's why many LMAX-style systems deliberately have one thread take all incoming work: putting things in a single line is cheaper than coordinating several writers.
+
+Read LMAX's technical paper for the waiting strategies and the consumer graph. Then profile with a tool that shows cache misses, not just "synchronized is slow". Mechanical sympathy is something you can measure: cache misses per event, stalled CPU cycles, allocation rate. If those numbers look calm, you may not need a Disruptor. If they're on fire and you're still passing objects through a `LinkedBlockingQueue` in a matching engine, you're paying for convenience on your hottest path, which is fine only if you've decided that on purpose.

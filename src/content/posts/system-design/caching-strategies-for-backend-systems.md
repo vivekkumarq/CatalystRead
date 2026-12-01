@@ -13,7 +13,9 @@ tags:
   - Backend Engineering
 ---
 
-Caching is the highest-leverage performance tool in backend engineering, and also the most reliable source of subtle bugs. The patterns themselves are simple; the judgment is in knowing which failure mode you are choosing to accept.
+A cache is a small, fast copy of data you'd otherwise fetch from somewhere slower, usually the database. Used well, it's the cheapest way to make a backend faster. Used carelessly, it's where your strangest bugs come from, because now the same data lives in two places and they can disagree.
+
+The patterns below are all simple. The real decision is which kind of wrongness you're willing to live with.
 
 ```flow
 {
@@ -121,9 +123,9 @@ Caching is the highest-leverage performance tool in backend engineering, and als
 }
 ```
 
-## Cache-Aside (Lazy Loading)
+## Cache-aside: the app does the work
 
-The application owns the logic: check the cache, miss, load from the database, populate the cache.
+This is the one most teams use. The application checks the cache first. If the data isn't there (a **miss**), it reads from the database and saves a copy in the cache for next time.
 
 ```python
 def get_product(product_id: str) -> Product:
@@ -136,61 +138,67 @@ def get_product(product_id: str) -> Product:
     return product
 ```
 
-This is the default choice for read-heavy workloads, and for good reasons: only requested data is cached, and a cache outage degrades to slow instead of down. Its costs are the miss penalty (three trips: cache, database, cache) and the staleness window, after a write, the cache serves old data until the TTL expires or you invalidate.
+Why it's popular: only data someone actually asked for ends up in the cache, and if the cache goes down, your app just gets slower instead of breaking.
 
-## Read-Through and Write-Through
+What it costs you: a miss takes three trips (cache, database, cache again), and after someone updates the data, the cache keeps serving the old version until its timer runs out (the **TTL**, time to live) or you delete it.
 
-In read-through caching, the cache *itself* loads from the database on a miss; the application only ever talks to the cache. Write-through completes the symmetry: writes go to the cache, which synchronously persists to the database before acknowledging.
+## Read-through and write-through: the cache does the work
 
-The pair gives you strong consistency between cache and store, at the price of write latency (every write pays for both systems) and cold-start behavior identical to cache-aside. It shines when reads must never see stale data and the caching layer supports it natively.
+With **read-through**, the app only ever talks to the cache. On a miss, the cache itself fetches from the database. **Write-through** is the same idea for writes: you write to the cache, and the cache saves to the database before saying "done".
 
-## Write-Behind (Write-Back)
+The good part is that the cache and the database always agree. The price is that every write now waits for both systems, and a brand-new cache is still empty at the start, just like cache-aside. Pick this when reads must never show old data and your caching tool supports it out of the box.
 
-Write-behind acknowledges the write after updating the cache, then flushes to the database asynchronously: individually, batched, or coalesced.
+## Write-behind: answer now, save later
 
-This produces spectacular write throughput and absorbs spikes beautifully. It also means the cache briefly holds data the database has never seen: a crash at the wrong moment loses acknowledged writes. Use it only where that loss is acceptable (view counters, presence, metrics) or where the queue between cache and store is durable.
+With **write-behind** (also called write-back), the cache says "done" as soon as it has the new value and saves to the database a bit later, often in batches.
 
-## Invalidation: Choose Your Poison
+Writes become very fast and sudden spikes get smoothed out. The catch is serious: for a short time the cache holds data the database has never seen. If the cache crashes at that moment, writes you already confirmed are gone. Only use it for data you can afford to lose, like view counts or "online now" status, or put a durable queue between the cache and the database.
 
-Every strategy above eventually faces the same question. When does cached data stop being served?
+## When does the cached copy stop being used?
 
-- **TTL expiry** is the honest default. Short TTLs bound staleness; they also bound how much load the cache absorbs.
-- **Explicit invalidation** (delete on write) minimizes staleness but couples every write path to cache topology, and a missed invalidation is invisible until a user reports it.
-- **Event-driven invalidation** (change streams, pub/sub) decouples writers from cache logic, at the cost of new infrastructure and eventual consistency during propagation.
+Every pattern eventually hits this question. You have three main answers:
 
-A note on a classic race with cache-aside: *delete-then-write* lets a concurrent reader repopulate the cache with the old value between your delete and your database commit. The common mitigations are short TTLs as a backstop, or versioned keys so stale writes lose harmlessly.
+- **Let it expire (TTL).** The simplest and most honest option. A short TTL means data is never too old, but the cache also saves you less work.
+- **Delete it when you write.** Data is almost never stale, but every piece of code that writes now has to know about the cache. Miss one place and nobody notices until a customer complains.
+- **Delete it from an event.** The database publishes "this row changed" and a listener clears the cache. Writers stay simple, but you've added new moving parts, and for a moment the cache is still behind.
 
-## Stampedes and Hot Keys
+There's a classic race with cache-aside. You delete the key, then update the database. In between, another request misses, reads the *old* row and puts it back in the cache. Common fixes are keeping a short TTL as a safety net anyway, or putting a version number in the key so an old copy can't overwrite a newer one.
 
-When a popular key expires, every request misses at once and the database absorbs the full herd. Defenses, roughly in order of effort:
+## The stampede problem
 
-1. **Jittered TTLs**: spread expirations so keys don't die in unison.
-2. **Request coalescing**: one flight populates; the rest wait on it.
-3. **Soft TTL / stale-while-revalidate**: serve the stale value while a single background refresh runs.
+Picture a Big Billion Days sale. The cache entry for the most popular phone expires, and in that instant thousands of requests all miss together and hit the database at once. That's a **cache stampede**. Fixes, from easiest to most work:
 
-## A Decision Sketch
+1. **Add jitter to TTLs.** Give each key a slightly random expiry so they don't all die at the same moment.
+2. **Let one request refill it.** The first request loads the data; the others wait for that one result instead of all going to the database.
+3. **Serve the old value while refreshing.** Keep handing out the slightly stale copy while a single background job fetches the new one.
+
+## Choosing quickly
 
 | Situation | Reach for |
 | --------- | --------- |
-| Read-heavy, staleness tolerable | Cache-aside + TTL |
-| Reads must match the store | Read/write-through |
-| Extreme write volume, loss-tolerant data | Write-behind |
-| Popular keys, thundering herds | Coalescing + jitter |
+| Mostly reads, a little staleness is fine | Cache-aside + TTL |
+| Reads must always match the database | Read-through / write-through |
+| Huge write volume, losing a few is OK | Write-behind |
+| A few very popular keys | One-request refill + jittered TTLs |
 
-Caching decisions are consistency decisions wearing a performance costume. Name the staleness you can afford *first*, and the right pattern usually picks itself.
+Every caching choice is really a choice about how stale your data is allowed to be. Decide that first and the pattern usually picks itself.
 
 ## A worked example
 
-Read-through cache: miss loads DB, stores with TTL 60s plus jitter. Write-through on profile updates. Cache key `user:{id}:v2` includes a schema version. Stampede: singleflight / lock per key. You invalidate on write rather than waiting for TTL when the write path is yours.
+Say you cache user profiles. On a miss you load from the database and store it for 60 seconds plus a few random seconds of jitter. When a user edits their profile, you update the cache too (write-through), since that code is yours anyway. The key looks like `user:{id}:v2`, so when you change the profile's shape you bump `v2` to `v3` and old entries are simply ignored. If a key is popular, a per-key lock makes sure only one request reloads it.
 
-A metric: hit ratio *and* origin QPS. Hit ratio alone can rise while you serve stale money fields.
+Watch two numbers together: the hit ratio, and how many queries still reach the database. The hit ratio alone can look great while you're happily serving an old account balance.
 
-## Failure modes
+## How it goes wrong
 
-Cache-aside with no TTL and no invalidation. Caching errors (empty 404 forever). Key explosion from unbounded query strings. Redis as a second database of record. Inconsistent TTL vs DB replica lag. Thundering herd without jitter.
+- Cache-aside with no TTL and no invalidation, so stale data lives forever.
+- Caching errors, so a "not found" sticks around long after the item exists.
+- Building keys from raw query strings, so the number of keys explodes.
+- Treating Redis as a second source of truth.
+- A cache TTL shorter than your replica lag, so you refill the cache from a replica that hasn't caught up.
+- No jitter, so popular keys expire together.
+- Caching a personalised page under a shared key, so one user sees another user's data.
 
-Caching personalized HTML with a shared key.
+## When not to add a cache
 
-## When this is the wrong tool
-
-If the DB is already in memory and local, a cache layer may add coherence bugs only. Do not cache uncommitted reads. Event-sourced systems may want projections, not a random Redis blob. Full-table scans are not a cache problem. For tiny static config, a process memory map with a watch is enough. CDN for public GET; application cache for private data: do not mix keys.
+If your database is local and the data already fits in its memory, a cache may only add bugs. Don't cache data from transactions that haven't committed. In event-sourced systems, build a proper read model instead of a loose Redis blob. A slow full-table scan needs a better query, not a cache. For tiny config that rarely changes, an in-memory map in your app is enough. And keep them separate: a CDN for public pages, an application cache for private data.

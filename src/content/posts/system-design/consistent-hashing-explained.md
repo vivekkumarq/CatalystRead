@@ -21,7 +21,7 @@ sources:
     url: "https://www.allthingsdistributed.com/files/amazon-dynamo-sosp2007.pdf"
 ---
 
-Naive hash-based sharding — `server = hash(key) % N` — works fine until N changes. Add or remove one node and the modulo shifts for nearly every key, which means nearly every cache entry misses at once and every piece of data needs to move. Consistent hashing exists specifically to make that number small.
+The simple way to spread keys across servers is `server = hash(key) % N`. It works until N changes. Add or remove one server and the answer changes for almost every key. For a cache, that means nearly everything misses at once; for a database, nearly all the data has to move. Consistent hashing is the trick that keeps that number small.
 
 ```flow
 {
@@ -80,9 +80,9 @@ Naive hash-based sharding — `server = hash(key) % N` — works fine until N ch
 }
 ```
 
-## Placing Nodes and Keys on the Same Ring
+## Put servers and keys on the same circle
 
-The idea: hash both nodes and keys onto the same circular space (typically 0 to 2^32 - 1), and assign each key to the first node clockwise from its position.
+Imagine a circle of numbers, usually 0 up to about 4 billion (2^32 - 1), wrapping back to 0. Hash each server to a spot on the circle. Hash each key to a spot too. A key belongs to the first server you meet going clockwise from it.
 
 ```text
 Ring (0 ---------------------------- 2^32-1, wraps around)
@@ -92,13 +92,13 @@ Ring (0 ---------------------------- 2^32-1, wraps around)
    key(80) -> A    key(2000) -> B      key(6000) -> C
 ```
 
-When `NodeB` is removed, only the keys that were mapped to it move, to `NodeC`, the next node clockwise. Every other key's owner is unchanged. Adding a node back works the same way in reverse: it only steals keys from its immediate clockwise neighbor.
+Now remove `NodeB`. Only the keys that belonged to B have to move, and they all go to the next server clockwise, `NodeC`. Every other key stays exactly where it was. Adding a server works the same way in reverse: it only takes keys from its clockwise neighbour.
 
-## Virtual Nodes Fix the Uneven-Load Problem
+## Virtual nodes even out the load
 
-Plain consistent hashing has a real weakness with a small number of physical nodes: their positions on the ring are effectively random, so one node can end up owning a disproportionate arc, and therefore a disproportionate share of traffic.
+With only a few servers, their spots on the circle land wherever the hash puts them. One server might end up owning a huge stretch of the circle and get far more traffic than the others.
 
-The fix is virtual nodes: each physical node is hashed into many points on the ring (100 to a few hundred is typical), not one.
+The fix is **virtual nodes**: put each real server on the circle many times, typically 100 to a few hundred, using names like `serverA:0`, `serverA:1` and so on.
 
 ```python
 class ConsistentHashRing:
@@ -119,11 +119,11 @@ class ConsistentHashRing:
         return self.ring[self.sorted_hashes[idx]]
 ```
 
-More virtual nodes smooth the load distribution closer to uniform, at the cost of more ring metadata to store and search. A tuning knob, not a one-time decision.
+More virtual nodes give a more even spread, but the map you keep in memory and search gets bigger. It's a setting you tune, not something you decide once.
 
-## What It's Actually For
+## Where you'll see it
 
-Consistent hashing shows up under three recurring names, and it's the same mechanism each time:
+It's the same idea under different names:
 
 | Use case | What's being placed on the ring |
 | -------- | -------------------------------- |
@@ -131,20 +131,24 @@ Consistent hashing shows up under three recurring names, and it's the same mecha
 | DynamoDB, Cassandra partitioning | Storage nodes, hashed by token range |
 | Load balancer session affinity | Backend servers, hashed by server identity |
 
-The property that matters in each case is the same: node count changes affect *O(keys/N)* of the data, not *O(keys)*. That's the whole pitch, not perfect balance, not zero data movement, just proportional data movement instead of catastrophic reshuffling. If your system already tolerates a full rehash on scaling events (a nightly batch job, a system with a maintenance window), the added complexity of a hash ring may not be worth it. It earns its place specifically when nodes join and leave while the system stays live.
+The point in every case is the same. When the number of servers changes, only about 1/N of the keys move, not nearly all of them. It doesn't give perfect balance or zero movement; it gives small, proportional movement instead of a full reshuffle.
 
-## Where the original papers still matter
+If your system can live with a full reshuffle, say a nightly batch job or a service with a maintenance window, a hash ring may not be worth the extra complexity. It earns its place when servers join and leave while the system stays live.
 
-Karger et al. introduced consistent hashing in 1997 for web caches: the ring was a way to keep a cache hit rate from collapsing when servers appeared and disappeared. Amazon's Dynamo paper later made virtual nodes (they called them "tokens") the default production story, not because the math changed, but because real clusters are small enough that a handful of physical positions on the ring leave hot shards. Cassandra, Riak, and a generation of client-side memcached libraries inherited that same picture.
+## A bit of history
 
-Jump hashing and rendezvous hashing (HRW) solve the same "minimal remapping" problem with different data structures. They are worth knowing when you cannot cheaply store a large virtual-node map, or when you need weighted nodes without painting hundreds of extra points on a ring. The interview-friendly ring diagram is still the right mental model; production systems often pick a later variant once the metadata cost shows up.
+Karger and colleagues introduced consistent hashing in 1997 for web caches, so the cache hit rate wouldn't collapse when servers came and went. Amazon's Dynamo paper later made virtual nodes (it called them "tokens") the standard, because real clusters are small and a few positions on the circle leave some servers overloaded. Cassandra, Riak and many memcached client libraries copied that design.
 
-## A worked failure mode
+There are newer cousins too. **Jump hashing** and **rendezvous hashing** (also called HRW) solve the same "move as little as possible" problem without storing a big map, and rendezvous hashing handles servers of different sizes easily. The circle is still the best way to picture it.
 
-Virtual nodes are too few; one physical node owns a third of keys after a scale event. A hash ring is used for sticky sessions and a node death dumps users without a replica. Lookups use a different hash than writes. The failure is a ring without vnodes, replication, and one function. Use many vnodes, replica N, and test add/remove.
+## How it goes wrong
 
-## When this is the wrong tool
+- Too few virtual nodes, so after scaling up one server owns a third of all keys.
+- Using the ring for sticky sessions with no replica, so when a server dies its users lose their sessions.
+- Reads and writes using different hash functions, so lookups go to the wrong server.
 
-Consistent hashing is the wrong tool for a 2-node pair (mod 2 is fine). It will not replace a database. Do not hash user ids if you needed range queries. Use it when you must rebalance a cache or shard set with minimal movement.
+Use plenty of virtual nodes, keep a few replicas of each key, use one hash function everywhere, and test adding and removing servers before you need to.
 
-A second, quieter failure is operational: the idea is copied from a talk into a path that has no rollback, no owner, and no metric that would show the invariant breaking. For "Consistent Hashing, Explained From First Principles", that usually means a Friday deploy with production as the first realistic test. Write down the user-visible symptom, the invariant, and the revert before you scale the pattern. If revert is a data rewrite, you do not have a revert. You have a project. Practice the failure in staging with production-sized data at least once, or you will practice it on customers.
+## When you don't need it
+
+With only two servers, `% 2` is fine. It doesn't replace a database. And hashing user ids scatters them randomly, so if you need range queries ("all orders between these dates"), hashing is the wrong way to split the data. Reach for consistent hashing when you need to grow or shrink a cache or a set of shards while moving as little data as possible.

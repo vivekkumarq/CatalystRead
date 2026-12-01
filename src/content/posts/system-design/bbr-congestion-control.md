@@ -19,11 +19,22 @@ sources:
     url: "https://datatracker.ietf.org/meeting/104/materials/slides-104-iccrg-an-update-on-bbr-00"
 ---
 
-Loss-based congestion control (Reno, CUBIC) treats a dropped packet as the signal that the path is full. That worked when buffers were small. On modern paths, **bufferbloat** means queues grow for hundreds of milliseconds before a drop, so CUBIC fills the buffer, latency explodes, and throughput still looks fine on a speed test. Cardwell, Cheng, Gunn, Yeganeh, and Jacobson described **BBR** (Bottleneck Bandwidth and RTT) in ACM Queue: estimate the two numbers that define the pipe, and pace near the product of those estimates instead of chasing loss.
+**Congestion control** is how a sender decides how fast to push data so it doesn't overwhelm the network. The traditional algorithms, Reno and CUBIC, treat a lost packet as the sign that the path is full. That worked when network buffers were small.
+
+Today many routers and modems have huge buffers, a problem called **bufferbloat**. Packets wait in a growing queue for hundreds of milliseconds before any are dropped. So CUBIC keeps filling the buffer, delay shoots up, and a speed test still looks fine. A video call on that connection feels laggy even though "the internet is fast".
+
+Cardwell, Cheng, Gunn, Yeganeh and Jacobson described **BBR** (Bottleneck Bandwidth and Round-trip propagation time) in ACM Queue. Instead of waiting for losses, BBR estimates the two numbers that describe the pipe and sends at a matching pace.
 
 ## The model
 
-BBR measures **bottleneck bandwidth** (`BtlBw`) from delivery rate and **minimum RTT** (`RTprop`) from the smallest delay seen in a window. The bandwidth-delay product is the amount of data that should be in flight to use the pipe without a standing queue. Probe cycles briefly send faster to discover more bandwidth, then drain to re-measure RTmin so a persistent queue does not become the new "min RTT."
+BBR measures two things:
+
+- **Bottleneck bandwidth** (`BtlBw`): how fast data is actually being delivered.
+- **Minimum round-trip time** (`RTprop`): the smallest delay seen recently, which is the delay with no queue.
+
+Multiply them and you get the **bandwidth-delay product**: how much data should be in flight to use the full pipe without building a queue.
+
+Every so often BBR sends a little faster to check whether more bandwidth has appeared, then backs off to re-measure the minimum delay, so a queue that never drains doesn't get mistaken for the "normal" delay.
 
 ```text
 in_flight ≈ BtlBw × RTprop
@@ -31,16 +42,22 @@ too little: underfill the path
 too much:  build a queue, inflate RTT, hurt everyone
 ```
 
-Pacing is load-bearing. Bursting a cwnd into the NIC recreates queues BBR was meant to avoid. Kernel BBR and QUIC BBR both spend complexity on pacing and on not starving CUBIC flows: fairness is the political part of congestion control.
+**Pacing**, spreading packets out evenly instead of firing them in bursts, is essential. Dump a big burst onto the network card and you recreate the very queues BBR was trying to avoid. Both the Linux kernel version and QUIC's version put a lot of work into pacing, and into not starving connections that use CUBIC. Sharing fairly is the political side of congestion control.
 
-## Deployment lessons, including the ugly ones
+## What deployment taught us, including the bad parts
 
-Google's production story was better latency for YouTube and search on inflated buffers, with competitive throughput. Independent measurements later showed BBRv1 could be **unfair** to CUBIC and could cause loss in shallow buffers or with many simultaneous BBR flows. BBRv2 added explicit response to loss and ECN, and more conservative probing. If you enable `net.ipv4.tcp_congestion_control=bbr` on a fleet because a blog post said it is faster, you may be exporting queueing pain to the other tenants of a shared bottleneck.
+At Google, BBR cut latency for YouTube and search on bloated connections while keeping throughput competitive. But independent tests later showed that the first version, **BBRv1**, could be **unfair** to CUBIC traffic sharing the same link, and could cause packet loss on links with small buffers or when many BBR connections competed. **BBRv2** started reacting to loss and ECN signals and probes more cautiously.
 
-BBR is also not a WAN accelerator appliance. It cannot create bandwidth. It can stop your stack from confusing buffer delay with unused capacity. In datacenters with DCTCP or timely ECN, the right control may already be in place; slapping BBR on east-west RPC is an experiment, not a default.
+So if you switch a whole fleet with `net.ipv4.tcp_congestion_control=bbr` because a blog said it's faster, you might be pushing queueing pain onto everyone else sharing your bottleneck.
 
-## How to evaluate it like an engineer
+BBR also isn't a magic WAN accelerator. It can't create bandwidth. What it does is stop your stack from mistaking buffer delay for unused capacity. Inside data centres that already use DCTCP or ECN-based control, the right algorithm may already be in place; putting BBR on internal service-to-service traffic is an experiment, not a default.
 
-A/B on **application latency**, not just iperf. Watch RTT histograms, retransmission rates, and the other congestion control on the path (mobile carriers, last-mile cable modems). Test many parallel flows. Test the reverse path. QUIC's userspace BBR may not match kernel BBR; measure the stack you actually run.
+## How to evaluate it properly
 
-Read the Queue article for the bufferbloat diagnosis and the two-parameter model. Treat BBRv1 vs BBRv2 as an active compatibility problem. Congestion control is shared infrastructure: your win can be someone else's standing queue. That is why the paper's "model the pipe" idea is powerful and why flipping a sysctl is not a complete design.
+- Compare **application latency** in an A/B test, not just iperf numbers.
+- Watch round-trip time histograms and retransmission rates.
+- Consider what else is on the path, such as mobile carriers and home cable modems.
+- Test many connections in parallel, and test the reverse direction.
+- QUIC's user-space BBR may behave differently from the kernel's, so measure the stack you actually run.
+
+Read the Queue article for the bufferbloat diagnosis and the two-number model, and treat the differences between BBRv1 and BBRv2 as a live compatibility issue. The network is shared: your speed-up can become someone else's queue. That's why "model the pipe" is such a strong idea, and why flipping one setting isn't a complete plan.

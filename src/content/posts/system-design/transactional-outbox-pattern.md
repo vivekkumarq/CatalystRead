@@ -12,7 +12,12 @@ tags:
   - Reliability
 ---
 
-Publishing an event after committing a database write sounds simple until you notice the two operations aren't atomic: commit the transaction, then crash before publishing, and downstream systems never hear about a change that happened. Publish first, then have the commit fail, and downstream systems hear about something that never happened. The transactional outbox pattern closes this gap without a distributed transaction.
+A very common job: save something to the database, then tell other services about it by publishing an event, say "order confirmed". The trouble is that these are two separate actions, and either order can go wrong:
+
+- **Save, then publish:** the app crashes between the two. The order is confirmed but nobody downstream ever hears about it.
+- **Publish, then save:** the save fails. Downstream services react to an order that doesn't exist.
+
+The **transactional outbox** pattern fixes this without needing a transaction that spans the database and the message broker.
 
 ```flow
 {
@@ -80,9 +85,9 @@ Publishing an event after committing a database write sounds simple until you no
 }
 ```
 
-## The Core Mechanism
+## How it works
 
-Instead of publishing directly to a message broker inside the request path, write the event to an `outbox` table in the *same* database transaction as the business change. Since it's the same transaction, it's atomic by construction, both happen or neither does.
+Don't publish from the request at all. Instead, write the event into an `outbox` table in the **same** database transaction as the business change. Because it's one transaction, either both rows are saved or neither is.
 
 ```sql
 BEGIN;
@@ -92,7 +97,7 @@ BEGIN;
 COMMIT;
 ```
 
-A separate process (a polling job or, more commonly, a change-data-capture connector (Debezium is the standard choice) tailing the database's write-ahead log) reads new outbox rows and publishes them to the actual message broker, then marks them published.
+Then a separate process reads new outbox rows, publishes them to the real broker (Kafka, for example), and marks them as sent. That process is either a job that polls the table or, more often, a **change data capture** (CDC) tool such as Debezium, which follows the database's own change log.
 
 ```text
 [App writes order + outbox row in one TX]
@@ -104,42 +109,44 @@ A separate process (a polling job or, more commonly, a change-data-capture conne
   [CDC connector tails WAL] ---> Kafka topic ---> consumers
 ```
 
-## Why CDC Beats Polling
+## Why CDC usually beats polling
 
-A polling worker (`SELECT * FROM outbox WHERE published = false`) works but adds latency proportional to poll interval, and a naive implementation can double-publish under concurrent workers unless it locks rows carefully. CDC-based approaches read the database's own replication log, which the database already produces for every committed write, so there's no added query load and typically sub-second delivery latency. The trade is operational: running Debezium, or an equivalent, is another piece of infrastructure to manage, with its own failure modes around connector offsets and schema changes.
+A polling job (`SELECT * FROM outbox WHERE published = false`) works, but events wait up to one poll interval, and if you run several pollers without careful row locking they can publish the same event twice.
 
-## At-Least-Once, Not Exactly-Once
+CDC reads the database's write-ahead log, the change log the database already writes for every commit. So there's no extra query load and events usually go out in under a second. The cost is operational: Debezium, or whatever you use, is one more system to run, with its own ways to break when its saved position or the table's schema changes.
 
-The outbox pattern guarantees the event is *eventually* published if the transaction committed. It does not guarantee it's published exactly once. A connector can crash after publishing but before marking a row processed, and redeliver on restart. This means every consumer of outbox-sourced events has to be idempotent, the same requirement any at-least-once delivery system carries. The outbox pattern solves the *atomicity between write and publish* problem; it explicitly does not solve exactly-once delivery, because nothing solves exactly-once delivery for free.
+## Delivered at least once, not exactly once
 
-## Cleaning Up
+The outbox promises that if the transaction committed, the event will **eventually** be published. It doesn't promise **exactly** once. The publisher can crash after sending an event but before marking it sent, and send it again on restart.
 
-The outbox table grows forever if nothing prunes it. Once a connector confirms an event was durably delivered to the broker, not just read from the database but actually acknowledged, the row can be deleted or archived. A common mistake is deleting rows the moment they're read by the poller, before confirming broker delivery: that reintroduces the exact gap the pattern exists to close, just moved one step downstream.
+So every consumer must handle duplicates safely. That's normal for any "at least once" system. The outbox solves "the save and the event must not disagree"; it doesn't, and can't, solve duplicate delivery for free.
 
-## When It's Worth It
+## Cleaning up
 
-The outbox pattern earns its place any time a service needs "update my database and notify the world" to be atomic: order confirmation, payment state changes, anything a saga's next step depends on. For infrequent, non-critical notifications where an occasional missed event is a shrug, direct publish-after-commit with a retry is simpler and the outbox's guarantees aren't worth the extra table and connector.
+Left alone, the outbox table grows forever. Delete or archive a row only after the broker has confirmed it received the event, not just after you read the row. Deleting on read brings back the exact gap the pattern exists to close, one step further down the line.
+
+## When it's worth it
+
+Use an outbox whenever "update my database and tell everyone" must stay in step: order confirmations, payment status changes, anything the next step of a saga depends on. For rare, unimportant notifications where missing one now and then is fine, just publish after commit with a retry. That's simpler.
 
 ## A worked example
 
-In the same Postgres transaction: insert order, insert `outbox` row with payload. A poller (or logical replication) publishes to Kafka and marks sent. Consumers are idempotent. You never `INSERT` then `http.post` in the app.
+In one Postgres transaction, insert the order and an `outbox` row with the event payload. A poller, or logical replication, publishes the event to Kafka and marks it sent. Consumers ignore events they've already processed. The app never does `INSERT` followed by an HTTP call to another service.
 
-A test with Testcontainers: commit, poller runs, topic receives one message; crash before mark still retries without double insert of the order.
+A good test with Testcontainers: commit an order, let the poller run, and check the topic got exactly one message. Then crash the poller before it marks the row as sent, and check the retry doesn't create a second order.
 
-## Failure modes
+## Common mistakes
 
-Outbox in a different DB. Poller without `FOR UPDATE SKIP LOCKED`. Giant payloads. Never deleting old outbox rows. Publishing before commit. Multiple pollers duplicating without idempotent keys. JSON that cannot deserialize after schema change.
+- Putting the outbox table in a different database from the business data. Then it isn't the same transaction.
+- Several pollers with no `FOR UPDATE SKIP LOCKED`, so they grab the same rows.
+- A poller with no proper "where did I get to" marker, so it republishes floods of old events.
+- Huge payloads in the outbox.
+- Never deleting old rows.
+- Publishing before the commit.
+- Consumers that can't handle duplicates.
+- Changing the event's JSON shape so old rows can no longer be read.
+- Treating the outbox table as something to query for business data.
 
-Using the outbox as a query model.
+## When it's the wrong tool
 
-## When this is the wrong tool
-
-If there is no message broker, just commit the row. Dual-write to two DBs is not fixed by an outbox in one of them unless the poller writes the second, then you still have a pipeline. CDC from WAL can replace a custom outbox for some stacks. For in-process events, Spring's transactional event listener may suffice. Do not outbox a high-frequency tick; batch or skip.
-
-## A worked failure mode
-
-The app writes the table then publishes without an outbox; a crash loses the message. An outbox poller has no incrementing cursor and re-publishes storms. Consumers are not idempotent. The failure is dual write. Same transaction as the outbox row, and idempotent consumers.
-
-Outbox is the wrong tool if you can avoid dual write by not needing the message. CDC without care has the same consumer issues. Use outbox when the DB commit and the event must not diverge.
-
-Copy-paste from an internal success is still a failure mode. The last team had different traffic, a different datastore, and six months of scars. "The Transactional Outbox Pattern" should be adopted with the scars attached: the dashboard they wished they had, the migration they feared, the incident that made the rule. If those artifacts are missing, you are adopting a slide. Spend a day interviewing the last on-call before you spend a quarter implementing their diagram.
+If nothing needs to hear about the change, just commit the row. If you need to update two databases, an outbox in one of them doesn't fix that by itself; you've just built a pipeline. For some stacks, CDC straight from the main tables can replace a custom outbox. For events that stay inside one app, Spring's transactional event listeners may be enough. And don't push a very high-frequency stream through an outbox; batch it, or rethink whether it needs to be an event at all.

@@ -19,13 +19,17 @@ sources:
     url: "https://www.bittorrent.org/beps/bep_0005.html"
 ---
 
-Chord made DHTs famous with a ring. Kademlia (Maymounkov and Mazières, IPTPS 2002) made them operationally pleasant by picking a distance that matches how you want to route: **XOR**. Node ids and keys live in the same 160-bit (or similar) space. Distance `d(a,b) = a XOR b`. Closer means more shared prefix bits. Lookup iteratively queries nodes that are closer to the target, in parallel, until you cannot get closer.
+Chord made distributed hash tables (DHTs) famous with its ring. **Kademlia** (Maymounkov and Mazières, IPTPS 2002) made them practical to run, by choosing a measure of distance that fits how you want to route: **XOR**.
 
-## k-buckets are a routing table with a bias
+Node ids and keys live in the same 160-bit number space. The distance between two ids is `a XOR b`. In plain terms, the more leading bits two ids share, the closer they are. To find a key, you keep asking the nodes you know that are closest to it, several at once, until nobody can point you any closer.
 
-Each node keeps **k-buckets**, one per bit prefix. A bucket holds up to `k` contacts (often 20) whose ids share that prefix. Buckets for nearby ids split as you learn more; buckets for distant prefixes stay coarse. The replacement policy prefers **long-lived nodes**, because in churny overlays the nodes that have been up for hours are likelier to stay up. That single bias is a large part of why Kademlia survived contact with BitTorrent's user population.
+## The routing table prefers old friends
 
-Lookups send `FIND_NODE` or `FIND_VALUE` to the `α` closest known contacts (α is a small parallelism factor, often 3). Replies refine the set. Values (immutable blocks, peer lists for a torrent infohash) are stored on the `k` nodes closest to the key. Republish periodically or the value expires: DHTs are not your disk.
+Each node keeps lists called **k-buckets**, one for each length of shared prefix. Each bucket holds up to `k` contacts, often 20. Buckets for ids close to your own get split finely as you learn more; buckets for distant ids stay coarse.
+
+The key detail is how a full bucket treats newcomers: it prefers to keep **nodes that have been online longest**. In networks where people join and leave constantly, a node that's been up for hours is more likely to stay up. That one bias is a big reason Kademlia coped with BitTorrent's millions of home users.
+
+A lookup sends `FIND_NODE` or `FIND_VALUE` to the `α` closest contacts you know (α is small, often 3, and these requests go in parallel). Their replies give you closer nodes, and you repeat. A value, like a file block or the list of peers sharing a torrent, is stored on the `k` nodes closest to its key. It has to be republished regularly or it expires. A DHT is not your hard disk.
 
 ```text
 want key K
@@ -35,14 +39,18 @@ repeat until round trips stop improving
 store/get on k closest
 ```
 
-## Why XOR is not a cute trick
+## Why XOR is clever, not cute
 
-XOR is symmetric, and it lets a node use the **same tree** to route toward any key. Prefix routing converges in `O(log n)` hops under reasonable id uniformity. Compared with Chord's successor lists, Kademlia's parallel lookups hide RTT, which matters when peers are on home connections. Compared with centralized trackers, there is no single chokepoint, and also no single operator to issue an abuse takedown, which is a social property as much as a technical one.
+XOR distance is the same in both directions, and it lets each node use one routing table to reach **any** key. Lookups take about `log n` hops if ids are spread evenly.
 
-Security is the paper's quiet gap. Sybil nodes can surround a key. Eclipse attacks starve honest routing. Real deployments add token challenges, restricted routing table admission, and sometimes a trusted bootstrapping set. Ethereum's discv4/discv5 and IPFS's Kademlia variants are this paper plus a decade of overlay defense.
+Compared with Chord's one-hop-at-a-time chase, Kademlia's parallel requests hide slow connections, which matters when peers are on home internet. Compared with a central tracker, there's no single point to overload. There's also no single operator to send a takedown notice to, which is as much a social property as a technical one.
 
-## When a DHT is the wrong lookup
+Security is the paper's quiet gap. An attacker can create many fake nodes (a **Sybil** attack) and surround a key. An **eclipse** attack fills a victim's routing table with attacker nodes so it can't reach honest ones. Real deployments add challenge tokens, limit who gets into routing tables, and sometimes start from a trusted list of nodes. Ethereum's node discovery (discv4 and discv5) and IPFS both use Kademlia plus about a decade of these defences.
 
-If you have a membership service and a few hundred nodes in a VPC, consistent hashing plus gossip is simpler than a XOR overlay. If you need linearizable reads, a DHT will not provide them. If keys are adversarial, uniform hashing of ids is a requirement, not a default.
+## When a DHT is the wrong choice
 
-Steal Kademlia when you need lookup among **untrusted, churny, numerous** peers and the values can be cached and republished. Steal the k-bucket liveness heuristic even if you never implement XOR: prefer proven-up members in any gossip table. Read the paper's lookup latency argument, then measure RTT parallelism in your own iterative finder. Sequential "ask the next hop" on a 200ms overlay is how DHTs get a reputation for being slow when the protocol already told you to pipeline.
+If you have a membership service and a few hundred servers in one private network, consistent hashing plus gossip is simpler. If you need reads that are always up to date, a DHT can't give you that. And if attackers can choose ids, evenly spread ids are something you have to enforce, not something you get by default.
+
+Use Kademlia when you need lookups among **many untrusted peers who come and go**, and values can be cached and republished. Even if you never use XOR, borrow the k-bucket rule of preferring members that have proven they stay up; it helps any gossip table.
+
+Finally, measure how well your lookups run in parallel. Asking one hop at a time over a 200 ms network is how DHTs earned a reputation for being slow, even though the protocol tells you to send requests in parallel.

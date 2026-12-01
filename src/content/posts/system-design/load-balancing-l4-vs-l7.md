@@ -12,7 +12,7 @@ tags:
   - Backend Engineering
 ---
 
-"Load balancer" hides two genuinely different devices behind one name, operating at different layers of the stack with different visibility into the traffic they're routing. Picking between them is really a question of how much you need the balancer to understand about what it's forwarding.
+"Load balancer" is one name for two quite different things. They work at different layers of the network and see very different amounts of your traffic. Choosing between them comes down to one question: how much does the balancer need to understand about a request to send it to the right place?
 
 ```flow
 {
@@ -74,20 +74,20 @@ tags:
 }
 ```
 
-## Layer 4: Routing on Connection Info Alone
+## Layer 4: it only sees addresses
 
-An L4 load balancer works at the transport layer. It sees IP addresses and TCP/UDP ports, and makes a routing decision once, at connection setup, then forwards packets for the life of that connection without inspecting them.
+A **layer 4** (L4) load balancer works at the transport layer. All it sees are IP addresses and port numbers. When a connection opens, it picks a backend server once, then forwards every packet of that connection there without looking inside.
 
 ```text
 Client ---TCP SYN---> L4 LB ---picks backend by hash(src_ip,src_port)---> Backend
 Client <--------------------- all subsequent packets on this connection -->
 ```
 
-This is fast (no parsing of HTTP, no TLS termination in most setups) and protocol-agnostic, which is why it's the right layer for raw TCP services, database proxies, or anything that isn't HTTP. Its blind spot is exactly its strength: it cannot route based on URL path, headers, or cookies, because it never looks at them.
+Because it never reads the request, it's fast and works with any protocol. That makes it the right choice for plain TCP services, database proxies, or anything that isn't HTTP. Its weakness is the flip side: it can't route by URL path, header or cookie, because it never looks at them.
 
-## Layer 7: Routing on the Actual Request
+## Layer 7: it reads the request
 
-An L7 load balancer terminates the connection, parses the application-layer request, and can route based on its content (path, host header, cookie, method) before opening a new connection to the chosen backend.
+A **layer 7** (L7) load balancer ends the incoming connection, reads the actual HTTP request, and decides where to send it based on what's inside: the path, the host name, a cookie, the method. Then it opens its own connection to the chosen server.
 
 ```yaml
 # Example: path-based routing, the defining L7 capability
@@ -100,9 +100,9 @@ rules:
     backend: admin-service
 ```
 
-This is what makes a single load balancer usable as an API gateway: one entry point fanning out to many services by URL, doing TLS termination, header injection, and request-level retries in one place. The cost is real: terminating and re-establishing connections, parsing HTTP, and, for HTTPS, decrypting and re-encrypting all add latency and CPU that L4 never pays.
+This is what lets one load balancer act as an API gateway. One address fans out to many services by URL, and it can also handle HTTPS, add headers and retry failed requests in one place. The cost is real: reading HTTP, and decrypting and re-encrypting HTTPS, all add delay and CPU work that an L4 balancer never pays.
 
-## Where They Actually Differ in Practice
+## The practical differences
 
 | | L4 | L7 |
 | - | -- | -- |
@@ -112,32 +112,34 @@ This is what makes a single load balancer usable as an API gateway: one entry po
 | Latency overhead | Minimal | Higher (parsing, possible re-encryption) |
 | Fits | Raw TCP, databases, non-HTTP protocols | HTTP/gRPC microservices, API gateways |
 
-A detail that trips people up: because L4 routes per-*connection*, not per-request, a single long-lived connection (a WebSocket, a persistent gRPC channel) stays pinned to one backend for its whole lifetime, which is exactly what you want for stateful streams and exactly what breaks round-robin fairness for connection-pooled HTTP clients that only open one connection and send thousands of requests over it.
+One detail catches people out. An L4 balancer chooses per **connection**, not per request. A long-lived connection, like a WebSocket or a gRPC channel, stays on one server the whole time. That's great for stateful streams, but it breaks fair sharing for HTTP clients that open one connection and send thousands of requests through it: all of them land on the same server.
 
-## The Common Real Setup
+## What most real setups look like
 
-Production systems frequently run both, layered: an L4 balancer at the edge for raw throughput and DDoS absorption, handing off to L7 balancers or a service mesh sidecar for the actual application routing, retries, and observability. Treat the choice as "what does the next hop need to know about this traffic to route it correctly": if the answer is just "which healthy backend," stay at L4 and keep the latency; if the answer involves the request's content, you need L7 and the cost that comes with it.
+Production systems often use both. An L4 balancer sits at the edge, handling raw volume and soaking up attacks, and passes traffic to L7 balancers or a service mesh that do the routing, retries and monitoring.
+
+Ask what the next hop needs to know to route the traffic correctly. If it's just "which healthy server", stay at L4 and keep the speed. If it depends on what's in the request, you need L7 and its cost.
 
 ## A worked example
 
-L4 (TCP/UDP) NLB spreads connections; TLS may terminate later. L7 HTTP LB routes `/api` vs `/images`, drains with 503, sticky cookies if you must. Health checks: L4 SYN vs L7 GET `/health`. You pick L4 for raw throughput and unknown protocols; L7 for HTTP routing and WAF.
+An L4 network load balancer spreads TCP or UDP connections, and HTTPS may be decrypted further back. An L7 HTTP load balancer sends `/api` to one service and `/images` to another, returns 503 while draining a server, and can use sticky cookies if you really need them.
 
-A gRPC service: L7 HTTP/2 aware LB or you break streams.
+Health checks differ too: an L4 check only confirms the port accepts a connection, while an L7 check calls something like `GET /health` and reads the answer. Pick L4 for raw throughput or protocols it can't read; pick L7 for HTTP routing and a web application firewall.
 
-## Failure modes
+For gRPC, which runs over HTTP/2, you need an L7 balancer that understands HTTP/2, or long streams will break.
 
-L4 health up while the HTTP app is wedged. Sticky sessions hiding a stateful bug. L7 buffering killing websockets. Idle timeouts shorter than the app. TLS origination that does not verify upstream. Uneven least-conn with long-lived conns.
+## Common mistakes
 
-DNS round-robin as the only LB with no health.
+- An L4 health check that passes while the HTTP app inside is frozen.
+- Sticky sessions hiding a bug where the app keeps state it shouldn't.
+- An L7 balancer buffering responses and breaking WebSockets.
+- Idle timeouts on the balancer shorter than the app expects.
+- An L7 balancer making HTTPS calls to backends without checking their certificates.
+- "Least connections" balancing that goes uneven because of long-lived connections.
+- An L4 setup pinning users to a dying server through one long connection.
+- Health checks hitting `/` while the app's real readiness check says "not ready".
+- Using DNS round-robin as the only balancing, with no health checks at all.
 
-## When this is the wrong tool
+## When you don't need one, or not this one
 
-A single instance does not need an LB. L7 is the wrong tool for non-HTTP protocols unless you understand the parser. Client-side LB (gRPC) can replace a proxy in a mesh: do not stack four LBs. Global anycast vs regional LB is a product/latency choice, not a layer-4 vs 7 quiz. Do not use the LB as an app firewall for authz logic that belongs in the service.
-
-## A worked failure mode
-
-L4 balancing with a long-lived connection pins a user to a dying node. L7 balancing terminates TLS and the cert is forgotten. Health checks hit `/` while `/ready` is false. The failure is layer choice without connection and health semantics. Use L7 when you need HTTP awareness; drain connections; health-check readiness.
-
-L7 is the wrong tool for non-HTTP protocols you should pass through. L4 sticky is the wrong HA. Pick the layer that matches the protocol and drain.
-
-Treat the counterexample as part of the spec. Someone will apply "Load Balancing Strategies: L4 vs. L7" to a problem that only looks similar at the noun level: same words, different constraints. Require a one-page fit check: scale, consistency, failure domains, and who is on call. If two of those are guesses, run a spike, not a rewrite. The expensive bugs are not the ones in the happy-path tutorial; they are the ones where the tutorial's silent assumptions were load-bearing.
+A single server doesn't need a load balancer. Don't put an L7 balancer in front of a non-HTTP protocol unless you know it can read it. In a service mesh, the client itself can balance (gRPC can do this), so you don't need four balancers stacked up. Choosing between a global anycast setup and regional balancers is a product and latency decision, not an L4-versus-L7 question. And don't use the balancer as a place for authorisation logic that belongs in the service.

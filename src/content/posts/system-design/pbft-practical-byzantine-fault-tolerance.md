@@ -20,29 +20,37 @@ sources:
     url: "https://pmg.csail.mit.edu/papers/bft-tocs.pdf"
 ---
 
-Most clustered databases assume replicas **crash or pause**, they do not **equivocate**. Castro and Liskov's Practical Byzantine Fault Tolerance (OSDI 1999) targets the other threat: a replica may send different votes to different peers, replay old messages, or collude, up to `f` such faults, while the rest follow the protocol. The headline math is **`3f+1` replicas** to tolerate `f` Byzantine faults, not the `2f+1` of crash-fault Paxos.
+Most clustered databases assume a replica can **crash or freeze**, but never **lie**. Castro and Liskov's Practical Byzantine Fault Tolerance (PBFT, OSDI 1999) deals with the harder case. A faulty replica, called **Byzantine**, might tell different peers different things, replay old messages, or team up with other bad replicas, while the rest follow the rules.
 
-That extra third is not a tax for fun. In a crash model, a majority overlap guarantees that two quorums share an honest, persistent acceptor. In a Byzantine model, a majority of `2f+1` could overlap only on a liar. You need quorums large enough that two quorums share an honest replica even after subtracting `f` traitors.
+The headline number: to tolerate `f` lying replicas you need **`3f+1`** replicas in total. Crash-only protocols like Paxos need only `2f+1`.
 
-## Three phases around a primary
+The extra third has a reason. With crashes only, any two majorities overlap in at least one honest replica that remembers what it agreed to. With liars, two majorities could overlap only in a liar, who tells each side what it wants to hear. So the groups have to be big enough that any two of them still share an honest replica after you subtract every possible liar.
 
-PBFT uses a **primary** to assign sequence numbers. Clients send requests to the primary; the primary assigns a seq and broadcasts a `pre-prepare`. Backups broadcast `prepare`. When a replica has `2f` matching prepares plus its own (a prepared certificate), it broadcasts `commit`. When it has `2f+1` commits, it executes the request and replies to the client. The client waits for `f+1` identical replies so that at least one honest replica executed the same result.
+## Three rounds around a primary
+
+PBFT has one **primary** that puts requests in order:
+
+1. A client sends a request to the primary. The primary gives it a sequence number and broadcasts a `pre-prepare`.
+2. The other replicas broadcast `prepare`. Once a replica holds `2f` matching prepares plus its own, it knows the group agrees on the **order**, and it broadcasts `commit`.
+3. Once a replica has `2f+1` commits, it runs the request and replies.
+
+The client waits for `f+1` identical replies, so at least one of them must come from an honest replica.
 
 ```text
 pre-prepare  →  prepare (agree on order)  →  commit (agree to execute)
 view-change  →  new primary if the old one is silent or diverging
 ```
 
-View changes are the operational nightmare. If the primary is slow or malicious, backups collect evidence and move to a new view, carrying prepared requests so they are not lost. A malicious primary that equivocates but stays just fast enough is harder than a crash. Timeouts again sneak in; PBFT is practical because it assumes partial synchrony for liveness, like everyone else.
+**View changes** are the hard part to operate. If the primary is slow or misbehaving, the other replicas collect evidence and switch to a new primary, carrying over requests that were already prepared so nothing is lost. A malicious primary that lies but stays just fast enough to avoid suspicion is harder to deal with than one that simply crashes. Timeouts creep in here too: like every practical protocol, PBFT assumes the network eventually behaves so that it can keep making progress.
 
-## Where this shows up outside papers
+## Where you'll see it
 
-Permissioned blockchains, some certificate transparency designs, and research filesystems (Castro and Liskov's NFS prototype in the paper) used PBFT or cousins. Public proof-of-work and proof-of-stake systems solve a different problem (open membership, sybil resistance) and should not be described as "just PBFT." HotStuff and later BFT protocols reduce phases or pipelining; they still pay `3f+1` in the classic authenticated-channel model.
+Permissioned blockchains, some certificate transparency designs, and research systems used PBFT or its relatives; the paper itself built a replicated NFS file system. Public proof-of-work and proof-of-stake chains solve a different problem: anyone can join, and fake identities must be resisted. Don't describe those as "just PBFT". Newer BFT protocols such as HotStuff reduce rounds or pipeline them, but in the classic model they still need `3f+1` replicas.
 
-Do not run PBFT in front of a Postgres that already has a crash-fault primary. Byzantine protocols are for when **operators of replicas do not trust each other**, or when a compromised host should not silently fork state. Inside one company's VPC with a shared IAM boundary, crash-fault Raft plus good identity is usually the rational threat model. Mixing them ("we're BFT because we have three AZs") confuses independence of failures with independence of administrators.
+Don't put PBFT in front of a Postgres that already has a crash-tolerant primary. Byzantine protocols are for when **the people running the replicas don't trust each other**, or when a hacked server must not be able to quietly fork the data. Inside one company's network, with one team controlling access, crash-tolerant Raft plus good identity management is usually the right model. "We're BFT because we use three availability zones" mixes up independent failures with independent administrators.
 
-## Costs you will feel
+## The costs
 
-MACs or signatures on each phase, extra replicas, and view-change complexity dominate. Speculative execution variants improve latency when the primary is honest. Checkpointing and garbage collection of logs are mandatory or memory dies.
+Signatures or message authentication codes on every round, extra replicas, and the complexity of view changes dominate the cost. Speculative variants speed things up when the primary is honest. Regular checkpoints and log clean-up are mandatory, or memory fills up.
 
-If a vendor says "Byzantine fault tolerant" , ask: `f` of what, `3f+1` of what, and who holds the signing keys. Castro and Liskov gave a protocol you can implement. They did not give you a reason to ignore crash-fault tools when the adversary cannot send two different prepares.
+If a vendor says "Byzantine fault tolerant", ask: `f` of what, `3f+1` of what, and who holds the signing keys? Castro and Liskov gave us a protocol you can actually build. They didn't give anyone a reason to skip simpler crash-tolerant tools when nobody can send two different messages to two different peers.

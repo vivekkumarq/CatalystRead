@@ -12,11 +12,13 @@ tags:
   - Databases
 ---
 
-Most systems store the current state of the world and overwrite it on every update. An `UPDATE orders SET status = 'shipped'` erases whatever the row looked like a moment before. Event sourcing inverts this: the system of record is an append-only sequence of facts, and current state is a derived, replaceable view.
+Most systems store only the current state of things and overwrite it on every change. Run `UPDATE orders SET status = 'shipped'` and whatever the row said a moment ago is gone. **Event sourcing** turns this around. The thing you actually store is a list of facts that only ever grows, and the current state is something you work out from those facts, and can rebuild any time.
 
-## Storing Events Instead of State
+Think of a bank passbook. It doesn't store "your balance is ₹12,400". It lists every deposit and withdrawal, and the balance is just the sum.
 
-An event is something that happened, named in the past tense and immutable once written: `OrderPlaced`, `PaymentCaptured`, `OrderShipped`. The event store never updates or deletes rows. It only appends.
+## Store events, not state
+
+An **event** is something that happened. It's named in the past tense and never changed once written: `OrderPlaced`, `PaymentCaptured`, `OrderShipped`. The event store never updates or deletes a row. It only adds new ones.
 
 ```sql
 CREATE TABLE events (
@@ -29,11 +31,11 @@ CREATE TABLE events (
 );
 ```
 
-`stream_id` groups events belonging to one aggregate (one order, one account); `sequence_no` enforces ordering and doubles as an optimistic concurrency check. An insert with a sequence number that already exists means someone else wrote first, and the writer retries against the new state.
+`stream_id` groups the events for one thing, like one order or one account. `sequence_no` keeps them in order and also catches clashes: if you try to insert a sequence number that already exists, someone else wrote first, so you reload and try again.
 
-## Rebuilding State: Projections and Snapshots
+## Getting the current state back
 
-Current state is just the fold of all events for a stream:
+The current state is simply all the events for a stream, applied in order:
 
 ```python
 def rebuild_order(events: list[Event]) -> Order:
@@ -43,43 +45,46 @@ def rebuild_order(events: list[Event]) -> Order:
     return order
 ```
 
-This is honest but doesn't scale to a stream with 50,000 events. Two standard fixes: **snapshots** (periodically persist the folded state so replay starts from the last snapshot instead of event zero), and **projections**, separate, purpose-built read models kept up to date by subscribing to the event stream, each shaped for one query pattern rather than forcing one schema to serve all of them. This pairing is what most people mean when they say "event sourcing plus CQRS". The events are the write model, projections are the read models.
+That's fine for a few events, but not for an account with 50,000 of them. Two standard fixes:
 
-## Handling Schema Evolution
+- **Snapshots.** Every so often, save the worked-out state, so rebuilding starts from the latest snapshot instead of from event one.
+- **Projections.** Separate read tables kept up to date by listening to the events. Each one is shaped for one kind of query, instead of forcing one schema to serve every screen.
 
-Events are immutable, but the code that interprets them isn't static. A payload shape from two years ago has to keep deserializing correctly. The two workable strategies:
+Put together, that's usually what people mean by "event sourcing plus **CQRS**": the events are what you write to, and the projections are what you read from.
 
-- **Upcasting**: transform old event versions into the current shape at read time, keeping one canonical in-memory representation.
-- **Weak schema, tolerant reader**: consumers read only the fields they need and ignore or default anything unfamiliar, so additive changes never break old readers.
+## Changing event formats over time
 
-What doesn't work well is versioning by rewriting history. The append-only guarantee is the entire point, so migrations happen by never touching old rows, not by "fixing" them.
+The events never change, but the code reading them does. An event saved two years ago still has to make sense today. Two approaches work:
 
-## When It's Worth the Cost
+- **Upcasting.** When reading an old version of an event, convert it to the current shape on the fly, so the rest of the code sees only one format.
+- **Tolerant readers.** Consumers read only the fields they need and ignore or default anything they don't recognise, so adding fields never breaks old readers.
 
-Event sourcing earns its keep when you need a true audit trail, when "what happened and in what order" is a business requirement (financial ledgers, inventory, compliance-heavy domains), or when multiple, differently-shaped read models genuinely need to stay in sync with one write path.
+What doesn't work is rewriting history. Never editing old events is the whole point, so you handle changes by leaving old rows alone, not by "fixing" them.
 
-It's a poor fit for simple CRUD domains where nobody asks "how did we get here". You pay real complexity (event versioning, projection lag, eventual consistency between write and read sides) for a history nobody queries. The tell is in the requirements, not the technology: if the business already asks for an audit log or a "replay this account" support tool, event sourcing is answering a question you were going to have to answer anyway.
+## When it's worth the effort
+
+Event sourcing pays off when you need a real audit trail, when "what happened, and in what order" matters to the business (ledgers, inventory, heavily regulated domains), or when several differently shaped read views must stay in step with one write path.
+
+It's a poor fit for simple create-read-update-delete apps where nobody ever asks "how did we get here?". You'd pay for event versioning, projections that lag a little behind, and reads that are briefly out of date, all for a history nobody looks at. Look at the requirements, not the technology: if the business already wants an audit log or a "replay this account" support tool, event sourcing answers a question you'd have to answer anyway.
 
 ## A worked example
 
-`AccountOpened`, `MoneyDeposited`, `MoneyWithdrawn` append-only. Current balance is a fold of events, snapshotted every N events. A projection table `account_balance` updates via a subscriber. Audit is the log. You version event schemas (`Deposited.v2`) and upcast.
+A bank account records `AccountOpened`, `MoneyDeposited` and `MoneyWithdrawn` events, only ever adding new ones. The balance is calculated by applying them in order, with a snapshot saved every N events. A subscriber keeps an `account_balance` table up to date for fast reads. The audit trail is simply the event log. When an event's shape changes, you add a new version (`Deposited.v2`) and upcast the old ones.
 
-A test replays a fixed event list and asserts the fold.
+A good test replays a fixed list of events and checks the final balance.
 
-## Failure modes
+## Common mistakes
 
-Mutable "events." Huge blobs in events. Projections rebuilt from prod on every boot. No snapshot, 10M events to fold per request. Using ES for CRUD with one `EntityUpdated` event. GDPR delete without a plan. Dual-writing state and events.
+- Events that get edited. Then it's not a log any more.
+- Huge blobs stored inside events.
+- Rebuilding every projection from production data each time the app starts.
+- No snapshots, so a request has to apply 10 million events, or a replay takes an hour.
+- "Event sourcing" a CRUD app with a single `EntityUpdated` event.
+- No plan for GDPR deletion requests.
+- Writing the current state and the events separately, so they can disagree.
+- Treating a projection as the source of truth, so it slowly drifts.
+- Consumers assuming events from different accounts arrive in a global order.
 
-Consumers that assume order across aggregate IDs.
+## When it's the wrong tool
 
-## When this is the wrong tool
-
-If you do not need an audit of facts, a current-state table is enough. ES is the wrong tool for a CMS body (use versions). Analytics event streams (product analytics) are not the same as an account ledger ES. When the domain has no invariants worth replaying, skip it. Mixing ES with random SQL updates to the same entities will lie.
-
-## A worked failure mode
-
-Events are mutable "because we need a fix." Snapshots are never taken; replay takes an hour. A projection is treated as source of truth and diverges. The failure is an event log that is not a log. Immutable events, snapshots, and rebuildable projections.
-
-Event sourcing is the wrong tool for CRUD with little audit need. It is not a message bus. Use it when the log of facts is the product.
-
-A second, quieter failure is operational: the idea is copied from a talk into a path that has no rollback, no owner, and no metric that would show the invariant breaking. For "Event Sourcing Fundamentals: Storing Facts Instead of State", that usually means a Friday deploy with production as the first realistic test. Write down the user-visible symptom, the invariant, and the revert before you scale the pattern. If revert is a data rewrite, you do not have a revert. You have a project. Practice the failure in staging with production-sized data at least once, or you will practice it on customers.
+If you don't need an audit of facts, a normal current-state table is enough. For something like article text, simple version history is better. Product analytics event streams aren't the same thing as an event-sourced ledger. If the domain has no rules worth replaying, skip it. And mixing event sourcing with direct SQL updates to the same data guarantees the two will disagree. Event sourcing isn't a message bus; use it when the log of facts is the product.
