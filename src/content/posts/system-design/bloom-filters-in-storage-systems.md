@@ -21,13 +21,15 @@ sources:
     url: "https://www.cs.cmu.edu/~dga/papers/cuckoo-conext2014.pdf"
 ---
 
-A Bloom filter answers one question quickly: "Is this key *definitely not* in the set?" If it says no, you can skip a disk seek, an SST file, or a cache fill. If it says yes, you still have to look. The structure allows false positives and forbids false negatives (unless you delete unsafely).
+A **Bloom filter** is a tiny structure that answers one question very fast: "Is this key **definitely not** here?" If it says no, you can skip a disk read entirely. If it says yes, the key *might* be there, so you still have to look. It can give false alarms (saying yes when the answer is no) but never misses (saying no when the key is there).
 
-That asymmetry is why LSM-tree databases (RocksDB, LevelDB, Cassandra) put a filter on each sorted file. Most point lookups miss. Paying a few bits per key in RAM to avoid touching flash on those misses is one of the highest-leverage tricks in storage.
+Think of a guest list at a wedding gate, written in a way that lets the guard instantly turn away anyone who certainly isn't invited, while a few uninvited people still get waved through to the second check.
 
-## The structure, without the folklore
+That's why databases built on LSM trees, like RocksDB, LevelDB and Cassandra, keep a Bloom filter for each data file on disk. Most lookups are for keys that aren't in a given file. Spending a few bits of memory per key to avoid reading disk on those misses is one of the best deals in storage.
 
-You allocate `m` bits, all zero. For each inserted key you compute `k` hash functions and set those bit positions. A lookup hashes the same way: if any bit is zero, the key was never inserted. If all are one, the key *might* be there.
+## How it works
+
+Start with `m` bits, all set to 0. For each key you add, run it through `k` different hash functions and set those `k` bit positions to 1. To check a key, hash it the same way. If any of those bits is 0, the key was never added. If all of them are 1, the key *might* have been added; another key could have set the same bits.
 
 ```python
 class Bloom:
@@ -49,38 +51,39 @@ class Bloom:
         return True
 ```
 
-False-positive rate is roughly `(1 - e^{-kn/m})^k` for `n` inserted keys. The usual sizing rule is about 10 bits per key for ~1% false positives, with `k` around `0.7 * m/n`. Undersize the filter and you "save memory" by turning it into a random yes-machine, which is worse than no filter: you pay the RAM *and* the disk.
+With `n` keys added, the false-alarm rate is roughly `(1 - e^{-kn/m})^k`. A handy rule: about 10 bits per key gives around a 1% false-alarm rate, with `k` around `0.7 * m/n`.
 
-## Deletion, counting, and why SSTs rebuild instead of editing
+Make the filter too small and it says "maybe" to almost everything. Then it's worse than no filter: you pay for the memory **and** still read the disk.
 
-Standard Bloom filters cannot delete. Clearing bits would break other keys that shared those positions. Counting Bloom filters store small counters instead of bits, at a memory premium. Production LSM engines mostly avoid the problem: a filter is built when an SST is flushed or compacted, then thrown away with the file. That matches how the data actually lives.
+## Why you can't delete from it
 
-## When to pick something else
+A normal Bloom filter can't remove a key. Clearing its bits might clear bits that other keys also rely on. A **counting Bloom filter** stores small counters instead of single bits so it can delete, but it uses more memory.
 
-Cuckoo filters (Fan et al., 2014) store fingerprints in buckets and support delete. Ribbon filters and xor filters squeeze more keys into the same DRAM for static sets. If your set is immutable and huge, look at those papers before inventing a custom bitset. If your set mutates wildly and must be exact, you wanted a hash table.
+Real LSM databases sidestep the problem. They build a fresh filter whenever a data file is written or merged, and throw it away with the file. Since those files never change once written, the filter never needs to either.
 
-The design-review question is not "did we use a Bloom filter." It is "what is the cost of a false positive on this path, and did we size `m` from that cost?" A false positive on a user-facing cache lookup is an extra millisecond. A false positive that skips a security check is not a Bloom filter problem you should have.
+## When to use something else
+
+**Cuckoo filters** (Fan and others, 2014) store small fingerprints and do support deletion. **Ribbon** and **xor filters** pack more keys into the same memory when the set never changes. If your set is fixed and huge, look at those before building your own. And if you need exact answers for a set that changes all the time, you want an ordinary hash table.
+
+In a design review, the useful question isn't "did we use a Bloom filter?" It's "what does a false alarm cost on this path, and did we size the filter based on that?" A false alarm on a cache lookup costs an extra millisecond. A false alarm that skips a security check is a problem a Bloom filter should never be anywhere near.
 
 ## A worked example
 
-LSM reads check a bloom filter per SSTable before disk. You size `m` bits and `k` hashes for a 1% false positive rate on expected `n` keys. A test inserts 1e6 keys, queries 1e6 missing keys, and measures false positives near the formula. RocksDB / LevelDB expose this as a table option. You never use a bloom to *prove* a key exists, only to skip IO on definite misses.
+In an LSM database, each read checks the Bloom filter for a data file before touching the disk. You choose `m` and `k` for a 1% false-alarm rate based on how many keys you expect. To test it, add a million keys, look up a million keys that aren't there, and check the false alarms come out close to the formula. RocksDB and LevelDB let you set this per table. You never use the filter to *prove* a key exists, only to skip reads for keys that definitely don't.
 
-A cache: "not in this shard" filter before a cross-region get.
+Another use is a "not on this shard" filter that saves a cross-region lookup.
 
-## Failure modes
+## Common mistakes
 
-Too small a filter → many extra IOs. Too large → RAM tax. Not rebuilding after a compaction. Hash quality poor. Using blooms for security (they leak membership approximately). Concurrent mutation without a version. Counting blooms for deletes done wrong.
+- A filter that's too small, so you get lots of extra disk reads.
+- A filter that's far too big, wasting memory.
+- Not rebuilding the filter after data files are merged, or after a restore.
+- Poor hash functions that clump keys together.
+- Using it for security. It roughly leaks what's in the set.
+- Changing the filter from several threads without care.
+- Getting deletes wrong in a counting filter.
+- Treating "maybe" as "yes" and skipping the real lookup, which can make data seem lost.
 
-Treating a positive as "key exists" and skipping the real lookup.
+## When it's the wrong tool
 
-## When this is the wrong tool
-
-Tiny datasets that fit in RAM do not need blooms. Exact membership wants a hash table or a set. Cryptographic sets and authz lists must not be blooms. If false positives are costly (launching a huge job), pay for a precise index. Counting distinct with blooms is the wrong cousin: use HLL. Do not put a bloom on the hot path of a 10-row config table.
-
-## A worked failure mode
-
-A Bloom filter is treated as a definitive yes; a missing key is skipped on a true-positive-looking hash and data is lost. Size is too small; false positives explode and LSM reads hit disk anyway. The filter is not rebuilt after a restore. The failure is a probabilistic structure used as truth. Bloom answers "maybe" or "no"; size it to the FPR you can pay, persist it with the table.
-
-A Bloom filter is the wrong tool for exact membership you must get right (use a set or index). It does not help tiny tables. Use it to skip IO when FPR is acceptable.
-
-A worked anti-pattern: the team ships the architecture, then staffs it like a toy. "Bloom Filters in Storage Engines: Cheap Negative Lookups" needs boring operations, backups, timeouts, ownership, and a budget for the tax the idea always charges (compaction, replay, dual writes, extra latency, extra types). Unstaffed taxes come due at 2am. Put the tax in the design doc's cost section. If leadership wants the benefit without the tax, the honest answer is a smaller idea, not a heroic on-call rotation.
+Small datasets that already fit in memory don't need one. If you need exact answers, use a hash table or a set. Permission lists and anything security-sensitive must never be a Bloom filter. If a false alarm is expensive, like starting a huge job, pay for an exact index. For counting how many distinct items you've seen, use HyperLogLog instead. And a 10-row config table doesn't need one at all.

@@ -19,19 +19,26 @@ sources:
     url: "https://zookeeper.apache.org/doc/current/zookeeperProgrammers.html"
 ---
 
-Apache ZooKeeper is easy to dismiss as "that thing Hadoop used for leader election." The USENIX ATC 2010 paper by Hunt, Konar, Junqueira, and Reed is more precise: they built a **wait-free coordination kernel** with a small hierarchical namespace, FIFO client order, and linearizable writes, so application developers would stop inventing broken distributed locks.
+It's easy to dismiss Apache ZooKeeper as "that thing Hadoop used to pick a leader". The 2010 USENIX ATC paper by Hunt, Konar, Junqueira and Reed describes something more deliberate: a small **coordination service** that application developers can build locks, leader election and similar tools on, so they stop inventing broken distributed locks of their own.
 
-Wait-free here is about the client API, not magic latency. A client never waits for other clients to finish a request in order to make progress on its own session. Slow lock holders do not stall unrelated `create` calls. That property is why ZooKeeper could sit under MapReduce, HBase, Kafka's early controllers, and a generation of "ephemeral node means I am alive" services.
+They call it **wait-free**. That's about the client API, not about being magically fast. A client never has to wait for other clients' requests to finish before its own can make progress. A slow lock holder doesn't hold up someone else's unrelated `create` call. That's what let ZooKeeper sit underneath MapReduce, HBase, early Kafka controllers, and many "if my node exists, I'm alive" services.
 
-## The data model is a filesystem on purpose
+## The data is shaped like a file system, on purpose
 
-Znodes form a tree. Each node has data (usually small), children, and a version. Nodes can be **persistent** or **ephemeral** (deleted when the creating session dies), and **sequential** (the server appends a monotonically increasing suffix). Combine ephemeral and sequential and you have a recipe for locks and barriers without a custom consensus protocol in every app.
+ZooKeeper stores small entries called **znodes**, arranged in a tree like folders. Each znode has a little data, possibly children, and a version number. Two flags make it useful:
 
-Writes go through a leader and are totally ordered. Reads can be served by any replica; they are **timeline consistent** with the client's own writes if you use the sync recipe, but a stale follower can still serve an old child list. Teams that treat every `getData` as linearizable invent split-brain leaders. The paper is explicit: if you need to see the latest write, you either read from the leader or issue a `sync`.
+- **Ephemeral** znodes are deleted automatically when the client that created them disconnects or dies.
+- **Sequential** znodes get a number added to their name by the server, always increasing.
 
-## Watches are one-shot, not a message bus
+Put those two together and you can build locks and barriers without writing your own consensus protocol in every app.
 
-A **watch** fires once when the watched znode changes, then you must re-register. Missing that fact is the classic bug: you handle an event, forget to set the watch again, and never learn that the lock holder died. Watches are also not a guaranteed delivery queue across partitions; they are a cache-invalidation hint glued to a session.
+All writes go through a leader and are applied in one strict order. Reads, though, can be served by any server, and a server that's a little behind can return an old list. Teams that treat every read as perfectly up to date end up with two "leaders" at once. The paper is clear about this: if you must see the latest write, read from the leader or call `sync` first.
+
+## Watches fire once
+
+A **watch** tells you when a znode changes, but only once. After it fires, you have to set it again. Forgetting that is the classic bug: you handle one event, never re-register, and never find out that the lock holder died.
+
+Watches also aren't a guaranteed message queue that survives network splits. Think of them as a hint saying "go and look again", tied to your session.
 
 ```text
 Client A: create /locks/job-0000000042 ephemeral sequential
@@ -40,12 +47,17 @@ Client B: getChildren /locks + watch
           if 42 is gone, B may enter the critical section
 ```
 
-The "wait-free" claim matters in this recipe. Client B is not blocked inside the ZooKeeper server waiting for A. B sets a watch and goes to do other work. When A dies, the session expires, the ephemeral node vanishes, and B is notified. Timeouts live in session management, not in a mutex inside the ensemble.
+This is where "wait-free" pays off. Client B isn't stuck inside ZooKeeper waiting for A. It sets a watch and gets on with other work. When A dies, its session expires, its ephemeral znode disappears, and B is told. The waiting is handled by sessions timing out, not by a lock held inside the server.
 
-## What belongs in ZooKeeper, and what does not
+## What belongs in ZooKeeper, and what doesn't
 
-The paper's performance numbers assume **small znodes** and coordination-rate traffic. Stuffing megabytes of config into a znode, or using the tree as a general pub/sub log, turns the Zab pipeline into your application's bottleneck. Kafka later moved cluster metadata off ZooKeeper for related reasons: a coordination service is the wrong durability story for high-volume records.
+The paper's performance numbers assume **small** znodes and coordination-level traffic: a few updates, not a flood. Stuffing megabytes of config into a znode, or using the tree as a general message log, makes ZooKeeper the bottleneck of your whole application. Kafka eventually moved its cluster metadata out of ZooKeeper for similar reasons: a coordination service isn't designed to store large volumes of records.
 
-Operationally, the ensemble is a majority quorum. Five nodes across failure domains is the usual production shape. Disk latency on the transaction log dominates tail latency. "We added more observers" helps reads, not write quorum. Session expiry that is shorter than a GC pause on clients causes false death and lock storms.
+Running it well:
 
-If you are designing a new control plane in 2026, you might pick etcd or a Raft library instead of ZooKeeper. The Hunt et al. paper is still the right mental model: a small, ordered, watched namespace; ephemeral liveness; and an honest split between linearizable writes and cheaper reads. Copy the recipes. Do not copy the "we'll just store the whole world in znodes" phase every cluster goes through at 2 a.m.
+- The cluster (the **ensemble**) needs a majority to work, so five servers spread across failure domains is the usual setup.
+- The speed of the disk holding the transaction log decides your slowest requests.
+- Adding "observer" servers helps reads, not writes.
+- If your session timeout is shorter than a garbage-collection pause on a client, ZooKeeper thinks the client died. You get false deaths and a storm of lock handovers.
+
+If you were designing a new control plane today, you might pick etcd or a Raft library instead. The paper's ideas still hold: a small, ordered tree of entries you can watch, ephemeral nodes that show who's alive, and a clear split between strictly ordered writes and cheaper reads. Copy those patterns. Don't copy the "let's store everything in znodes" phase that every cluster seems to go through at 2 a.m.

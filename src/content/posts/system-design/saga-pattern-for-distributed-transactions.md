@@ -12,7 +12,9 @@ tags:
   - Reliability
 ---
 
-A single database transaction can't span three services without turning them back into one system with extra steps. The saga pattern is the standard answer: break a multi-step business transaction into a sequence of local transactions, each with a defined way to undo itself if a later step fails.
+Inside one database, "charge the card, reserve the stock, book the courier" can be one transaction: if any step fails, everything rolls back. Split those steps across three services with three databases and that safety net is gone. You can't run one transaction across all of them without gluing them back into one system.
+
+The **saga** pattern is the usual answer. Break the big job into a series of small local transactions, one per service, and give each step a way to undo itself if a later step fails.
 
 ```flow
 {
@@ -84,9 +86,9 @@ A single database transaction can't span three services without turning them bac
 }
 ```
 
-## Choreography vs. Orchestration
+## Two ways to run a saga
 
-In a **choreographed** saga, each service reacts to events from the previous step and emits its own. No central coordinator.
+**Choreography**: no one is in charge. Each service listens for the previous step's event, does its part, and announces its own event.
 
 ```text
 OrderService: OrderCreated
@@ -95,9 +97,9 @@ OrderService: OrderCreated
          -> ShippingService listens, schedules shipment
 ```
 
-This keeps services decoupled but makes the overall flow hard to see. There's no single place that shows "here's what a checkout does," and adding a step means touching the event contracts of whichever services sit next to it in the chain.
+The services stay loosely connected, but the overall flow is hard to see. No single place shows "this is what checkout does", and adding a step means changing the events of the services around it.
 
-In an **orchestrated** saga, a coordinator explicitly calls each step and decides what happens on failure:
+**Orchestration**: one coordinator calls each step in order and decides what to do when something fails.
 
 ```python
 class CheckoutSaga:
@@ -115,44 +117,45 @@ class CheckoutSaga:
             raise
 ```
 
-The flow is explicit and testable, at the cost of a coordinator that now knows about every participant. A small, deliberate coupling in exchange for visibility.
+The flow is written in one place and easy to test. The price is that the coordinator knows about every service, which is a small, deliberate coupling in exchange for being able to see what's going on.
 
-## Compensating Actions Aren't Rollbacks
+## Undo steps aren't rollbacks
 
-The hardest part of a saga isn't sequencing. It's that compensation is not a database rollback. Once `PaymentService` has captured a charge, "undoing" it is a refund: a new, visible transaction, not an erasure. Compensations have to be designed as first-class operations with their own failure modes:
+The hard part isn't the ordering. It's that "undo" here isn't a database rollback. Once the payment service has taken the money, undoing it means issuing a refund. That's a new, visible transaction, not an eraser. So undo steps (called **compensations**) need to be designed properly:
 
-- A refund can itself fail (card expired, account closed). The saga needs a path for compensations that don't cleanly succeed, often a manual review queue rather than an infinite retry.
-- Compensations must be idempotent, because the step that triggers them may itself be retried after a timeout.
-- Order matters: compensate in reverse of the forward sequence, undoing the most recent, least-committed step first.
+- **They can fail too.** A refund can fail because the card expired or the account closed. You need a plan for that, usually a queue for a human to review, not endless retries.
+- **They must be safe to repeat.** The step that triggers a refund might itself be retried after a timeout, and you don't want two refunds.
+- **Undo in reverse order.** Start with the most recent step and work backwards.
 
-## Consistency You Actually Get
+## What consistency you actually get
 
-A saga gives you eventual consistency, not atomicity. There is a real window, milliseconds to minutes, where payment has succeeded but inventory hasn't been reserved yet, and any code or user reading state during that window sees a partial, in-progress order. Two mitigations, not mutually exclusive: mark orders in an explicit `PENDING` state until the saga completes so readers know not to trust it yet, and keep sagas short. The longer a saga runs, the more places a partial state can leak into a UI or another system.
+A saga gives you "correct in the end", not "all at once". For a short while, from milliseconds to minutes, the payment has gone through but the stock isn't reserved yet. Anyone looking at the order then sees a half-finished state.
 
-## When Not to Bother
+Two things help. Give the order a clear `PENDING` status until the saga finishes, so other code knows not to trust it yet. And keep sagas short: the longer one runs, the more chances a half-done state leaks into a screen or another system.
 
-If the steps genuinely all belong to one service and one database, use a real transaction. A saga is solving a distribution problem you don't have yet, and it adds compensating-action code for failure modes a `ROLLBACK` already handles for free. Reach for sagas only once the steps are owned by services that don't share a database, because that's the actual constraint the pattern exists to work around.
+## When you don't need a saga
+
+If all the steps live in one service with one database, use a normal transaction. A saga solves a problem you don't have yet, and you'd be writing undo code for failures that `ROLLBACK` already handles for free. Reach for sagas only when the steps belong to services that don't share a database.
 
 ## A worked example
 
-Order: reserve inventory, charge card, create shipment. Each step is a local transaction plus a message. Compensations: release inventory, refund, cancel shipment. Orchestrator state machine stores current step. Choreography: each service emits events; you draw the graph so it cannot loop.
+An order needs three steps: reserve stock, charge the card, create the shipment. Each step is a local transaction that also sends a message. The undo steps are: release the stock, refund the card, cancel the shipment.
 
-A test: charge fails, inventory reservation is released.
+With orchestration, the coordinator keeps a small state machine recording which step it's on, and saves it to the database so a restart doesn't lose track. With choreography, draw the event graph on paper first to make sure it can't loop forever.
 
-## Failure modes
+The test to write: make the charge fail and check that the stock reservation gets released.
 
-Compensations that are not themselves idempotent. No timeout on a stuck step. Orchestrator as a god DB. Choreography with hidden cycles. Assuming compensations undo side effects that already emailed the customer. Dual-write without outbox.
+## Common mistakes
 
-Using sagas for a single database.
+- Undo steps that aren't safe to repeat, so a retry refunds twice.
+- No timeout on a step, so a stuck saga waits forever.
+- Keeping the saga's progress only in memory, so a crash forgets where it was.
+- No undo step for something like a payment capture, so the money gets stuck when a later step fails.
+- Choreography with hidden loops.
+- Assuming an undo can take back things the customer already saw, like a confirmation email.
+- Writing to the database and sending the message separately, without an outbox, so one can happen without the other.
+- Using a saga when everything is in one database.
 
-## When this is the wrong tool
+## When it's the wrong tool
 
-One Postgres transaction is better. Sagas are the wrong tool for a money transfer you can do with a ledger table and a single DB. 2PC/consensus inside a region may be simpler for a small set of stores you own. If compensation is impossible (irreversible physical action), you need a different business process, not a saga library. Do not saga for a CRUD update of one service.
-
-## A worked failure mode
-
-A saga has no compensating action for a payment capture; a later step fails and money is stuck. Orchestrator state is in memory. Compensations are not idempotent and double-refund. The failure is a happy-path diagram. Design compensations, persist saga state, and make every step retry-safe.
-
-Sagas are the wrong tool for a single database transaction. They are not 2PC. Use them when you cannot have one ACID boundary and you can compensate.
-
-The wrong-tool test is easier with a concrete customer. If a user can lose money, lose access, or see someone else's data when "The Saga Pattern for Distributed Transactions" is slightly misapplied, do not let the pattern ride on defaults. Tighten the API, add an assertion in CI, and refuse silent fallbacks that look like success. Most production failures here are not exotic; they are a missing bound, a missing key, or a missing check that the original paper assumed a careful operator would have.
+If one Postgres transaction can do the job, use it. Moving money between accounts in one database is better done with a ledger table than a saga. For a few data stores you control in one region, two-phase commit or a consensus system may be simpler. And if a step truly can't be undone, like a parcel already handed to a courier, you need a different business process, not a saga library. A saga isn't two-phase commit. Use it when you can't have one transaction and every step can be compensated.

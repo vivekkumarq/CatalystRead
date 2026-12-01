@@ -21,7 +21,7 @@ sources:
     url: "https://www.infoq.com/articles/cap-twelve-years-later-how-the-rules-have-changed/"
 ---
 
-CAP is the most-quoted and least-precisely-used idea in backend interviews. The theorem is not "pick two of three forever." Gilbert and Lynch formalized Brewer's conjecture for a specific model: a distributed system that must respond to reads and writes, during a **network partition**, cannot be both linearly consistent and available for every request.
+CAP gets quoted in every backend interview and is usually quoted wrong. It does not say "pick any two of three, forever". What it actually says is narrower: when the network between your servers breaks (a **partition**), a system that keeps one exact copy of the data can't also promise to answer every request. Gilbert and Lynch proved this in 2002 for a precise model, building on Eric Brewer's earlier conjecture.
 
 ```flow
 {
@@ -101,13 +101,15 @@ CAP is the most-quoted and least-precisely-used idea in backend interviews. The 
 }
 ```
 
-If the network is healthy, you can have consistency and availability together. Partitions are the case the theorem cares about. That single clause is what most whiteboard slogans drop.
+When the network is healthy, you can have consistency and availability together. CAP is only about what happens during the split. That one condition is the part most slogans leave out.
 
-## The three letters, tightly
+## What the three letters mean
 
-**Consistency** in the proof is linearizability: there is a single order of operations that looks like one copy of the data. **Availability** means every request to a non-failing node eventually receives a response, without being told "not the leader, try later" forever. **Partition tolerance** means the system continues despite some messages being dropped or delayed between nodes.
+- **Consistency** here means something strict: every read sees the latest write, as if there were just one copy of the data. The formal name is linearizability.
+- **Availability** means every working server answers every request eventually. It isn't allowed to say "I'm not the leader, try again later" forever.
+- **Partition tolerance** means the system keeps running even when messages between servers are lost or delayed.
 
-You do not get to decline partition tolerance on a real WAN. Packets get delayed. The practical choice during a split is: refuse some operations (keep one copy correct) or serve stale or conflicting answers (stay available).
+On a real network you can't opt out of partitions. Cables get cut and packets get delayed. So the real choice during a split is: refuse some requests to keep the data correct, or keep answering and risk stale or conflicting data.
 
 ```text
 Partition:  East cannot talk to West
@@ -116,42 +118,49 @@ CP-shaped:  East is leader, West returns errors or redirects
 AP-shaped:  both sides accept writes, repair later (version vectors, CRDTs, last-write-wins)
 ```
 
-Dynamo-style stores leaned AP for shopping carts: a missing item is worse than a mergeable conflict. Spanner leans toward CP for money-shaped data, and spends an extraordinary amount of engineering (TrueTime) to make the "C" cheaper across datacenters. Both are legitimate; neither is "the CAP theorem made us."
+Amazon's Dynamo chose availability for shopping carts. An item briefly appearing twice is better than a customer being unable to add to their cart, and two versions of a cart can be merged later. Google's Spanner chose consistency for money-like data and built special clock hardware (TrueTime) to make that affordable across data centres. Both are reasonable choices. Neither was forced on them by "the CAP theorem".
 
-## PACELC and the rest of the time
+## The other 99% of the time: PACELC
 
-Daniel Abadi's PACELC reminder is the useful follow-up: even when there is no partition (**Else**), you still trade latency for consistency. A quorum read that waits for a majority is slower than reading the nearest replica. Teams that say "we are AP" often mean "we optimized nearest-replica reads," which is an ELC decision, not a partition decision.
+Daniel Abadi added a useful follow-up called PACELC. When there's a **P**artition you choose **A** or **C**; **E**lse, in normal times, you choose **L**atency or **C**onsistency. A read that waits for a majority of replicas to agree is slower than reading the nearest copy.
 
-Latency-vs-consistency is where most product arguments belong. Partitions are rare; extra milliseconds on every read are not.
+That second trade-off is the one you actually face every day. Partitions are rare; a few extra milliseconds on every read are not. Teams that say "we're AP" often really mean "we read from the nearest replica", which is a latency decision, not a partition one.
 
-## How to use CAP in a design review without hand-waving
+## Using CAP properly in a design review
 
-Name the operation. "User profile display" and "debit this ledger" are different. Name the failure. "This AZ is unreachable for two minutes" is a partition; "this node is slow" is not. Name the user-visible behavior. "Show a 5-second-old follower count" is a consistency relaxation with a bound; "both sides of a split accepted a unique username" is a conflict you will pay for in support tickets.
+Be specific about three things:
 
-If you cannot describe the repair path (merge, rewind, human, or "this key is immutable") you have not chosen AP. You have chosen undefined behavior with a marketing label.
+- **Which operation?** Showing a profile and debiting a wallet are very different.
+- **Which failure?** "This data centre is unreachable for two minutes" is a partition. "This server is slow" is not.
+- **What does the user see?** "A follower count that's up to 5 seconds old" is a small, bounded relaxation. "Two people on opposite sides of the split both got the same username" is a conflict you'll be cleaning up through support tickets.
 
-Brewer's 2012 retrospective is worth reading after the 2002 proof. He spends most of it walking back the slogan and talking about latency, overlapping operations, and systems that are mostly consistent except for a few carefully fenced writes. That is closer to how mature platforms actually run than a triangle drawn on a whiteboard.
+If you can't say how conflicts get resolved (merged, rolled back, fixed by a human, or impossible because the data never changes), you haven't really chosen AP. You've just left the behaviour undefined.
+
+Brewer's own 2012 look back is worth reading after the original proof. He spends most of it softening the slogan and talking about latency and systems that are consistent except for a few carefully controlled writes. That's much closer to how real platforms work than a triangle on a whiteboard.
 
 ## A worked example
 
-A two-node register during a partition: AP: both accept writes, merge later (LWW or CRDT). CP: one side refuses writes (Raft leader unreachable). You pick CP for bank balances, AP for typing indicators. The theorem is about *linearizability vs availability during partition*, not "we chose Mongo so we cannot have consistency."
+Take one value stored on two servers, and the link between them breaks.
 
-A chaos test: pull the network cable and record which API still 200s and whether a subsequent read on the other side sees the write.
+- **AP:** both sides keep accepting writes and merge later, for example "last write wins" or a CRDT, a data type designed to merge cleanly.
+- **CP:** one side refuses writes, say because it can't reach the Raft leader.
 
-## Failure modes
+You'd pick CP for a bank balance and AP for a "typing..." indicator. The theorem is about exact consistency versus availability during a split, not about "we picked MongoDB so we can't be consistent".
 
-Citing CAP to skip transactions on a single-node Postgres. Claiming CA as a third mode in a partition (you gave up partition tolerance, i.e. a single machine). Mixing "eventual consistency" as a lifestyle with no merge rule. Using CAP for liveness bugs that are just slow disks.
+To see what your system really does, run a chaos test: cut the network between two nodes, see which API calls still return 200, and check whether a write on one side shows up when you read on the other.
 
-"We're CP" while clients retry on a timeout and double-spend.
+## Common mistakes
 
-## When this is the wrong tool
+- Using CAP as an excuse to skip transactions on a single Postgres server, where there's no partition to worry about.
+- Calling a system "CA". If it can't handle a partition, it's really a single machine.
+- Saying "eventually consistent" without any rule for merging conflicts.
+- Blaming CAP for problems that are really just slow disks.
+- Claiming "we're CP" while clients retry on timeout and charge someone twice.
 
-CAP is the wrong slide for "should we use Kafka." It is not a capacity planning tool. Single-region RDBMS with synchronous replica in the same AZ is a different discussion (latency, not partition of the WAN). PACELC is a better follow-up when you care about latency vs consistency *without* a partition. Do not design from the acronym; design the conflict rule, then name it.
+## A real way this goes wrong
 
-## A worked failure mode
+A design doc says "we picked AP", but the app runs on one primary SQL database. During a network split, operators promote a second primary because they believe AP means two writers are fine. Now there are two diverging copies of the data. The fix is to stop using CAP as a label and write down the real behaviour: how much data you can lose on failover, and what happens if two writers ever exist.
 
-A slide says "we picked AP" while the app uses a single-primary SQL database. During a partition, operators split-brain two primaries because they believed AP meant two writers. The failure is CAP as a brand. Name your actual failure mode: failover RPO, or multi-writer conflicts. CAP is about linearizability vs availability during partition, not a menu.
+## When CAP isn't the right lens
 
-CAP slogans are the wrong tool to pick Postgres vs Cassandra. Do not use CAP to skip disaster tests. Design for the partition you will actually see.
-
-Treat the counterexample as part of the spec. Someone will apply "The CAP Theorem: What It Actually Says, and What Teams Pretend It Says" to a problem that only looks similar at the noun level, same words, different constraints. Require a one-page fit check: scale, consistency, failure domains, and who is on call. If two of those are guesses, run a spike, not a rewrite. The expensive bugs are not the ones in the happy-path tutorial; they are the ones where the tutorial's silent assumptions were load-bearing.
+CAP won't tell you whether to use Kafka, how much capacity to buy, or whether Postgres or Cassandra suits you. A single-region database with a replica in the same zone is mostly a latency question, which PACELC covers better. And it's no substitute for actually testing disasters. Design the rule for handling conflicts first, then name it.

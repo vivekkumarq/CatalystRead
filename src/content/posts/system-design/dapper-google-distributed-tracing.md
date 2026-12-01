@@ -19,13 +19,19 @@ sources:
     url: "https://opentelemetry.io/docs/specs/otel/trace/"
 ---
 
-Before every microservice demo shipped a flame graph, Google's Dapper paper (Sigelman, Barroso, Burrows, Stephenson, Plakal, Beaver, Jaspan, Shanbhag) documented how to trace production RPCs without drowning the fleet. The constraints still apply: tracing must have **low overhead**, require **almost no application changes**, and remain **useful under sampling**.
+Long before every microservice demo showed a flame graph, Google's **Dapper** paper (Sigelman, Barroso, Burrows, Stephenson, Plakal, Beaver, Jaspan and Shanbhag) described how to trace real production requests without overloading the whole fleet. Its three rules still apply. Tracing must:
 
-## A tree of spans, not a log dump
+- cost very little,
+- need almost no changes to application code,
+- stay useful even when you only record a sample of requests.
 
-A **trace** is a tree. Each **span** records a named operation, timestamps, and parent identity. The trace id travels with the RPC (in Dapper's world, through Google's RPC layer) so a frontend request, a handful of backends, and a Bigtable read become one reconstructable tree. Annotations (binary or text) attach to spans without forcing a new schema per team.
+## A tree of spans, not a pile of logs
 
-The important design choice is **out-of-band collection**. Spans are written locally and harvested asynchronously. The request path does not wait on the tracing backend. If your tracer does a network call on the critical path to "export immediately," you have invented a new outage mode Dapper explicitly avoided.
+A **trace** follows one request through every service it touches. It's a tree made of **spans**. Each span is one named step, with start and end times and a pointer to its parent.
+
+The trace id travels along with each call (in Dapper's case, through Google's internal RPC system). So a front-end request, a few back-end calls and a Bigtable read can all be stitched back into one tree. Teams can attach notes to spans without inventing a new format each time.
+
+The most important design choice: **collection happens on the side**. Spans are written locally and gathered later in the background. The request never waits for the tracing system. If your tracer makes a network call during the request to "send spans immediately", you've invented a new way for things to break, one Dapper deliberately avoided.
 
 ```text
 trace 8f3a…
@@ -35,18 +41,26 @@ trace 8f3a…
       span bigtable.Read 5ms
 ```
 
-## Sampling is a product feature
+## Sampling is a feature, not a compromise
 
-Dapper sampled a small fraction of requests, on the order of 1 in 1,000 for high-QPS services, with adaptive sampling later. Engineers fear sampling because they imagine missing the one bad request. In practice, high-QPS services produce so many traces that rare error classes still appear, and you can raise the sample rate for a canary or an error-only policy. Unsampled, 100% tracing at Google scale would have been a storage and CPU tax larger than the value of pretty pictures.
+Dapper recorded only a small share of requests, around 1 in 1,000 for very busy services, and later adjusted the rate automatically. Engineers worry about sampling because they picture missing the one bad request. In practice, busy services produce so many traces that rare problems still show up. You can also raise the rate for a canary release, or record only errors.
 
-The paper also warns that **median latency lies**. A sampled trace of a slow request is worth more than a million fast ones. That is why later systems add tail-based sampling: keep the slow and the failed, drop the boring. Dapper's core insight remains: default to cheap, then spend budget where the questions are.
+Recording 100% at Google's scale would have cost more in storage and CPU than the pictures were worth.
 
-## Almost no application changes
+The paper also warns that **the median hides problems**. One trace of a slow request is worth more than a million fast ones. That's why later systems added **tail-based sampling**: decide after the request finishes, keep the slow and failed ones, and drop the boring ones. Dapper's core idea holds: be cheap by default, and spend your budget where the questions are.
 
-Dapper hooked the common RPC and threading libraries. Thread-local context followed the request across thread pools. That is the same bet OpenTelemetry makes with instrumentation libraries. If every team must remember to pass `trace_id` as a method argument, you will not have traces in the services that page you.
+## Hardly any code changes
 
-What Dapper does not give you: a substitute for metrics. Traces explain a single request. Metrics tell you the rate. Logs give you payload. Teams that "just use traces" for SLOs discover they cannot compute availability from a 0.1% sample without pain.
+Dapper hooked into the shared RPC and threading libraries. Context was carried in thread-local storage, so it followed a request even as work moved between thread pools. OpenTelemetry makes the same bet with its instrumentation libraries. If every team has to remember to pass `trace_id` around by hand, you won't have traces in the services that actually page you.
 
-If you are adopting tracing in 2026, steal Dapper's three tests. Is context propagation automatic on your RPC framework? Is export asynchronous with backpressure that drops spans instead of stalling users? Is sampling a control you can change without a redeploy? Fail those and you have a demo, not Dapper.
+Tracing doesn't replace metrics, though. A trace explains one request. Metrics tell you rates, and logs hold the details. Teams that try to compute availability targets from a 0.1% trace sample find it painful.
 
-Read the report's overhead numbers once. Then look at your agent's CPU. If tracing shows up next to gzip on the profile, you sampled too late or exported too eagerly.
+If you're adopting tracing today, use Dapper's three tests:
+
+1. Is context passed along automatically by your RPC framework?
+2. Are spans exported in the background, dropping spans rather than slowing users when the system is under pressure?
+3. Can you change the sampling rate without a redeploy?
+
+Fail those and you have a demo, not Dapper.
+
+Read the paper's overhead numbers once, then look at your tracing agent's CPU use. If tracing shows up on your profile next to gzip, you're sampling too late or exporting too eagerly.

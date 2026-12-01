@@ -12,7 +12,7 @@ tags:
   - Scalability
 ---
 
-Rate limiting looks like a solved problem until production traffic exposes which failure mode you actually chose. Every algorithm trades off memory, precision, and burst tolerance differently, and the wrong pick tends to surface only under load, usually during an incident, not a design review.
+A rate limiter decides how many requests a client may make in a given time, say 100 a minute, and rejects the rest. It sounds simple. The catch is that each algorithm fails in a different way, and you usually find out which one you picked during an incident, not a design review.
 
 ```flow
 {
@@ -91,9 +91,9 @@ Rate limiting looks like a solved problem until production traffic exposes which
 }
 ```
 
-## Fixed Window Counters
+## Fixed window counter
 
-The simplest implementation increments a counter per time bucket and resets it on rollover:
+The simplest version keeps one counter per time slot (say, per minute) and resets it when the slot ends:
 
 ```python
 def allow_request(key: str, limit: int, window_seconds: int) -> bool:
@@ -105,24 +105,24 @@ def allow_request(key: str, limit: int, window_seconds: int) -> bool:
     return count <= limit
 ```
 
-It's cheap (one key, one increment) but it has a boundary problem: a client can burn its full limit in the last second of one window and the full limit again in the first second of the next, doubling the effective rate at the edge.
+It's cheap: one key and one increment. But there's a gap at the edges. A client can use its full limit in the last second of one minute and its full limit again in the first second of the next, so for a moment it gets double the rate.
 
-## Sliding Window Log and Sliding Window Counter
+## Sliding windows
 
-A sliding window log stores a timestamp per request and counts entries within the trailing window. It's exact, but memory scales with request volume: untenable for a busy endpoint.
+A **sliding window log** saves a timestamp for every request and counts how many fall in the last 60 seconds. It's exact, but memory grows with traffic, which is too expensive for a busy API.
 
-The sliding window counter approximates it cheaply: weight the previous window's count by how much of it still overlaps the current window.
+The **sliding window counter** gets close to that for almost no cost. It keeps two counters, this minute and last minute, and counts part of last minute depending on how much of it still overlaps:
 
 ```
 current_estimate = current_window_count
     + previous_window_count * (overlap_fraction)
 ```
 
-This removes the boundary spike almost entirely at the cost of one extra counter and a small approximation error. The right trade for almost every API gateway.
+If you're 15 seconds into this minute, 75% of last minute still counts. This almost removes the edge spike, for one extra counter and a tiny bit of inaccuracy. It's the right choice for most API gateways.
 
-## Token Bucket and Leaky Bucket
+## Token bucket and leaky bucket
 
-Token bucket allows bursts up to the bucket capacity, refilling at a steady rate. It's the algorithm behind most cloud provider quotas because it matches how real clients behave: idle, then bursty.
+A **token bucket** holds up to N tokens and refills at a steady rate. Each request spends a token; no tokens means rejected. Because the bucket can be full when a client wakes up, short bursts are allowed. That matches how real clients behave, idle and then busy, which is why most cloud provider quotas use it.
 
 ```python
 class TokenBucket:
@@ -143,11 +143,11 @@ class TokenBucket:
         return False
 ```
 
-Leaky bucket instead queues requests and drains them at a fixed rate. No bursts at all, just smoothing. It fits downstream systems that genuinely cannot handle spikes, like a fixed-capacity worker pool, at the cost of added latency for queued requests.
+A **leaky bucket** works differently: it puts requests in a queue and lets them out at a fixed pace, like water dripping from a hole. There are no bursts at all, just a smooth flow. Use it when the thing behind you really can't handle spikes, such as a fixed pool of workers. The price is that queued requests wait longer.
 
-## Where the Algorithm Actually Runs
+## Where you enforce it matters more
 
-The algorithm matters less than where you enforce it once you're distributed. Per-instance counters are simple but let N instances each grant the full limit. A 10x overshoot behind ten pods. Centralizing in Redis with atomic `INCR`/Lua scripts fixes that but adds a network hop and a single point of contention.
+Once you run several copies of your service, where the counter lives matters more than which algorithm you chose. If each copy keeps its own counter, ten copies each allow the full limit, so a client can get ten times what you intended. Keeping the counter in Redis, using atomic `INCR` or a Lua script, fixes that but adds a network round trip and one shared point everyone hits.
 
 | Scope | Consistency | Cost |
 | ----- | ----------- | ---- |
@@ -155,24 +155,33 @@ The algorithm matters less than where you enforce it once you're distributed. Pe
 | Redis / centralized store | Strong | Network round trip |
 | Local + async sync | Approximate | Low latency, eventual accuracy |
 
-A pragmatic middle ground: give each instance a local token bucket sized at limit/N, and periodically reconcile against a shared store. You lose exactness under uneven load distribution but keep the enforcement path off the hot request loop.
+A practical middle ground: give each copy a local token bucket with limit/N tokens, and sync with a shared store every so often. It's less exact when traffic is uneven, but checking a request stays fast.
 
-## Picking One
+## Which one to pick
 
-Match the algorithm to the traffic shape you're actually defending against: fixed window for cheap, approximate protection where bursts don't matter; sliding window counter as the default for public APIs; token bucket when legitimate clients burst and you want to allow it gracefully; leaky bucket when the thing behind you truly cannot absorb spikes. The mistake isn't picking the "wrong" one. It's not naming which failure mode (overshoot, unfairness, added latency) you're willing to live with before traffic tells you.
+- **Fixed window** for cheap, rough protection where bursts don't matter.
+- **Sliding window counter** as the default for public APIs.
+- **Token bucket** when real clients burst and you want to let them.
+- **Leaky bucket** when whatever sits behind you truly can't absorb spikes.
+
+None of these is wrong. What hurts is not deciding up front which weakness you'll accept: letting through too much, being unfair to some clients, or adding delay.
 
 ## A worked example
 
-Token bucket 100 rps burst 200 per API key in Redis (`INCR` + TTL or a proper token script). Sliding window log for a stricter UX. Gateway returns 429 and `Retry-After`. You apply limits per key, not globally, plus a global ceiling. A load test shows burst allowed then smooth reject.
+Give each API key a token bucket of 100 requests a second with bursts up to 200, stored in Redis with a small script. When a client is over the limit, the gateway returns **429 Too Many Requests** with a `Retry-After` header telling it when to try again. Apply limits per API key, plus one overall ceiling to protect the system. A load test should show the burst being allowed, then a steady stream of 429s.
 
-Fail-open vs fail-closed when Redis is down is an explicit decision.
+Decide ahead of time what happens if Redis goes down: let everything through (fail open) or block everything (fail closed).
 
-## Failure modes
+## Common mistakes
 
-In-memory limits per pod (N times the limit). Clock skew in sliding windows. Costly limits that hit Redis more than the API. Limits on IP behind a NAT. No jitter on client retries. Token bucket that never refills due to a bug in last-refill timestamp.
+- Counting in each pod's memory, so the real limit is N times higher.
+- Clocks that disagree between servers, which skews sliding windows.
+- A limiter so heavy it puts more load on Redis than the API itself gets.
+- Limiting by IP address when many users share one office or mobile network.
+- Clients that retry immediately and all at once, with no random delay.
+- A token bucket bug that never refills.
+- Logging every rejected request during a bot flood, which floods your logs too.
 
-Logging every reject at info for a bot flood.
+## When rate limiting isn't the answer
 
-## When this is the wrong tool
-
-Rate limits are not auth. They will not stop a clever distributed botnet alone. Do not rate-limit health checks. For fairness among tenants, a quota system with credits may fit better than a generic 100 rps. Client-side rate limits are advisory. If the bottleneck is one SQL query, fix the query; a 429 is a bandage.
+A rate limit isn't authentication, and on its own it won't stop a large botnet. Don't rate-limit health checks. For fairness between paying customers, a quota or credit system may fit better than a flat "100 per second". Limits set in client code are only a request; the server has to enforce them. And if the real bottleneck is one slow SQL query, fix the query, because a 429 only hides the problem.
