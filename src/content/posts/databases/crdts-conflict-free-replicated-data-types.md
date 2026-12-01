@@ -17,66 +17,60 @@ sources:
     url: "https://hal.inria.fr/inria-00555588"
 ---
 
-If two replicas accept writes while partitioned, a single-primary database has to pick a winner or block. CRDTs (Shapiro et al.) are data types whose merge is **associative, commutative, and idempotent** (for state-based / CvRDTs), so any order of gossip still converges. That is how collaborative editors, shopping carts, and some multi-region caches avoid a coordinator on every keystroke.
+If two copies of your data both accept writes while they can't talk to each other, a normal single-primary database has to either pick a winner or refuse writes. **CRDTs** (conflict-free replicated data types, described by Shapiro and others) take a third way. They're data types designed so that copies can always be merged, in any order, as many times as you like, and still end up identical.
+
+In the formal terms, the merge is associative, commutative and idempotent, for the state-based kind. That's how collaborative editors, shopping carts and some multi-region caches avoid asking a central coordinator about every keystroke.
 
 ## Two families
 
-**State-based (CvRDT):** replicas periodically send their full state (or a compact summary). Merge is a `join` on a join-semilattice: think `max` of two counters' component vectors. Easy to reason about; watch bandwidth.
+**State-based CRDTs** (CvRDTs): copies regularly send each other their whole state, or a compact summary. Merging is like taking the maximum of two values, slot by slot. They're easy to reason about, but watch the bandwidth.
 
-**Operation-based (CmRDT):** replicas broadcast operations that must be delivered reliably, often in causal order. Smaller messages; you just bought a broadcast protocol.
+**Operation-based CRDTs** (CmRDTs): copies broadcast each operation ("add item X") instead. Messages are smaller, but now every operation must be delivered reliably, often in cause-and-effect order. You've signed up for a broadcast protocol.
 
 ```text
 G-Counter: each replica increments only its slot; value = sum(slots)
 OR-Set:    add unique tags; remove remembers tags; merge unions surviving elements
 ```
 
-A G-Counter cannot decrement. PN-Counters add a second vector for decrements. If your product needs "exactly 3 items in stock worldwide," a CRDT counter is the wrong primitive. You wanted reservations and a primary, or a consensus group.
+A **G-Counter** (grow-only counter) can't go down. A **PN-Counter** adds a second set of slots for decrements. If your product needs "exactly 3 items in stock worldwide", a CRDT counter is the wrong tool. You want reservations and a primary, or a consensus group.
 
 ## Text is the famous hard case
 
-Sequence CRDTs (RGA, WOOT, later Yjs / Automerge internals) attach unique IDs to characters so concurrent inserts commute. Tombstones and metadata grow; compaction is a product feature. If you are implementing Google Docs from a blog post, you will ship a tombstone leak. Use a library, then learn the paper to debug it.
+Collaborative text editing uses **sequence CRDTs** (RGA, WOOT, and the internals of Yjs and Automerge). They give every character a unique id, so two people inserting text at the same spot can be merged cleanly. Deleted characters leave markers (**tombstones**) behind, and that metadata keeps growing, so cleaning it up (compaction) is a real product feature.
 
-## LWW is a CRDT, barely
+If you build a Google Docs clone from a blog post, you'll ship a tombstone leak. Use a library, then read the paper so you can debug it.
 
-Last-write-wins registers are a lattice (`max` of timestamp, then value). They converge. They also drop the other write. That is fine for "user's theme color" and unacceptable for "both edits to a legal clause." Calling LWW a CRDT in a design review is accurate and incomplete: name the lost update.
+## Last-write-wins counts, barely
 
-Use CRDTs when concurrent writes are the common case and the merge semantics match the domain (union of tags, max of last-seen, collaborative text). Use a leader when the domain's merge is "call a lawyer." The INRIA report is still the map of which type you are actually proposing.
+A **last-write-wins** (LWW) register keeps whichever value has the latest timestamp. It's technically a CRDT, and copies do agree in the end, but they agree by throwing the other write away. That's fine for "the user's theme colour". It's not fine for "both people's edits to a legal clause". Calling LWW a CRDT in a design review is accurate but incomplete; say out loud which update gets lost.
 
-## A worked counter versus a stock reservation
+Use CRDTs when simultaneous writes are normal and the merge rule matches what the business actually wants: a union of tags, the latest "last seen", collaborative text. Use a single leader when the honest merge rule is "call a lawyer".
 
-Two warehouses increment a G-Counter for “widgets seen.” Merge is sum of per-replica slots. That number is “how many we have counted,” not “how many we may sell.” Selling the last widget needs a reservation: a primary, a compare-and-swap, or a consensus group. If you put stock on a PN-Counter, two partitions can both decrement to zero and you oversell. The CRDT did its job. It converged to −2 or to a pair of vectors that sum wrong for the business.
+## A counter versus a stock reservation
 
-Shopping carts as OR-Sets are the happier case: add item with a unique tag, remove remembers the tag, merge unions survivors. Two devices adding the same SKU twice may be two lines or one, depending on whether identity is SKU or tag. Product, not lattice theory, decides that.
+Two warehouses each add to a G-Counter of "widgets counted". Merging adds up each warehouse's slot. That number means "how many we've counted", not "how many we can sell".
 
-## Failure modes
+Selling the last widget needs a **reservation**: a primary, an atomic compare-and-swap, or a consensus group. Put stock on a PN-Counter and two cut-off warehouses can both sell the last widget, leaving the merged count at −2. The CRDT did exactly its job. The business still oversold.
 
-**Tombstone growth.** Sequence CRDTs and OR-Sets remember removals. Without compaction or a garbage-collection epoch all replicas acknowledge, metadata becomes the document. Libraries expose compaction; rolling your own “just delete tombstones after 30 days” will resurrect deleted characters if a laptop replica was offline for 31.
+Shopping carts as **OR-Sets** (observed-remove sets) work better. Adding an item gives it a unique tag, removing remembers that tag, and merging keeps everything not removed. Whether adding the same product on two phones gives one line or two depends on whether you identify items by product code or by tag. That's a product decision, not maths.
 
-**False “conflict-free.”** LWW registers converge by dropping a write. Maps of LWW registers still lose concurrent field updates if you LWW the whole map instead of per field. Name the grain of the register.
+## Common mistakes
 
-**Causal delivery skipped.** Operation-based CRDTs assume a reliable, often causal, broadcast. UDP gossip of ops without buffering is not a CmRDT; it is a lost increment.
+- **Tombstones that never go away.** Sets and sequences remember removals. Without compaction, or a clean-up point every copy has acknowledged, the metadata becomes bigger than the document. Rolling your own "delete tombstones after 30 days" will bring deleted text back from a laptop that was offline for 31.
+- **"Conflict-free" that quietly loses data.** LWW registers drop writes. A map with one LWW register for the whole object loses simultaneous edits to different fields. Use one register per field.
+- **Skipping reliable delivery.** Operation-based CRDTs assume every operation arrives, often in causal order. Gossiping operations over UDP with no buffering just loses increments.
+- **Two sources of truth.** Writing to a CRDT copy and also to a Postgres row "for reporting" makes lag look like disagreement. Pick one as the source and build snapshots from it.
+- **Reused replica ids.** G-Counters need a stable id per copy. Reuse an id and you reuse a slot, which corrupts the sum. Store replica ids alongside the data.
+- **Ignoring merge cost.** Measure merge CPU and message size. Large documents need delta-CRDTs, which send only changes, or you'll drain phone batteries.
+- **The wrong algebra for the job.** A bank-like balance in an LWW map, or unique emails in an OR-Set, will create or lose money, or bring back emails, depending on merge order.
 
-**Mixing with last-writer SQL.** Dual-writing a CRDT replica and a Postgres row “for reporting” without a defined extract will show reporting lag as disagreement. Treat the CRDT as source and build snapshots, or the reverse, not both as truth.
+## Before you ship one, check
+
+- The merge rule is written down in product language: union, maximum, or "this update is lost".
+- Every set or sequence type has a tombstone clean-up plan.
+- Replica ids are durable and never reused.
+- Anything like stock levels has a separate, non-CRDT reservation path.
 
 ## When not to use a CRDT
 
-Bank ledgers, unique-email signup, “exactly-once” coupons. You want serializability or a carefully isolated reservation. Also skip CRDTs when concurrent writes are rare and a single-primary database with retries is cheaper to operate than compaction and replica identity.
-
-## Operational gotchas
-
-Every replica needs a stable ID for G-Counters and unique tags. Recycling a replica ID reuses a slot and corrupts sums. Persist replica IDs next to the data. Measure merge CPU and payload size in gossip; state-based maps of large documents need deltas (delta-CRDTs) or you will melt mobile radios.
-
-## Review checklist
-
-- Merge semantics written in product language (union / max / lost-update).
-- Tombstone/compaction story for any set or sequence type.
-- Replica IDs are durable and not reused.
-- Inventory-like invariants have a non-CRDT reservation path.
-
-## A worked failure mode
-
-A collaborative editor uses a last-write-wins map for a bank-like balance because "CRDT" was on the slide. Two offline clients both apply -50; both win in different orders; money is created or destroyed depending on merge. Another team uses an OR-set for unique emails and cannot explain why a re-added email resurrected. The failure is picking a CRDT whose algebra does not match the business invariant. Counters, sets, and text have different laws. If you need a total order on money, you need a primary or a consensus log, not a casual merge.
-
-## When this is the wrong tool
-
-CRDTs are the wrong tool for unique constraints, double-entry bookkeeping, and any invariant that is not preserved by the merge function. They are overkill for a single-region CRUD app. Do not CRDT a document if you can lock a row. Use CRDTs when concurrent edits without a primary are a true requirement and you can prove the merge is the product behavior you want.
+Bank ledgers, "each email can sign up once", single-use coupons: these need serialisable transactions or a carefully isolated reservation. CRDTs are overkill for a single-region CRUD app, and if you can simply lock a row, do that. Also skip them when simultaneous writes are rare; a single-primary database with retries is cheaper to run than compaction and replica identity. Use a CRDT when copies really must accept writes without a primary, and you can show the merge produces the behaviour the product wants.

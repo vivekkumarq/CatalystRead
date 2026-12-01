@@ -13,11 +13,18 @@ tags:
   - Analytics
 ---
 
-A table with a timestamp column is not automatically a time-series problem. What actually defines time-series data is the write pattern (append-only, almost always inserting the current timestamp, essentially never updating old rows) and the read pattern (range scans over time, usually aggregated (averages, percentiles, downsampled buckets) rather than point lookups by primary key). When both of those are true at real volume, a general-purpose relational database starts fighting its own strengths, and that's the actual signal to reach for something purpose-built.
+A table with a timestamp column isn't automatically a time-series problem. Time-series data has two specific habits:
 
-## Why a plain table degrades under this workload
+- **How it's written:** rows are only ever added, almost always stamped "now", and old rows are essentially never changed.
+- **How it's read:** you scan ranges of time and usually summarise them (averages, percentiles, per-minute buckets) rather than fetching single rows by id.
 
-A regular table with a B-tree index on `timestamp`, taking a metric reading every second from a few thousand devices, accumulates rows fast, and every one of those rows carries per-row overhead (MVCC visibility metadata in Postgres, index entries on every indexed column) that a system designed for narrow, append-only rows doesn't pay. Aggregation queries ("average CPU usage per minute for the last day") mean scanning and computing over potentially millions of individual rows every time, unless you build and maintain that rollup yourself.
+Think of a smart electricity meter sending a reading every second, and a dashboard showing "average use per hour this week". When both habits hold at real volume, a general-purpose database starts working against itself, and that's the signal to consider something built for the job.
+
+## Why a plain table struggles
+
+Picture a normal table with a B-tree index on `timestamp`, taking a reading every second from a few thousand devices. It grows fast. Every row carries overhead that a system built for narrow, append-only rows doesn't pay: version information for MVCC in Postgres, plus an entry in every index.
+
+Summary queries like "average CPU per minute over the last day" have to scan and calculate over millions of raw rows each time, unless you build and maintain the summary yourself.
 
 ```sql
 -- Works, but re-scans raw rows every single time it runs
@@ -29,9 +36,13 @@ GROUP BY 1
 ORDER BY 1;
 ```
 
-## What purpose-built time-series systems actually do differently
+## What time-series databases do differently
 
-The core techniques (used by TimescaleDB (a Postgres extension), InfluxDB, and ClickHouse alike, with different implementations) are automatic time-based partitioning (so old data can be dropped or compressed as whole chunks instead of row-by-row deletes), column-oriented storage for the metric values (which compresses extremely well because adjacent readings from the same sensor are numerically similar), and continuous aggregates that maintain rollups incrementally as data arrives instead of recomputing them from raw rows on every query.
+TimescaleDB (a Postgres extension), InfluxDB and ClickHouse all use the same core tricks, implemented differently:
+
+- **Automatic partitioning by time.** Old data is stored in chunks that can be dropped or compressed whole, instead of deleted row by row.
+- **Column-based storage for the values.** Readings from the same sensor sit next to each other and are numerically similar, so they compress extremely well.
+- **Continuous aggregates.** Summaries are updated bit by bit as new data arrives, instead of being recalculated from raw rows on every query.
 
 ```sql
 -- TimescaleDB: a materialized, incrementally-refreshed rollup —
@@ -45,11 +56,11 @@ FROM metrics
 GROUP BY minute, device_id;
 ```
 
-That single feature (continuous, incrementally-maintained aggregates) is usually the biggest practical win: dashboards querying "last 24 hours by minute" hit a small precomputed table instead of scanning and re-aggregating raw data on every page load, regardless of how much raw data has accumulated behind it.
+That last feature is usually the biggest practical win. A dashboard showing "last 24 hours by minute" reads a small, pre-computed table instead of re-summarising raw data on every page load, however much raw data has piled up.
 
-### Retention as a first-class feature
+### Throwing old data away is built in
 
-Time-series data almost always has a natural expiration: nobody needs per-second metrics from three years ago, though they might want the daily average from that period. Purpose-built systems make dropping old raw data (while keeping downsampled rollups) a first-class, cheap operation, because it's built on the same chunk-based partitioning used for writes and reads:
+Time-series data almost always has a natural expiry. Nobody needs per-second readings from three years ago, though they might want that period's daily average. Time-series databases make dropping old raw data cheap, while keeping the summaries, because it reuses the same time-based chunks:
 
 ```sql
 -- Drop raw data older than 30 days; the continuous aggregate above
@@ -57,22 +68,26 @@ Time-series data almost always has a natural expiration: nobody needs per-second
 SELECT add_retention_policy('metrics', INTERVAL '30 days');
 ```
 
-Doing the equivalent in a plain table means either an unindexed `DELETE` sweeping millions of rows on a schedule, or partition-based tricks you'd have to build by hand, which is exactly the plumbing a time-series system gives you out of the box.
+In a plain table, the equivalent is either a scheduled `DELETE` grinding through millions of rows, or partitioning tricks you build yourself. That's exactly the plumbing a time-series database gives you for free.
 
 ## What you give up
 
-Purpose-built time-series databases are usually worse at, or entirely unsuited to, arbitrary relational joins, ad hoc transactional writes, and general-purpose application data. They're specialized, and using one as your primary application database for non-time-series data tends to fight the same way a general-purpose database fights time-series workloads. TimescaleDB is the middle path most teams should evaluate first specifically because it's still Postgres (normal joins, foreign keys, and transactions still work, with time-series features layered on top) rather than a fully separate system with its own query language and operational model to learn.
+Specialised time-series databases are usually weak at, or unsuited to, arbitrary joins, everyday transactional updates and general application data. Use one as your main application database for non-time-series data and it struggles in the same way a general database struggles with time-series data.
 
-## The actual threshold
+That's why **TimescaleDB** is often the first thing to try. It's still Postgres, so normal joins, foreign keys and transactions keep working, with time-series features added on top, rather than a whole new system with its own query language to learn.
 
-The trigger isn't "we have timestamps," it's a specific pain: aggregation queries over historical ranges getting slower as data accumulates, retention jobs becoming an operational burden, or storage cost outgrowing what compression in a general-purpose database can address. Below that threshold, a well-indexed table with a scheduled rollup job is often simpler to operate than adding a new category of database to the stack.
+## When to actually switch
 
-## A worked failure mode
+The trigger isn't "we have timestamps". It's a specific pain: summary queries over history getting slower as data grows, clean-up jobs becoming a chore, or storage costs outgrowing what compression in a normal database can fix. Below that point, a well-indexed table plus a scheduled summary job is often simpler than adding a whole new kind of database.
 
-Metrics land in Postgres as `(ts, device, value)` with a btree on ts. Cardinality explodes; vacuums never finish; dashboards time out. A TSDB would compress, downsample, and expire. The opposite failure: a TSDB is used for customer orders because it was good at inserts; updates and joins are misery. The failure is the data's lifecycle. If you mostly append, expire, and aggregate by time, use a TSDB or a partitioned hypertable. If you mutate rows with relations, use a general database.
+## A real way this goes wrong
 
-## When this is the wrong tool
+Metrics land in Postgres as `(ts, device, value)` with a B-tree on `ts`. The number of devices explodes, vacuum never finishes, and dashboards time out. A time-series database would have compressed, summarised and expired the data.
 
-A dedicated TSDB is the wrong tool for 10k points a day. It is the wrong place for billing ledgers. Do not store traces as unbounded tags that become series cardinality bombs. Reach for a TSDB when volume and retention would punish a row store, and you can live with its query model.
+The opposite mistake happens too: a team uses a time-series database for customer orders because it was fast at inserts, and then updates and joins become painful.
 
-When this pattern is stretched past its assumptions, the first outage looks like a mysterious performance cliff instead of a design limit. "Time-Series Databases: When to Reach for One" fails that way when traffic mix, data shape, or team skill does not match the blog that sold the approach. Keep a kill switch: feature flag, smaller blast radius, or an older path that still works. Measure the thing the idea claims to improve, not a vanity graph. If you cannot name a workload where you would refuse to use it, you have not finished the design.
+The real question is the data's life cycle. If you mostly add, expire and summarise by time, use a time-series database or a partitioned table. If you change rows that relate to other rows, use a general database.
+
+## When it's the wrong tool
+
+A dedicated time-series database is overkill for 10,000 points a day, and it's the wrong home for billing ledgers. And don't attach unlimited labels or tags, like trace ids, to each data point. Every unique combination becomes its own series and the count explodes. Reach for one when your volume and retention would punish a normal table, and you can live with its way of querying.

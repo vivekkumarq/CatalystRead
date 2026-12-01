@@ -13,15 +13,15 @@ tags:
   - SQL
 ---
 
-Spinning up an Elasticsearch cluster to support a search box that runs a few queries per second is a common early architecture decision that ages badly. It's another service to operate, another data-sync pipeline to keep consistent with the primary database, and another failure mode, all to solve a problem Postgres's built-in text search handles adequately for a large fraction of real applications.
+Setting up an Elasticsearch cluster for a search box that handles a few queries a second is a common early decision that ages badly. It's one more service to run, one more pipeline keeping it in sync with your main database, and one more thing that can break. Postgres's built-in text search handles this well enough for a large share of real apps.
 
-## `LIKE` is not full-text search
+## `LIKE` isn't search
 
-The first mistake to rule out is reaching for `ILIKE '%term%'` and calling it search. That pattern can't use a standard B-tree index at all (a leading wildcard forces a sequential scan every time) and it has no concept of stemming, word boundaries, or relevance, so searching "running" won't match "run" and every query scans the whole table.
+First, rule out `ILIKE '%term%'`. A wildcard at the start means a normal B-tree index can't be used, so every search scans the whole table. It also knows nothing about word forms, word boundaries or relevance: searching "running" won't find "run", and results come back in no useful order.
 
-## `tsvector` and `tsquery`: the actual mechanism
+## How Postgres search actually works
 
-Postgres's full-text search converts text into a `tsvector` (a sorted list of normalized lexemes (stemmed words) with position information) and matches it against a `tsquery` built from the search terms, also stemmed and normalized the same way.
+Postgres turns text into a **`tsvector`**: a sorted list of normalised words (**lexemes**) with their positions. Words are cut down to their root ("running" becomes "run"). Your search terms are turned into a **`tsquery`** the same way, and the two are matched.
 
 ```sql
 ALTER TABLE articles ADD COLUMN search_vector tsvector
@@ -37,11 +37,15 @@ ORDER BY rank DESC
 LIMIT 20;
 ```
 
-The generated column keeps the vector automatically in sync with the source text on every write, and the GIN index makes the `@@` match operator fast even across millions of rows. This is a real index-backed query, not a scan with extra steps. `ts_rank` gives you relevance ordering out of the box, weighted by term frequency and, if you configure weighted vectors, by which field the match came from (title matches ranked above body matches, for instance).
+The generated column keeps the search vector in step with the text automatically on every write. The **GIN** index makes the `@@` match fast even across millions of rows; this is a real index lookup, not a scan in disguise. `ts_rank` sorts by relevance out of the box, based on how often terms appear. If you weight your vectors, a match in the title can count more than a match in the body.
 
-## Where it genuinely stops being enough
+## Where it really runs out
 
-Built-in full-text search has real limits, and knowing them is what keeps you from either over- or under-provisioning. It has no fuzzy/typo-tolerant matching out of the box: "postgre" won't match "postgres" without adding `pg_trgm` for trigram similarity on top. It has no built-in faceted search or aggregation-heavy relevance tuning the way Elasticsearch's query DSL provides. And it doesn't scale search load independently from the primary database's transactional load. Every search query competes for the same CPU and I/O as your application's writes, which matters once search traffic is a meaningful fraction of total load.
+Built-in search has real limits, and knowing them stops you over- or under-building:
+
+- **No typo tolerance by default.** "postgre" won't match "postgres" unless you add the `pg_trgm` extension, which compares overlapping three-letter chunks.
+- **No faceted search** or the heavy relevance tuning Elasticsearch's query language offers.
+- **Search shares the database's resources.** Every search competes for the same CPU and disk as your app's writes, which matters once search becomes a big share of your traffic.
 
 ```sql
 -- Typo tolerance via trigram similarity, a separate but complementary tool
@@ -54,30 +58,31 @@ WHERE title % 'postgre performance'
 ORDER BY sim DESC;
 ```
 
-## A reasonable decision rule
+## A sensible rule
 
-If search is a supporting feature: filtering a support ticket list, searching your own blog posts, letting users find their own documents, Postgres's native full-text search plus `pg_trgm` for typo tolerance covers the large majority of real requirements, avoids a sync pipeline, and keeps search results transactionally consistent with the data that was just written. Reach for a dedicated search engine when search *is* the product: when you need faceted navigation across dozens of filterable attributes, sub-50ms latency at very high query volume independent of database load, or relevance tuning sophisticated enough that a dedicated query DSL earns its operational cost. Most applications never actually cross that line, even though the architecture diagram often assumes they will from day one.
+If search is a **supporting feature**, like filtering support tickets, searching your blog, or letting users find their own documents, Postgres full-text search plus `pg_trgm` covers most real needs. You skip a sync pipeline, and results always include data that was just written.
+
+Reach for a dedicated search engine when search **is** the product: faceted navigation across dozens of filters, very fast responses at very high volume regardless of database load, or relevance tuning complex enough to justify running another system. Most apps never cross that line, even though their architecture diagram assumed they would from day one.
 
 ## A worked example
 
-Postgres `tsvector` generated column + GIN index. Queries `websearch_to_tsquery`. Ranking with `ts_rank`. You start here for a product catalog of 200k rows. Synonyms via a dictionary. A fallback ILIKE for SKUs that FTS tokenizes badly.
+For a product catalogue of 200,000 rows, add a generated `tsvector` column with a GIN index, and query with `websearch_to_tsquery`, which understands search-box style input. Rank with `ts_rank`. Handle synonyms with a dictionary. For SKU codes, which the text parser tokenises badly, keep a simple `ILIKE` or exact-match fallback.
 
-Explain analyze shows the GIN used.
+Check `EXPLAIN ANALYZE` to confirm the GIN index is being used.
 
-## Failure modes
+## Common mistakes
 
-No index (sequential parse). Stemming that kills SKUs. Language config mismatch. Updating tsvector in the app inconsistently. Ranking that ignores recency. Trying to search JSON blobs without extracting.
+- No index, so every search re-parses every row.
+- Word stemming mangling SKU codes, or turning them into ignored "stop words".
+- Using a different language setting for indexing and searching.
+- Updating the `tsvector` from app code inconsistently.
+- Ranking that ignores how recent a result is.
+- Searching inside JSON blobs without extracting the text first.
+- Building the vector from a column that mixes the title with raw HTML, so boilerplate dominates the ranking.
+- Rebuilding the vector on every tiny save, blocking writers.
+- `OR`-ing many terms without an index, so queries time out.
+- Expecting Elasticsearch-style typo tolerance by default.
 
-Expecting typo-tolerance like Elasticsearch by default.
+## When it's the wrong tool
 
-## When this is the wrong tool
-
-100M documents, faceted search, per-user scoring: a search engine. Fuzzy log search. Need of near-real-time at huge ingest. Polyglot analyzers. If the "search" is an exact id lookup, use the PK. Do not FTS as a cache of another system of record you already query by id. Elasticsearch is also the wrong first tool for 2k rows.
-
-## A worked failure mode
-
-A product catalog uses `to_tsvector` on a column that concatenates title and HTML. Rank is dominated by boilerplate. Updates rewrite the vector on every keystroke-sized save, blocking writers. Queries use `OR` of many terms without gin and time out. A user searches an SKU; stemming turns it into a stop word. The failure is FTS as a dump of strings without dictionaries, weights, and an update policy. Weighted vectors, unaccent/simple for SKUs, and async update of a search document column would have kept it honest.
-
-In-database FTS is the wrong tool at web-search scale with facets, or when you need relevance research. It is the wrong tool for log analytics. Do not FTS as a substitute for a unique index on SKU. Stay in the DB while the corpus is modest and the queries are language search plus SQL filters; leave when relevance and ops demand a search engine.
-
-When this pattern is stretched past its assumptions, the first outage looks like a mysterious performance cliff instead of a design limit. "Full-Text Search Inside Your Database (Before You Reach for Elasticsearch)" fails that way when traffic mix, data shape, or team skill does not match the blog that sold the approach. Keep a kill switch: feature flag, smaller blast radius, or an older path that still works. Measure the thing the idea claims to improve, not a vanity graph. If you cannot name a workload where you would refuse to use it, you have not finished the design.
+At 100 million documents, with facets and per-user scoring, you want a search engine. The same goes for fuzzy search over logs, near-real-time search on a huge stream of new data, or many languages with different analysers. If "search" is really an exact id lookup, use the primary key, and don't use full-text search instead of a unique index on SKU. On the other end, Elasticsearch is the wrong first tool for 2,000 rows. Stay in the database while your content is modest and your queries are word search plus normal SQL filters.

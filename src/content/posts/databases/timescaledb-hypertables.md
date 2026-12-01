@@ -18,29 +18,36 @@ sources:
     url: "https://docs.timescale.com/use-timescale/latest/compression/"
 ---
 
-TimescaleDB is Postgres with extra catalog machinery. A **hypertable** is a parent that routes inserts into **chunks**: child tables partitioned by time (and optionally a space dimension like `device_id`). Queries on the hypertable get **chunk exclusion**: if you `WHERE ts >= now() - interval '1 day'`, old chunks are not in the plan. That is the same idea as native declarative partitioning, with conventions, policies, and compression aimed at telemetry.
+TimescaleDB is Postgres with some extra machinery for time-series data. Its central idea is the **hypertable**: a parent table that sends each insert into a **chunk**, a child table covering one slice of time. You can optionally split by a second dimension too, like `device_id`.
 
-## Chunk size is the tuning knob you will get wrong
+When you query the hypertable with a time filter such as `WHERE ts >= now() - interval '1 day'`, chunks outside that range are left out of the plan entirely (**chunk exclusion**). It's the same idea as Postgres's built-in partitioning, plus conventions, policies and compression designed for telemetry.
 
-Too-small chunks mean thousands of tables, planning time that hurts, and autovacuum storms. Too-large chunks mean exclusion cannot skip enough and vacuum/index maintenance hits giant children. Timescale's docs suggest chunk intervals so that recent chunks fit in memory patterns you actually have, often hours to a week depending on ingest rate.
+## Chunk size is the setting you'll get wrong
+
+- **Chunks too small:** thousands of tables, slow query planning, and autovacuum storms.
+- **Chunks too big:** exclusion can't skip enough, and vacuum and index upkeep hit huge child tables.
+
+Timescale's docs suggest choosing a chunk interval so the recent chunks fit in memory for your workload, often anywhere from hours to a week depending on how fast data arrives.
 
 ```sql
 SELECT create_hypertable('metrics', by_range('ts'));
 SELECT add_retention_policy('metrics', INTERVAL '90 days');
 ```
 
-Space partitioning helps when a single time chunk would be huge and you can isolate by tenant or device hash. It multiplies chunk count; use it when you have evidence, not as a default.
+Splitting by a second dimension helps when a single time chunk would be enormous and you can separate it by tenant or device. But it multiplies the number of chunks, so use it when you have evidence, not by default.
 
-## Compression is a columnstore overlay
+## Compression turns old chunks columnar
 
-Timescale compression rewrites older chunks into a more columnar form (segment by, order by). Queries that hit compressed chunks can be fast for aggregates and painful for point updates. The intended pattern is **hot uncompressed recent data, cold compressed history**. Unique constraints and some update patterns interact badly with compression: read the compatibility list before you compress a chunk that is still being corrected.
+Timescale's compression rewrites older chunks into a more column-oriented layout, controlled by its "segment by" and "order by" settings. Queries over compressed chunks can be fast for aggregates but painful for updating single rows.
 
-Retention policies `DROP` old chunks. That is cheaper than `DELETE FROM metrics WHERE ts < …`, which would heap-bloat a single table. If you rolled your own partitions, you already knew this; Timescale's policy scheduler is the difference between "we intended to drop January" and "January is still in the backup."
+The intended pattern is **recent data uncompressed (hot), older history compressed (cold)**. Unique constraints and some kinds of updates don't play well with compression, so read the compatibility list before compressing a chunk you're still correcting.
 
-## What is still Postgres
+**Retention policies** drop whole old chunks. That's far cheaper than `DELETE FROM metrics WHERE ts < …`, which would bloat one huge table. If you've built your own partitions before, you already knew this. Timescale's scheduler is the difference between "we meant to drop January" and "January is still in the backup".
 
-Indexes, `EXPLAIN`, WAL, replication slots, and ORMs that dislike inheritance/partition parents. Some ORMs need to talk to the hypertable name and not invent per-chunk inserts. JOINs to dimension tables work; JOINs of two huge hypertables on non-time keys can still explode.
+## What's still just Postgres
 
-If your "time series" is 2000 rows a day, a normal table is enough. If it is 50k rows/s of device metrics with a 90-day keep, hypertables plus compression plus retention are the point. If you need PromQL and scrape cardinality, you may want Prometheus/Mimir instead of SQL: different query language, different cardinality failure modes.
+Indexes, `EXPLAIN`, the WAL and replication slots all work as normal. Some ORMs dislike partition parents, so make sure yours inserts through the hypertable's name rather than trying to target chunks. Joins to small dimension tables work fine; joining two huge hypertables on something other than time can still explode.
 
-Read Timescale's hypertable and compression docs, then `EXPLAIN` a dashboard query with and without a time predicate. If chunk exclusion is not happening, your predicate is wrapped in a function the planner cannot prove, and you are scanning history you already paid to partition away.
+If your "time series" is 2,000 rows a day, a normal table is enough. If it's 50,000 device readings a second kept for 90 days, hypertables plus compression plus retention are exactly the point. And if you need PromQL and scrape-based metrics, Prometheus or Mimir may fit better than SQL, with a different query language and different ways to blow up on label cardinality.
+
+Read Timescale's docs on hypertables and compression, then run `EXPLAIN` on a dashboard query with and without a time filter. If chunks aren't being excluded, your time condition is probably wrapped in a function the planner can't see through, and you're scanning history you already paid to partition away.

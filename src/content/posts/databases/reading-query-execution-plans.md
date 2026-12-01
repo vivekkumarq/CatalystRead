@@ -13,11 +13,16 @@ tags:
   - Query Optimization
 ---
 
-Most developers' relationship with `EXPLAIN` goes something like: paste the query, paste the output into a chat, ask someone else what it means. That's a reasonable instinct when the output is genuinely dense, but the plan is answering a specific, learnable question (what did the optimizer decide, and was it right) and you don't need to memorize every node type to get useful signal out of it fast.
+For many developers, using `EXPLAIN` goes like this: paste the query, paste the output into a chat, and ask someone else what it means. Fair enough, since the output can look dense. But a query plan answers one learnable question: what did the database decide to do, and was it a good decision? You don't need to memorise every node type to get useful answers quickly.
 
-## Start at the estimate, not the tree shape
+## Start with the estimates, not the tree
 
-The single most useful habit is running `EXPLAIN (ANALYZE, BUFFERS)` instead of bare `EXPLAIN`. Bare `EXPLAIN` shows you what the planner *thinks* will happen; `ANALYZE` actually runs the query and shows you what *did* happen, row by row, alongside the estimate. The gap between estimated and actual rows is the first thing to check, because a huge gap means the planner's statistics are stale or its assumptions about correlated columns are wrong, and every decision downstream of a bad estimate (join order, join algorithm, whether to use an index at all) is built on that wrong number.
+The single most useful habit is running `EXPLAIN (ANALYZE, BUFFERS)` instead of plain `EXPLAIN`.
+
+- Plain `EXPLAIN` shows what the **planner** (the part that decides how to run your query) **expects** to happen.
+- `ANALYZE` actually runs the query and shows what **did** happen, next to each estimate.
+
+Check the gap between estimated and actual row counts first. A big gap means the planner's statistics are out of date, or it's wrong about how columns relate to each other. Every later decision (join order, join method, whether to use an index at all) is built on that wrong number.
 
 ```sql
 EXPLAIN (ANALYZE, BUFFERS, FORMAT TEXT)
@@ -28,28 +33,41 @@ WHERE o.status = 'pending'
   AND o.created_at > now() - interval '7 days';
 ```
 
-Look for lines like `rows=12 (actual rows=48213)`. That kind of gap usually means it's time to `ANALYZE` the table to refresh statistics, or that a predicate involves columns whose values are correlated in a way the planner can't infer, which is what extended statistics (`CREATE STATISTICS`) exist to fix.
+Look for lines like `rows=12 (actual rows=48213)`. A gap like that usually means it's time to run `ANALYZE` on the table to refresh its statistics, or that your filter uses columns whose values move together in a way the planner can't guess. **Extended statistics** (`CREATE STATISTICS`) exist for exactly that case.
 
-## Sequential scan isn't automatically bad
+## A sequential scan isn't automatically bad
 
-A `Seq Scan` on a small table, or on a query that's going to touch most of the table's rows anyway, is often the *correct* plan: reading a table linearly can beat jumping around an index when you need a large fraction of the rows. The red flag isn't the word "Seq Scan," it's a sequential scan on a large table for a query that should be selective, combined with a `Filter` line showing thousands of rows discarded after the scan. That combination means an index either doesn't exist, doesn't match the predicate's leading column, or the planner has decided (rightly or wrongly, per the estimate check above) that it isn't worth using.
+A `Seq Scan`, reading the whole table from start to finish, is often the **right** plan on a small table, or when the query needs most of the rows anyway. Reading straight through can beat jumping around an index when you need a large share of the data.
+
+The warning sign isn't the words "Seq Scan". It's a sequential scan on a large table, for a query that should match only a few rows, plus a `Filter` line showing thousands of rows thrown away after scanning. That means an index is missing, doesn't start with the column you filter on, or the planner decided (rightly or wrongly; check the estimates) that it wasn't worth using.
 
 ## Reading joins and costs
 
-Nested Loop, Hash Join, and Merge Join each have a sweet spot. Nested Loop is fine, often fastest, when the outer side is small, because it does one index lookup on the inner side per outer row. It becomes a disaster when the planner underestimates the outer row count and picks Nested Loop for what turns out to be a million-row outer set, since that's a million lookups instead of one hash build and one scan. Hash Join is what you want for large, roughly equal-sized sets with an equality condition, since it builds an in-memory hash table on the smaller side once. Merge Join needs both sides pre-sorted, so it shows up when there's already an index providing that order.
+There are three ways to join, and each has its sweet spot:
 
-The `cost=` numbers on each node are arbitrary units, not milliseconds: useful for comparing alternative plans the optimizer considered, not for judging absolute speed. For absolute speed, `actual time=` is what matters, and it's cumulative including children, so the number that matters for a specific node is its own time minus its children's time.
+- **Nested Loop** is often fastest when one side is small: one quick index lookup on the other side per row. It's a disaster when the planner underestimates that side and it turns out to be a million rows, because then it's a million lookups.
+- **Hash Join** is what you want for two large sets joined on equality. It builds an in-memory hash table from the smaller side once, then scans the other.
+- **Merge Join** needs both sides already sorted, so it appears when an index already provides that order.
+
+The `cost=` numbers are made-up units, not milliseconds. Use them to compare the plans the planner considered, not to judge real speed. For real speed, look at `actual time=`. It includes all child nodes, so a node's own time is its time minus its children's time.
 
 ## Turning a plan into a fix
 
-A plan tells you what happened, not what to change, so translate it into one of a few concrete actions: add or reorder a composite index to match the leading predicate, run `ANALYZE` if estimates are off, rewrite a query so a `WHERE` clause is sargable instead of wrapping the column in a function, or accept that the plan is already close to optimal and the real fix is fetching less data. Treating the plan as a diagnostic tool rather than an oracle is what separates fixing the actual bottleneck from cargo-culting an index that doesn't move the number at all.
+A plan tells you what happened, not what to change. Turn it into one of a few concrete actions:
 
-## A worked failure mode
+- Add a multi-column index, or reorder one, so it starts with the column you filter on.
+- Run `ANALYZE` if the estimates are off.
+- Rewrite the `WHERE` clause so it can use an index (it's **sargable**), for example by not wrapping the column in a function.
+- Accept that the plan is already close to the best possible, and the real fix is fetching less data.
 
-`EXPLAIN` without `ANALYZE` is used to "prove" an index is used. Production has different statistics; the plan seq-scans. Another team sees a nested loop and rewrites to a CTE that the planner inlines back into the same loop. They never look at actual rows vs estimated rows. The failure is reading the shape and ignoring estimates and buffers. Use `EXPLAIN (ANALYZE, BUFFERS)`, check row estimate ratios, and only then add hints or rewrite.
+Treat the plan as a diagnostic tool, not an oracle. That's the difference between fixing the real bottleneck and adding an index that doesn't change the number at all.
 
-## When this is the wrong tool
+## A real way this goes wrong
 
-Plan-reading is the wrong first step if you have not logged the slow query. It will not help a lock wait. Do not `ANALYZE` a destructive statement on prod without a transaction you can roll back. Use plans when you have a statement and a scale problem, not to decorate a PR.
+Someone uses `EXPLAIN` without `ANALYZE` to "prove" an index is used. Production has different statistics, and there the plan does a sequential scan. Another team sees a nested loop and rewrites the query as a CTE, but the planner folds the CTE back in and produces the same loop. Neither ever compared estimated rows with actual rows.
 
-Copy-paste from an internal success is still a failure mode. The last team had different traffic, a different datastore, and six months of scars. "Reading Query Execution Plans Without Guessing" should be adopted with the scars attached: the dashboard they wished they had, the migration they feared, the incident that made the rule. If those artifacts are missing, you are adopting a slide. Spend a day interviewing the last on-call before you spend a quarter implementing their diagram.
+The fix: use `EXPLAIN (ANALYZE, BUFFERS)`, compare estimates with actuals, and only then add hints or rewrite.
+
+## When plans aren't the first step
+
+If you haven't captured which query is slow, start there; plans come after. A plan won't help if the query is waiting on a lock. Never run `EXPLAIN ANALYZE` on a destructive statement in production unless it's inside a transaction you can roll back, because `ANALYZE` really runs it. Use plans when you have a specific statement and a real speed problem, not to decorate a pull request.

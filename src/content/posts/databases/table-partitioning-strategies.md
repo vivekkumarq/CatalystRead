@@ -13,11 +13,21 @@ tags:
   - Data Modeling
 ---
 
-Partitioning gets pitched as a performance feature, but the honest first question is whether you need it at all. A well-indexed table with a few hundred million rows on decent hardware is often still perfectly fast. Partitioning earns its complexity when you have a specific operational problem it solves (usually bulk deletes, index bloat on a huge table, or query patterns that only ever touch a narrow slice of the data) not as a default for "the table got big."
+**Partitioning** splits one big table into smaller physical pieces that still look like a single table to your queries. It's often sold as a speed feature, but the first honest question is whether you need it at all.
+
+A well-indexed table with a few hundred million rows on decent hardware is often still perfectly fast. Partitioning earns its complexity when it solves a specific operational problem:
+
+- deleting old data in bulk;
+- index bloat on a huge table;
+- queries that only ever touch a narrow slice of the data.
+
+"The table got big" isn't enough on its own.
 
 ## Range partitioning: the common case
 
-Range partitioning splits a table by a value range, almost always a timestamp, and it solves a problem that indexes alone can't: cheap deletion of old data. Deleting a year-old partition is a metadata operation — `DROP TABLE` on the partition, effectively instant: versus a `DELETE` statement that has to find and remove millions of rows, generate that many WAL records, and leave behind dead tuples for autovacuum to clean up.
+**Range partitioning** splits a table by ranges of a value, almost always a date. It solves something indexes alone can't: cheap deletion of old data.
+
+Dropping last year's partition is a quick metadata change: `DROP TABLE` on that one partition, effectively instant. Compare that with a `DELETE` that has to find and remove millions of rows, write a log record for each, and leave dead rows behind for autovacuum.
 
 ```sql
 CREATE TABLE events (
@@ -37,11 +47,13 @@ CREATE TABLE events_2025_02 PARTITION OF events
 DROP TABLE events_2025_01;
 ```
 
-The other benefit is partition pruning: a query with a `created_at` predicate that the planner can statically match to specific partitions will skip scanning the rest entirely, which keeps query performance flat as the table grows, as long as queries actually filter on the partition key.
+The other benefit is **partition pruning**. If a query filters on `created_at`, the planner skips the partitions that can't match. Query speed stays flat as the table grows, as long as your queries actually filter on the partition key.
 
-## List and hash partitioning: narrower use cases
+## List and hash partitioning: narrower uses
 
-List partitioning splits by discrete values. A `region` or `tenant_id` column, for example, which is useful when different partitions genuinely have different access patterns or lifecycle rules, like archiving one region's data on a different schedule. Hash partitioning distributes rows pseudo-randomly across a fixed number of partitions based on a hash of the key, which is useful purely for spreading write load and index size evenly when there's no natural range or list boundary, but it gives up the pruning benefit for range queries entirely since hash values don't preserve order.
+**List partitioning** splits by specific values, like a `region` or `tenant_id` column. It helps when different groups really behave differently or have different life cycles, for example archiving one region's data on a different schedule.
+
+**Hash partitioning** spreads rows across a fixed number of partitions using a hash of a key. It's only for spreading write load and index size evenly when there's no natural range or list to split on. It gives up pruning for range queries completely, because hash values don't keep any order.
 
 ```sql
 CREATE TABLE user_sessions (
@@ -57,18 +69,21 @@ CREATE TABLE user_sessions_p0 PARTITION OF user_sessions
 
 ## What partitioning doesn't fix
 
-Partitioning is not a substitute for indexing, each partition needs its own indexes (or you define them on the parent and Postgres propagates them), and a query that doesn't filter on the partition key still has to scan every partition, which can be slower than scanning one large table if the planner has to open dozens of partitions to satisfy a single query. It also doesn't reduce total storage or total row count; it reorganizes the same data into smaller physical units. Foreign keys referencing a partitioned table, and unique constraints that don't include the partition key, come with real restrictions in Postgres that are easy to discover only after the migration is already in production.
+- **It doesn't replace indexes.** Each partition needs its own indexes. You can define them on the parent and Postgres copies them down.
+- **Queries without the partition key scan everything.** That can be slower than one big table, because the planner has to open dozens of partitions.
+- **It doesn't shrink your data.** Same rows, same storage, just reorganised into smaller pieces.
+- **Constraints get harder.** Foreign keys pointing at a partitioned table, and unique constraints that don't include the partition key, have real restrictions in Postgres. These are easy to discover only after the migration is already in production.
 
-## A reasonable threshold
+## When it's worth it
 
-In practice, the trigger for partitioning is rarely a row count in isolation. It's a specific pain point: `VACUUM` taking hours on one enormous table, bulk deletes timing out or bloating the table, or a clear, stable access pattern where 95% of queries only touch the last 30 days. If none of those are true yet, adding partitioning early mostly adds migration risk and query-planning edge cases without a payoff to show for it.
+The trigger is rarely a row count on its own. It's a specific pain: `VACUUM` taking hours on one enormous table, bulk deletes timing out or bloating the table, or a clear, stable pattern where 95% of queries touch only the last 30 days. If none of those are true yet, partitioning early mostly adds migration risk and odd query-planning cases, with nothing to show for it.
 
-## A worked failure mode
+## A real way this goes wrong
 
-A table is partitioned by hash of id because "scale." Every query is `WHERE created_at > now()-7d` without id, so all partitions are scanned. Maintenance is worse than a single table. Another monthly range partition is never dropped; 400 partitions make planning slow. The failure is partitioning for the wrong key and never aging data. Partition on the column you prune, cap partition count, and automate drop/detach.
+A table is hash-partitioned by `id` "for scale". But every query is `WHERE created_at > now() - 7 days`, with no id, so every partition gets scanned, and maintenance is harder than with one table. Elsewhere, monthly range partitions are never dropped, and 400 partitions make query planning slow.
 
-## When this is the wrong tool
+The fixes: partition on the column your queries filter by, keep the number of partitions sensible, and automate dropping or detaching old ones.
 
-Partitioning is the wrong tool under a few tens of millions of rows that already index well. It will not replace a missing index. Do not hash-partition a time-series you always query by time. Use partitioning for retention and partition pruning you can show in EXPLAIN.
+## When it's the wrong tool
 
-The wrong-tool test is easier with a concrete customer. If a user can lose money, lose access, or see someone else's data when "Table Partitioning Strategies That Actually Pay Off" is slightly misapplied, do not let the pattern ride on defaults. Tighten the API, add an assertion in CI, and refuse silent fallbacks that look like success. Most production failures here are not exotic; they are a missing bound, a missing key, or a missing check that the original paper assumed a careful operator would have.
+Below a few tens of millions of rows that already index well, don't bother. Partitioning won't make up for a missing index. Don't hash-partition time-series data that you always query by time. Use partitioning when you need cheap retention and pruning you can actually see working in `EXPLAIN`.

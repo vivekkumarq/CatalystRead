@@ -13,11 +13,15 @@ tags:
   - DevOps
 ---
 
-The migration that takes down production is rarely the one that looks dangerous. It's the routine `ALTER TABLE` that someone has run a hundred times on staging, on a table that happens to be a hundred times bigger in production, taking a lock that blocks every read and write until it finishes. Zero-downtime migration technique is mostly about knowing which operations take which locks, and structuring changes to avoid the expensive ones.
+The migration that takes production down is rarely the one that looks scary. It's the routine `ALTER TABLE` someone has run a hundred times on staging, against a table that happens to be a hundred times bigger in production. It takes a lock that blocks every read and write until it finishes.
 
-## Not all ALTER TABLE statements are equal
+Doing migrations without downtime is mostly about knowing which operations take which locks, and arranging your changes to avoid the expensive ones.
 
-Adding a column with no default, or a default that Postgres can compute without rewriting the table, is fast and only takes a brief `ACCESS EXCLUSIVE` lock to update the catalog: modern Postgres (11+) doesn't rewrite the table for a constant default anymore. But adding a `NOT NULL` constraint, changing a column's type, or adding a default that requires per-row computation can force a full table rewrite, holding that same exclusive lock for the entire duration, which, on a large table, is minutes of total unavailability.
+## Not every ALTER TABLE costs the same
+
+Some changes are quick. Adding a column with no default, or with a constant default, only updates the table's description (the **catalog**) and holds a lock for a moment. Since version 11, Postgres no longer rewrites the table for a constant default.
+
+Others are slow. Adding `NOT NULL`, changing a column's type, or adding a default that has to be computed for each row can force Postgres to check or rewrite every row while holding an **exclusive lock**. On a big table, that's minutes when nobody can use it.
 
 ```sql
 -- Fast in modern Postgres: catalog-only change, no table rewrite
@@ -27,9 +31,12 @@ ALTER TABLE orders ADD COLUMN priority int DEFAULT 0;
 ALTER TABLE orders ALTER COLUMN customer_id SET NOT NULL;
 ```
 
-## The safe pattern for NOT NULL: constraint, then validate
+## The safe way to add NOT NULL: add first, check later
 
-Postgres separates *adding* a constraint from *validating* it against existing data, and that split is the key to doing this without blocking. `NOT VALID` adds the constraint immediately with only a brief lock, enforcing it for all new writes from that point forward, while `VALIDATE CONSTRAINT` checks existing rows separately using a lock that permits concurrent reads and writes.
+Postgres lets you add a constraint and check existing rows as two separate steps, and that split is what keeps the table usable:
+
+- `NOT VALID` adds the constraint straight away with only a brief lock. It applies to all new writes from then on.
+- `VALIDATE CONSTRAINT` then checks the existing rows, using a lock that still allows normal reads and writes.
 
 ```sql
 ALTER TABLE orders
@@ -40,11 +47,16 @@ ALTER TABLE orders
 ALTER TABLE orders VALIDATE CONSTRAINT orders_customer_id_not_null;
 ```
 
-The same `NOT VALID` / `VALIDATE` split works for foreign keys, which is the other common source of surprise multi-minute locks on large tables.
+The same two-step approach works for foreign keys, the other common source of surprise multi-minute locks.
 
 ## Changing a column's type without a rewrite
 
-A type change like `int` to `bigint` is deceptively expensive because Postgres has to rewrite every row. The workaround is to add a new column of the target type, backfill it in small batches (so each batch's lock is brief and other transactions can interleave), keep both columns in sync with a trigger during the transition, then swap the column names in a fast metadata-only step once the backfill is done.
+Changing `int` to `bigint` sounds small, but Postgres has to rewrite every row. The workaround:
+
+1. Add a new column of the new type.
+2. Copy data into it in small batches, so each batch locks only briefly and other work can carry on in between.
+3. Keep both columns in sync with a trigger while this runs.
+4. When the copy is done and checked, swap the names in one quick, metadata-only step.
 
 ```sql
 ALTER TABLE orders ADD COLUMN id_new bigint;
@@ -63,22 +75,31 @@ COMMIT;
 
 ### Indexes: always CONCURRENTLY
 
-A plain `CREATE INDEX` takes a lock that blocks writes to the table for as long as the index build runs, which on a large table can be a very long window of write unavailability. `CREATE INDEX CONCURRENTLY` builds the index without blocking writes, at the cost of taking roughly twice as long and requiring a separate cleanup step if it fails partway through (it can leave behind an invalid index that needs to be dropped and retried).
+A plain `CREATE INDEX` blocks writes to the table for as long as the build runs, which can be a long time on a big table. `CREATE INDEX CONCURRENTLY` builds it without blocking writes. It takes about twice as long, and if it fails partway it leaves an invalid index behind that you have to drop and retry.
 
 ```sql
 CREATE INDEX CONCURRENTLY idx_orders_priority ON orders (priority);
 ```
 
-## The deploy-ordering half of the problem
+## The other half: deploy order
 
-The other half of zero-downtime migrations isn't SQL at all. It's making sure the application code deployed *before* the migration and the code deployed *after* it can both run correctly against whichever schema version happens to be live during the rollout. That means additive changes first (new nullable column, deployed and backfilled) with application code updated to write to both old and new in a middle deploy, and only removing the old column in a final deploy once nothing references it. Skipping that staging and doing the rename or drop in the same deploy as the code change is what turns an otherwise lock-safe migration into a rolling-deploy outage anyway.
+The other half of zero-downtime migrations isn't SQL at all. During a rolling deploy, old code and new code run side by side, and both must work with whichever schema is live at that moment.
 
-## A worked failure mode
+So changes go in stages, often called **expand and contract**:
 
-A migration `ALTER TABLE ... ADD COLUMN ... DEFAULT {big expression}` rewrites a 200M-row table and takes an ACCESS EXCLUSIVE lock. Checkouts stop. Another drop of a column still referenced by a running old binary 500s. The expand/contract sequence was skipped. The failure is treating migrations like local dev. Add nullable columns, backfill in batches, dual-write, switch reads, then drop after the last old binary is gone. Practice on a prod-sized clone.
+1. **Expand.** Add the new thing, like a nullable column, and fill it in.
+2. **Middle deploy.** The app writes to both the old and the new.
+3. **Switch reads** to the new column.
+4. **Contract.** Drop the old column in a final deploy, once nothing uses it.
 
-## When this is the wrong tool
+Doing the rename or drop in the same deploy as the code change turns an otherwise safe migration into a rolling-deploy outage anyway.
 
-Zero-downtime ceremony is the wrong tool for an internal tool with a maintenance window nobody uses. Do not dual-write forever. A rewrite lock is the wrong tool when a metadata-only default exists in your version. Use expand/contract when you have a real SLA and rolling deploys.
+## A real way this goes wrong
 
-The wrong-tool test is easier with a concrete customer. If a user can lose money, lose access, or see someone else's data when "Zero-Downtime Schema Migrations in Production" is slightly misapplied, do not let the pattern ride on defaults. Tighten the API, add an assertion in CI, and refuse silent fallbacks that look like success. Most production failures here are not exotic; they are a missing bound, a missing key, or a missing check that the original paper assumed a careful operator would have.
+A migration runs `ALTER TABLE ... ADD COLUMN ... DEFAULT <some expression>` on a 200-million-row table. It rewrites the table under an exclusive lock, and checkouts stop. Another migration drops a column that the still-running old version of the app reads, so those requests fail with 500 errors. The expand-and-contract steps were skipped.
+
+The fix is to stop treating migrations like local development: add nullable columns, fill in batches, write to both, switch reads, and drop only after the last old version is gone. Rehearse on a copy of the database that's as big as production.
+
+## When this is more than you need
+
+For an internal tool that has a maintenance window, all this care is overkill. Don't leave double-writes in place forever. And if your Postgres version can add a default without rewriting, use that instead of the workaround. Use expand and contract when you have a real uptime promise and rolling deploys.

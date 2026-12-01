@@ -21,13 +21,21 @@ sources:
     url: "https://scholar.harvard.edu/files/sears/files/p217-sears.pdf"
 ---
 
-InnoDB and Postgres heap+B-tree indexes update a page, then worry about WAL, checkpoints, and fragmentation. LevelDB, RocksDB, Cassandra, and several cloud warehouses take a different default: never overwrite a sorted file. Incoming writes land in a memtable, flush to an immutable sorted run, and compact in the background. That idea is the LSM-tree (O'Neil et al., 1996), and it is why some databases feel "write friendly" until compaction debt comes due.
+Databases store data on disk in one of two main ways, and that choice explains a lot about how they behave.
 
-## In-place pages versus append and merge
+InnoDB (MySQL) and Postgres use **B-trees**: they update a page of data in place, then deal with the write-ahead log, checkpoints and fragmentation.
 
-A B-tree point write is often a page read-modify-write. Random writes hurt spinning disks and, at high rates, even flash (write amplification, lock on the page). An LSM write is an append to a log plus an insert into an in-memory tree. Durability is the WAL; the memtable is a cache of recent keys. When the memtable fills, it becomes an SST (sorted string table) on disk.
+LevelDB, RocksDB, Cassandra and several cloud warehouses use **LSM trees** (log-structured merge trees, O'Neil and others, 1996). They never overwrite a sorted file. New writes go into an in-memory table, get flushed to disk as a new sorted file that never changes, and are merged with older files in the background.
 
-Reads in an LSM may check the memtable, then several levels of files, usually with Bloom filters to skip files that cannot contain the key. That is why a poorly compacted LSM makes reads worse as the database "ages": too many files, too many random touches.
+That's why some databases feel very "write friendly", until the bill for all that merging comes due.
+
+## Update in place versus add and merge
+
+Writing one row to a B-tree often means reading a page, changing it and writing it back. Lots of random writes hurt spinning disks, and at high rates even SSDs: extra writes behind the scenes (write amplification) and locks on the page.
+
+Writing to an LSM tree is just appending to a log plus inserting into an in-memory sorted structure (the **memtable**). The log provides durability; the memtable holds recent keys. When the memtable fills up, it's written to disk as an **SST** (sorted string table).
+
+Reads are where an LSM pays. A read may check the memtable, then several layers of files on disk, usually using Bloom filters to skip files that can't contain the key. That's why a poorly merged LSM gets slower to read as the database "ages": too many files, too many scattered reads.
 
 ```text
 Write path (LSM):  WAL → memtable → flush L0 → compact to L1…Ln
@@ -38,38 +46,43 @@ Read path (B-tree):  buffer pool + few page reads if the tree is cached
 
 ## Compaction is the tax
 
-Size-tiered compaction (Cassandra's old default) can create huge merge storms. Leveled compaction (LevelDB/RocksDB) keeps levels overlapping in a controlled way at the cost of more background write amplification. There is no free lunch: you buy sequential writes with extra IO later. Operators who disable compaction to "save CPU" are borrowing from read latency and disk space.
+**Compaction** is the background merging of files. There are different styles:
 
-Deletes are tombstones. They occupy space until compaction drops them. A workload that deletes as much as it inserts without giving compaction room will grow forever. That is not a mysterious leak; it is the data structure.
+- **Size-tiered** compaction, Cassandra's old default, can cause huge storms of merging.
+- **Levelled** compaction, used by LevelDB and RocksDB, keeps the layers tidier but does more background writing.
 
-## Picking an engine on purpose
+There's no free lunch: you get fast sequential writes now and pay with extra disk work later. Operators who turn compaction off to "save CPU" are borrowing from read speed and disk space.
 
-- Lots of random writes, keys that are not read immediately, and you can spend IO on compaction: LSM.
-- Point reads with a working set that fits in RAM, in-place updates, rich page-level features (covering indexes, in-page MVCC as Postgres does): B-tree family.
-- Hybrid exists (MyRocks, WiredTiger's LSM option, Umbra-style designs). "We use RocksDB" is not a personality. It is a bet on write shape and operational skill at tuning stalls.
+Deletes are written as markers called **tombstones**, and they take up space until compaction removes them. A workload that deletes as much as it inserts, without giving compaction room to work, grows forever. That's not a mysterious leak; it's how the data structure works.
 
-When a p99 graph explodes every 30 minutes, look at flush and compaction threads before you add another cache. The storage engine is often the scheduler you did not know you had.
+## Choosing on purpose
+
+- **Lots of random writes,** keys not read straight away, and disk capacity to spare for compaction? An **LSM**.
+- **Mostly reads of individual rows,** a working set that fits in memory, in-place updates, and rich page-level features like covering indexes and Postgres-style MVCC? The **B-tree** family.
+- **Hybrids** exist too: MyRocks, WiredTiger's LSM option, Umbra-style designs.
+
+"We use RocksDB" isn't a personality. It's a bet on how your writes look, and on your team's skill at tuning around write stalls.
+
+When your p99 latency spikes every 30 minutes, look at the flush and compaction threads before adding another cache. The storage engine is often a scheduler you didn't know you had.
 
 ## A worked example
 
-A write-heavy metrics table: LSM (Cassandra, RocksDB) batches writes to WAL + memtable, flushes SSTables, compacts. A read-modify-write OLTP of rows: B-tree (Postgres) updates pages in place. You measure write amplification vs read amplification: LSM may read many levels; B-tree may random-write the same page.
+A write-heavy metrics table suits an LSM (Cassandra or RocksDB): writes are batched into the log and memtable, flushed to SSTables, then compacted. A typical transactional app that reads and updates rows suits a B-tree (Postgres), which updates pages in place.
 
-Tuning compaction when space blows up is the LSM tax.
+The trade-off to measure: an LSM may read many layers for one key (read amplification), while a B-tree may rewrite the same page many times (write amplification). Tuning compaction when disk usage balloons is the price you pay with an LSM.
 
-## Failure modes
+## Common mistakes
 
-Point reads on a deep LSM without blooms. Compaction storms. B-tree index bloat from random updates. Using LSM like a queue without TTL. Comparing engines without a WAL fsync policy.
+- Point reads on a deep LSM without Bloom filters.
+- Compaction storms nobody planned for.
+- B-tree index bloat from lots of random updates.
+- Using an LSM like a queue without expiry, so tombstones pile up.
+- Comparing engines without matching their disk-sync settings.
+- Assuming an LSM is always faster.
+- Moving a session store to RocksDB because "writes are sequential". Sessions are tiny, random reads with expiry, so compaction stalls freeze the app, operators switch compaction off, and the disk fills with tombstones. A B-tree, or an in-memory store with eviction, fitted far better.
 
-Assuming LSM is always faster.
+Before switching engines, measure write amplification, read amplification and stall traces on a copy of your real production keys.
 
-## When this is the wrong tool
+## When it's the wrong choice
 
-If your load is a typical CRUD app, Postgres B-trees are the default. LSM is the wrong tool for huge range scans that want clustered row locality like a B-tree heap: know the engine. Do not pick Cassandra because of an LSM blog when you need joins. In-memory data is neither. Hybrid engines exist; do not cargo-cult a 2012 talk.
-
-## A worked failure mode
-
-A team moves a session store to RocksDB because writes are sequential in a blog diagram. Sessions are tiny, random point reads with TTL. Compaction stalls freeze the process every few minutes; operators disable compaction and disk fills with tombstones. A B-tree or an in-memory store with eviction would have matched the access pattern. The failure is copying an LSM into a workload that pays read amplification and stall risk for write throughput it does not need. Measure write amp, read amp, and stall traces on a clone of production keys before you switch engines.
-
-If the working set is RAM-resident OLTP with rich secondary indexes, LSM is usually the wrong default. Do not pick Cassandra for a join-heavy app because LSM sounds modern. In-memory structures are neither tree. Choose LSM when the write rate and compaction budget are real, not because a storage-engine tweet was convincing.
-
-When this pattern is stretched past its assumptions, the first outage looks like a mysterious performance cliff instead of a design limit. "LSM Trees versus B-Trees: Why Your Database Writes the Way It Does" fails that way when traffic mix, data shape, or team skill does not match the blog that sold the approach. Keep a kill switch: feature flag, smaller blast radius, or an older path that still works. Measure the thing the idea claims to improve, not a vanity graph. If you cannot name a workload where you would refuse to use it, you have not finished the design.
+For a typical CRUD app, Postgres B-trees are the sensible default. An LSM is also a poor fit for big range scans that benefit from rows stored together. Don't pick Cassandra because of an LSM blog post when you need joins. Data that lives entirely in memory uses neither. Choose an LSM when your write rate and compaction budget are real, not because a storage-engine post was convincing.
