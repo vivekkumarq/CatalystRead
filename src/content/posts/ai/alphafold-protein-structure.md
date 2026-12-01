@@ -22,7 +22,7 @@ If you work outside biology, the transferable engineering is the *system*, not a
 
 ## Representations that match the science
 
-MSAs are not "more data" in the ImageNet sense; they are a structured prior about which residues mutate together. Pair features let the net reason about distances before it commits to coordinates. Recycling — running the net several times, feeding predictions back in — is test-time (and train-time) iteration, closer to an optimization inner loop than to a single-shot CNN. When your domain has an iterative physical process, consider recycling before you add layers.
+MSAs are not "more data" in the ImageNet sense; they are a structured prior about which residues mutate together. Pair features let the net reason about distances before it commits to coordinates. Recycling (running the net several times, feeding predictions back in) is test-time (and train-time) iteration, closer to an optimization inner loop than to a single-shot CNN. When your domain has an iterative physical process, consider recycling before you add layers.
 
 Confidence heads are part of the product. pLDDT and predicted alignment error tell a chemist where not to trust the cartoon. Shipping AlphaFold without confidence would have been malpractice. Shipping *your* model without an analogous uncertainty on the parts that can be wrong is the same mistake in a different industry.
 

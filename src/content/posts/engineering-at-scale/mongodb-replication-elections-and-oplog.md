@@ -19,13 +19,13 @@ sources:
     url: "https://www.mongodb.com/docs/manual/core/replica-set-oplog/"
 ---
 
-A MongoDB replica set is a group of nodes that agree on one primary for writes. Secondaries tail an oplog — a capped collection of operations — and apply them. If the primary dies, remaining nodes vote using Raft-inspired elections (in modern versions) to pick a new primary. That sentence is the happy path. The engineering is write concern, read preference, oplog window, and the fact that a rollback can throw away writes that were acknowledged too weakly.
+A MongoDB replica set is a group of nodes that agree on one primary for writes. Secondaries tail an oplog (a capped collection of operations) and apply them. If the primary dies, remaining nodes vote using Raft-inspired elections (in modern versions) to pick a new primary. That sentence is the happy path. The engineering is write concern, read preference, oplog window, and the fact that a rollback can throw away writes that were acknowledged too weakly.
 
 ## The oplog is the replication API
 
 Operations land on the primary's oplog, then secondaries. The oplog is sized: if a secondary falls behind past the window, it cannot catch up incrementally and needs an initial sync (expensive, slow, disk-heavy). Initial sync during a peak is an incident. Hidden and delayed secondaries exist for reporting and "oops" recovery; delayed secondaries cannot save you from a drop that is older than the delay.
 
-Elections consider priority, freshness (who has the newest oplog), and connectivity. A node in a bad network partition should not win. Majority write concern exists so a write is on a majority of voting members before the client continues — which is how you avoid acknowledging a write that rollback will eat. `w:1` is fast and is a cache with extra steps if you care about the document.
+Elections consider priority, freshness (who has the newest oplog), and connectivity. A node in a bad network partition should not win. Majority write concern exists so a write is on a majority of voting members before the client continues, which is how you avoid acknowledging a write that rollback will eat. `w:1` is fast and is a cache with extra steps if you care about the document.
 
 ## Reads, sessions, and causality
 

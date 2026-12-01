@@ -21,7 +21,7 @@ If two replicas accept writes while partitioned, a single-primary database has t
 
 ## Two families
 
-**State-based (CvRDT):** replicas periodically send their full state (or a compact summary). Merge is a `join` on a join-semilattice — think `max` of two counters' component vectors. Easy to reason about; watch bandwidth.
+**State-based (CvRDT):** replicas periodically send their full state (or a compact summary). Merge is a `join` on a join-semilattice: think `max` of two counters' component vectors. Easy to reason about; watch bandwidth.
 
 **Operation-based (CmRDT):** replicas broadcast operations that must be delivered reliably, often in causal order. Smaller messages; you just bought a broadcast protocol.
 
@@ -30,7 +30,7 @@ G-Counter: each replica increments only its slot; value = sum(slots)
 OR-Set:    add unique tags; remove remembers tags; merge unions surviving elements
 ```
 
-A G-Counter cannot decrement. PN-Counters add a second vector for decrements. If your product needs "exactly 3 items in stock worldwide," a CRDT counter is the wrong primitive — you wanted reservations and a primary, or a consensus group.
+A G-Counter cannot decrement. PN-Counters add a second vector for decrements. If your product needs "exactly 3 items in stock worldwide," a CRDT counter is the wrong primitive. You wanted reservations and a primary, or a consensus group.
 
 ## Text is the famous hard case
 
@@ -38,13 +38,13 @@ Sequence CRDTs (RGA, WOOT, later Yjs / Automerge internals) attach unique IDs to
 
 ## LWW is a CRDT, barely
 
-Last-write-wins registers are a lattice (`max` of timestamp, then value). They converge. They also drop the other write. That is fine for "user's theme color" and unacceptable for "both edits to a legal clause." Calling LWW a CRDT in a design review is accurate and incomplete — name the lost update.
+Last-write-wins registers are a lattice (`max` of timestamp, then value). They converge. They also drop the other write. That is fine for "user's theme color" and unacceptable for "both edits to a legal clause." Calling LWW a CRDT in a design review is accurate and incomplete: name the lost update.
 
 Use CRDTs when concurrent writes are the common case and the merge semantics match the domain (union of tags, max of last-seen, collaborative text). Use a leader when the domain's merge is "call a lawyer." The INRIA report is still the map of which type you are actually proposing.
 
 ## A worked counter versus a stock reservation
 
-Two warehouses increment a G-Counter for “widgets seen.” Merge is sum of per-replica slots. That number is “how many we have counted,” not “how many we may sell.” Selling the last widget needs a reservation: a primary, a compare-and-swap, or a consensus group. If you put stock on a PN-Counter, two partitions can both decrement to zero and you oversell. The CRDT did its job — it converged to −2 or to a pair of vectors that sum wrong for the business.
+Two warehouses increment a G-Counter for “widgets seen.” Merge is sum of per-replica slots. That number is “how many we have counted,” not “how many we may sell.” Selling the last widget needs a reservation: a primary, a compare-and-swap, or a consensus group. If you put stock on a PN-Counter, two partitions can both decrement to zero and you oversell. The CRDT did its job. It converged to −2 or to a pair of vectors that sum wrong for the business.
 
 Shopping carts as OR-Sets are the happier case: add item with a unique tag, remove remembers the tag, merge unions survivors. Two devices adding the same SKU twice may be two lines or one, depending on whether identity is SKU or tag. Product, not lattice theory, decides that.
 
@@ -56,7 +56,7 @@ Shopping carts as OR-Sets are the happier case: add item with a unique tag, remo
 
 **Causal delivery skipped.** Operation-based CRDTs assume a reliable, often causal, broadcast. UDP gossip of ops without buffering is not a CmRDT; it is a lost increment.
 
-**Mixing with last-writer SQL.** Dual-writing a CRDT replica and a Postgres row “for reporting” without a defined extract will show reporting lag as disagreement. Treat the CRDT as source and build snapshots, or the reverse — not both as truth.
+**Mixing with last-writer SQL.** Dual-writing a CRDT replica and a Postgres row “for reporting” without a defined extract will show reporting lag as disagreement. Treat the CRDT as source and build snapshots, or the reverse, not both as truth.
 
 ## When not to use a CRDT
 

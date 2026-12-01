@@ -37,10 +37,10 @@ certbot, lego, Caddy's built-in ACME, cert-manager on Kubernetes: pick one and *
 
 Do not copy Let's Encrypt certs into git. Do not pin a single leaf cert in mobile apps (pin the CA or use your own PKI). Staging ACME exists; use it in CI so you do not burn prod rate limits.
 
-CAA records restrict which CAs may issue. If you set CAA and forget Let's Encrypt, issuance fails closed — good, if you meant it.
+CAA records restrict which CAs may issue. If you set CAA and forget Let's Encrypt, issuance fails closed: good, if you meant it.
 
 ## Multi-name and multi-environment
 
-A cert with 50 SANs is a blast radius. Split by environment. Prefer names you can prove automatically. Internal names without public DNS need DNS-01 on a private zone the CA cannot see — which means Let's Encrypt is the wrong CA unless you use DNS in public or a different private CA with ACME (Smallstep, etc.).
+A cert with 50 SANs is a blast radius. Split by environment. Prefer names you can prove automatically. Internal names without public DNS need DNS-01 on a private zone the CA cannot see, which means Let's Encrypt is the wrong CA unless you use DNS in public or a different private CA with ACME (Smallstep, etc.).
 
 Read RFC 8555's challenge types, then trace one renewal in logs from order to reload. If renewal is "the person who knows the DNS portal," you do not have ACME. You have a calendar reminder with extra steps.

@@ -1,7 +1,7 @@
 ---
 title: "Closures in Real Codebases, Not Just Interview Questions"
 slug: "closures-in-real-codebases"
-description: "Where closures actually show up in production JavaScript — memoization, private state, React hooks, and the memory leaks they quietly cause."
+description: "Where closures actually show up in production JavaScript, memoization, private state, React hooks, and the memory leaks they quietly cause."
 publishedAt: "2025-06-29"
 updatedAt: "2026-09-16"
 category: "JavaScript"
@@ -13,7 +13,7 @@ tags:
   - Frontend Engineering
 ---
 
-Every JavaScript tutorial teaches closures with a counter function that increments on each call. It's a fine demonstration of the mechanism, but it doesn't explain why closures matter day to day. In real codebases, closures are the thing that makes memoization work, the thing that gave us private state before `#private` fields existed, and — less happily — the thing behind a whole category of stale-data bugs in React.
+Every JavaScript tutorial teaches closures with a counter function that increments on each call. It's a fine demonstration of the mechanism, but it doesn't explain why closures matter day to day. In real codebases, closures are the thing that makes memoization work, the thing that gave us private state before `#private` fields existed, and, less happily, the thing behind a whole category of stale-data bugs in React.
 
 ## Memoization is just a closure over a cache
 
@@ -34,7 +34,7 @@ function memoize(fn) {
 const expensiveLookup = memoize((id) => db.querySync(id));
 ```
 
-The returned function keeps a live reference to `cache` even after `memoize` has returned and its stack frame is gone. That's the entire mechanism — no special syntax, just a function that outlives the scope it was created in while still holding a reference to that scope's variables.
+The returned function keeps a live reference to `cache` even after `memoize` has returned and its stack frame is gone. That's the entire mechanism. No special syntax, just a function that outlives the scope it was created in while still holding a reference to that scope's variables.
 
 ## Private state before `#private` fields
 
@@ -57,7 +57,7 @@ counter.increment();
 console.log(counter.value()); // 2, and count is unreachable from outside
 ```
 
-Nothing external can touch `count` directly — there's no property to read off the returned object. This is functionally equivalent to a `#count` private field, and it predates that syntax by well over a decade.
+Nothing external can touch `count` directly. There's no property to read off the returned object. This is functionally equivalent to a `#count` private field, and it predates that syntax by well over a decade.
 
 ## Event handler factories
 
@@ -80,7 +80,7 @@ Each handler closes over its own `itemId`, so you don't need a shared mutable va
 
 ## The stale closure problem in React
 
-This is where closures stop being purely convenient. A function component re-renders by calling itself again, and each render creates a fresh closure over that render's props and state. A callback created in one render — say, inside a `useEffect` with an empty dependency array — keeps referencing the variables from the render it was created in, not the current ones.
+This is where closures stop being purely convenient. A function component re-renders by calling itself again, and each render creates a fresh closure over that render's props and state. A callback created in one render: say, inside a `useEffect` with an empty dependency array: keeps referencing the variables from the render it was created in, not the current ones.
 
 ```javascript
 function Timer({ onTick }) {
@@ -102,7 +102,7 @@ The fix is either an updater function (`setCount((c) => c + 1)`, which doesn't n
 
 ## The memory cost
 
-Closures keep their entire enclosing scope alive, not just the variables they reference — if a closure captures one variable from a scope that also holds a large array, that array can't be garbage collected until the closure itself is unreachable. This matters most for long-lived closures: event listeners never removed, timers never cleared, or callbacks stored in module-level caches. It's rarely worth avoiding closures over it, but it's worth knowing when auditing a memory leak that everything a closure could reach counts as reachable.
+Closures keep their entire enclosing scope alive, not just the variables they reference: if a closure captures one variable from a scope that also holds a large array, that array can't be garbage collected until the closure itself is unreachable. This matters most for long-lived closures: event listeners never removed, timers never cleared, or callbacks stored in module-level caches. It's rarely worth avoiding closures over it, but it's worth knowing when auditing a memory leak that everything a closure could reach counts as reachable.
 
 ## A worked failure mode
 
@@ -112,4 +112,4 @@ A loop of async handlers closes over `var i` (or a reused `let` in a poorly tran
 
 Clever closures are the wrong tool when a named function with parameters would be clearer. Do not hide globals in closures to avoid passing deps. Use closures for small adapters; pass explicit context for long-lived workers.
 
-Treat the counterexample as part of the spec. Someone will apply "Closures in Real Codebases, Not Just Interview Questions" to a problem that only looks similar at the noun level—same words, different constraints. Require a one-page fit check: scale, consistency, failure domains, and who is on call. If two of those are guesses, run a spike, not a rewrite. The expensive bugs are not the ones in the happy-path tutorial; they are the ones where the tutorial's silent assumptions were load-bearing.
+Treat the counterexample as part of the spec. Someone will apply "Closures in Real Codebases, Not Just Interview Questions" to a problem that only looks similar at the noun level: same words, different constraints. Require a one-page fit check: scale, consistency, failure domains, and who is on call. If two of those are guesses, run a spike, not a rewrite. The expensive bugs are not the ones in the happy-path tutorial; they are the ones where the tutorial's silent assumptions were load-bearing.

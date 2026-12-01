@@ -12,7 +12,7 @@ tags:
   - Progressive Web Apps
 ---
 
-A service worker sits between your app and the network as a programmable proxy, and that power cuts both ways — get the caching strategy wrong and you'll serve users a broken build for weeks after you shipped the fix, because the service worker itself is the thing preventing the fresh version from ever being fetched. The strategy has to match the resource, not be applied uniformly.
+A service worker sits between your app and the network as a programmable proxy, and that power cuts both ways: get the caching strategy wrong and you'll serve users a broken build for weeks after you shipped the fix, because the service worker itself is the thing preventing the fresh version from ever being fetched. The strategy has to match the resource, not be applied uniformly.
 
 ## Registration and the Update Trap
 
@@ -24,7 +24,7 @@ if ('serviceWorker' in navigator) {
 }
 ```
 
-The trap: a service worker doesn't take control of an already-open tab immediately, even after a new version installs — it waits until every tab using the old version closes, by design, to avoid two versions of your app running against incompatible cached assets simultaneously. Users who keep a tab open for days will run stale code until they close it. Handling this deliberately means listening for the `waiting` state and prompting the user, or calling `skipWaiting()` if your app can tolerate an immediate mid-session swap.
+The trap: a service worker doesn't take control of an already-open tab immediately, even after a new version installs. It waits until every tab using the old version closes, by design, to avoid two versions of your app running against incompatible cached assets simultaneously. Users who keep a tab open for days will run stale code until they close it. Handling this deliberately means listening for the `waiting` state and prompting the user, or calling `skipWaiting()` if your app can tolerate an immediate mid-session swap.
 
 ```javascript
 self.addEventListener('install', (event) => {
@@ -38,7 +38,7 @@ self.addEventListener('activate', (event) => {
 
 ## Cache-First for Anything Immutable
 
-Static, hashed build assets — a `main.a3f9c1.js` bundle — never change content once published under that filename, so serving them from cache without even checking the network is correct, not risky:
+Static, hashed build assets. A `main.a3f9c1.js` bundle, never change content once published under that filename, so serving them from cache without even checking the network is correct, not risky:
 
 ```javascript
 self.addEventListener('fetch', (event) => {
@@ -54,7 +54,7 @@ This is the strategy where "cache-first" is unambiguously right: a hashed filena
 
 ## Network-First for Anything That Changes
 
-HTML documents and API responses need the opposite default — check the network first, fall back to cache only when offline, because serving a cached HTML shell or a stale API response as the primary path means users see outdated content by default, with fresh content available but unused:
+HTML documents and API responses need the opposite default, check the network first, fall back to cache only when offline, because serving a cached HTML shell or a stale API response as the primary path means users see outdated content by default, with fresh content available but unused:
 
 ```javascript
 async function networkFirst(request) {
@@ -73,7 +73,7 @@ async function networkFirst(request) {
 
 ## Stale-While-Revalidate for the Middle Ground
 
-For content that should feel instant but doesn't need to be perfectly fresh on every load — a product listing, a blog index — serve the cached version immediately while fetching an update in the background for next time:
+For content that should feel instant but doesn't need to be perfectly fresh on every load (a product listing, a blog index) serve the cached version immediately while fetching an update in the background for next time:
 
 ```javascript
 async function staleWhileRevalidate(request) {
@@ -89,11 +89,11 @@ async function staleWhileRevalidate(request) {
 }
 ```
 
-This is the strategy most often reached for by default because it feels fast in every case — but it's the wrong default for anything where staleness has real consequences (a price, an inventory count, an auth-gated permission), where network-first belongs instead.
+This is the strategy most often reached for by default because it feels fast in every case, but it's the wrong default for anything where staleness has real consequences (a price, an inventory count, an auth-gated permission), where network-first belongs instead.
 
 ## Cache Versioning Prevents the Slow Leak
 
-Every deploy that changes what gets cached needs a new cache name, with old caches explicitly deleted on activation — otherwise a service worker's cache storage grows indefinitely and never sheds entries from builds that no longer exist:
+Every deploy that changes what gets cached needs a new cache name, with old caches explicitly deleted on activation, otherwise a service worker's cache storage grows indefinitely and never sheds entries from builds that no longer exist:
 
 ```javascript
 const CACHE_VERSION = 'app-v14';
@@ -123,4 +123,4 @@ A service worker caches `index.html` forever; users cannot escape a broken deplo
 
 A service worker is the wrong tool for a mostly-online internal tool that now has stale bugs. It is not a CDN. Skip it until you need offline or controlled caching you will maintain.
 
-A second, quieter failure is operational: the idea is copied from a talk into a path that has no rollback, no owner, and no metric that would show the invariant breaking. For "Service Workers and Offline Strategies That Don't Serve Stale Garbage", that usually means a Friday deploy with production as the first realistic test. Write down the user-visible symptom, the invariant, and the revert before you scale the pattern. If revert is a data rewrite, you do not have a revert—you have a project. Practice the failure in staging with production-sized data at least once, or you will practice it on customers.
+A second, quieter failure is operational: the idea is copied from a talk into a path that has no rollback, no owner, and no metric that would show the invariant breaking. For "Service Workers and Offline Strategies That Don't Serve Stale Garbage", that usually means a Friday deploy with production as the first realistic test. Write down the user-visible symptom, the invariant, and the revert before you scale the pattern. If revert is a data rewrite, you do not have a revert. You have a project. Practice the failure in staging with production-sized data at least once, or you will practice it on customers.

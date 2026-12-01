@@ -16,7 +16,7 @@ Synthetic monitoring hits your URLs from a datacenter on a schedule. Real-user m
 
 ## Synthetics are a unit test for "is it up from here"
 
-A probe in Virginia fetching `/health` or rendering `/checkout` every minute will notice a certificate expiry, a DNS miss, and a region that is empty of customers at 3am. It will not notice that Android Chrome on a slow radio in another country cannot complete LCP. Probes also tend to have warm caches, corporate networks, and no ad blockers — the opposite of a first-time user.
+A probe in Virginia fetching `/health` or rendering `/checkout` every minute will notice a certificate expiry, a DNS miss, and a region that is empty of customers at 3am. It will not notice that Android Chrome on a slow radio in another country cannot complete LCP. Probes also tend to have warm caches, corporate networks, and no ad blockers. The opposite of a first-time user.
 
 Use synthetics for:
 
@@ -52,7 +52,7 @@ Instrument synthetics with the same URL templates as users, including query para
 
 Consent banners that block RUM until click under-count the slowest first-timers. Synthetics using production logins that share one cart create inventory fights. Averaging desktop and mobile RUM hides a mobile regression. CrUX lags days; using it as a ship gate for a same-day hotfix is too slow. Double-counting SPA route changes as new pageviews inflates "visits" and can make duration metrics look better.
 
-Ad blockers drop beacons from the users who also have the most extensions slowing the page — optimistic bias.
+Ad blockers drop beacons from the users who also have the most extensions slowing the page: optimistic bias.
 
 ## When this is the wrong tool
 
@@ -60,7 +60,7 @@ Synthetics cannot tell you whether the new recommendation carousel is janky on a
 
 ## Review checklist
 
-- Availability pages from synthetics; field latency from RUM — not one blended number.
+- Availability pages from synthetics; field latency from RUM, not one blended number.
 - Sample rate, consent, and bot filters are documented for RUM percentiles.
 - Synthetic journeys use test accounts and a locator that matches the SLO.
 - Divergences get a written sentence (region, device, release), not a chart war.
@@ -71,4 +71,4 @@ Synthetics from one region on broadband are green while RUM shows mobile INP pai
 
 RUM is the wrong tool if you cannot ingest PII-safe beacons. Synthetics are the wrong only signal for UX. Use both with questions each can answer.
 
-A second, quieter failure is operational: the idea is copied from a talk into a path that has no rollback, no owner, and no metric that would show the invariant breaking. For "RUM versus Synthetic Monitoring: Two Clocks for the Same User Promise", that usually means a Friday deploy with production as the first realistic test. Write down the user-visible symptom, the invariant, and the revert before you scale the pattern. If revert is a data rewrite, you do not have a revert—you have a project. Practice the failure in staging with production-sized data at least once, or you will practice it on customers.
+A second, quieter failure is operational: the idea is copied from a talk into a path that has no rollback, no owner, and no metric that would show the invariant breaking. For "RUM versus Synthetic Monitoring: Two Clocks for the Same User Promise", that usually means a Friday deploy with production as the first realistic test. Write down the user-visible symptom, the invariant, and the revert before you scale the pattern. If revert is a data rewrite, you do not have a revert. You have a project. Practice the failure in staging with production-sized data at least once, or you will practice it on customers.

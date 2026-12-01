@@ -45,11 +45,11 @@ function CommentForm() {
 }
 ```
 
-Without any client JavaScript at all, this is a working form — the browser submits it, the server processes it, and the page reflects the result on the response. That's the progressive enhancement floor, and it's worth confirming by literally disabling JavaScript in dev tools and testing the flow.
+Without any client JavaScript at all, this is a working form. The browser submits it, the server processes it, and the page reflects the result on the response. That's the progressive enhancement floor, and it's worth confirming by literally disabling JavaScript in dev tools and testing the flow.
 
 ## Layering pending state with useFormStatus
 
-Once JavaScript is available, `useFormStatus` gives a submit button access to the enclosing form's pending state without prop drilling it down manually — but it must be called from a component nested inside the `<form>`, not the component that renders the form itself:
+Once JavaScript is available, `useFormStatus` gives a submit button access to the enclosing form's pending state without prop drilling it down manually, but it must be called from a component nested inside the `<form>`, not the component that renders the form itself:
 
 ```jsx
 import { useFormStatus } from 'react-dom';
@@ -95,7 +95,7 @@ function CommentForm() {
 
 ## Client-side validation as an enhancement, not a requirement
 
-Add `required`, `pattern`, and `minLength` as native HTML attributes so validation works even without JavaScript, and treat any JS-driven validation as a faster feedback loop layered on top — never the only line of defense, since server actions must re-validate anyway. A malicious or buggy client can always submit a raw POST bypassing whatever a JS validator would have blocked, so the server-side check inside the action itself isn't optional polish; it's the actual security boundary, with everything else purely for UX.
+Add `required`, `pattern`, and `minLength` as native HTML attributes so validation works even without JavaScript, and treat any JS-driven validation as a faster feedback loop layered on top, never the only line of defense, since server actions must re-validate anyway. A malicious or buggy client can always submit a raw POST bypassing whatever a JS validator would have blocked, so the server-side check inside the action itself isn't optional polish; it's the actual security boundary, with everything else purely for UX.
 
 ## A worked example
 

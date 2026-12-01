@@ -21,7 +21,7 @@ sources:
     url: "https://www.cs.cmu.edu/~dga/papers/cuckoo-conext2014.pdf"
 ---
 
-A Bloom filter answers one question quickly: "Is this key *definitely not* in the set?" If it says no, you can skip a disk seek, an SST file, or a cache fill. If it says yes, you still have to look — the structure allows false positives and forbids false negatives (unless you delete unsafely).
+A Bloom filter answers one question quickly: "Is this key *definitely not* in the set?" If it says no, you can skip a disk seek, an SST file, or a cache fill. If it says yes, you still have to look. The structure allows false positives and forbids false negatives (unless you delete unsafely).
 
 That asymmetry is why LSM-tree databases (RocksDB, LevelDB, Cassandra) put a filter on each sorted file. Most point lookups miss. Paying a few bits per key in RAM to avoid touching flash on those misses is one of the highest-leverage tricks in storage.
 
@@ -63,7 +63,7 @@ The design-review question is not "did we use a Bloom filter." It is "what is th
 
 ## A worked example
 
-LSM reads check a bloom filter per SSTable before disk. You size `m` bits and `k` hashes for a 1% false positive rate on expected `n` keys. A test inserts 1e6 keys, queries 1e6 missing keys, and measures false positives near the formula. RocksDB / LevelDB expose this as a table option. You never use a bloom to *prove* a key exists — only to skip IO on definite misses.
+LSM reads check a bloom filter per SSTable before disk. You size `m` bits and `k` hashes for a 1% false positive rate on expected `n` keys. A test inserts 1e6 keys, queries 1e6 missing keys, and measures false positives near the formula. RocksDB / LevelDB expose this as a table option. You never use a bloom to *prove* a key exists, only to skip IO on definite misses.
 
 A cache: "not in this shard" filter before a cross-region get.
 
@@ -75,7 +75,7 @@ Treating a positive as "key exists" and skipping the real lookup.
 
 ## When this is the wrong tool
 
-Tiny datasets that fit in RAM do not need blooms. Exact membership wants a hash table or a set. Cryptographic sets and authz lists must not be blooms. If false positives are costly (launching a huge job), pay for a precise index. Counting distinct with blooms is the wrong cousin — use HLL. Do not put a bloom on the hot path of a 10-row config table.
+Tiny datasets that fit in RAM do not need blooms. Exact membership wants a hash table or a set. Cryptographic sets and authz lists must not be blooms. If false positives are costly (launching a huge job), pay for a precise index. Counting distinct with blooms is the wrong cousin: use HLL. Do not put a bloom on the hot path of a 10-row config table.
 
 ## A worked failure mode
 
@@ -83,4 +83,4 @@ A Bloom filter is treated as a definitive yes; a missing key is skipped on a tru
 
 A Bloom filter is the wrong tool for exact membership you must get right (use a set or index). It does not help tiny tables. Use it to skip IO when FPR is acceptable.
 
-A worked anti-pattern: the team ships the architecture, then staffs it like a toy. "Bloom Filters in Storage Engines: Cheap Negative Lookups" needs boring operations—backups, timeouts, ownership, and a budget for the tax the idea always charges (compaction, replay, dual writes, extra latency, extra types). Unstaffed taxes come due at 2am. Put the tax in the design doc's cost section. If leadership wants the benefit without the tax, the honest answer is a smaller idea, not a heroic on-call rotation.
+A worked anti-pattern: the team ships the architecture, then staffs it like a toy. "Bloom Filters in Storage Engines: Cheap Negative Lookups" needs boring operations, backups, timeouts, ownership, and a budget for the tax the idea always charges (compaction, replay, dual writes, extra latency, extra types). Unstaffed taxes come due at 2am. Put the tax in the design doc's cost section. If leadership wants the benefit without the tax, the honest answer is a smaller idea, not a heroic on-call rotation.

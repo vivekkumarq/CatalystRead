@@ -37,7 +37,7 @@ Covering indexes matter more here than in heap-and-index engines. `SELECT id FRO
 
 If you omit a primary key, InnoDB synthesizes a 6-byte row id. That sounds convenient until you realize replicas, pt-online-schema-change, and humans cannot name the row. Always declare an explicit PK. Prefer `NOT NULL`; nullable unique indexes in MySQL have historically surprising semantics with multiple NULLs.
 
-Monotonic PKs (`BIGINT AUTO_INCREMENT`, ULID, UUID v7) keep inserts hot on one leaf. The downside is a right-hand-side contention hotspot under extreme insert rates — a problem of success, mitigated by partitioning or descending inserts tricks, not by switching to random keys as a first move.
+Monotonic PKs (`BIGINT AUTO_INCREMENT`, ULID, UUID v7) keep inserts hot on one leaf. The downside is a right-hand-side contention hotspot under extreme insert rates. A problem of success, mitigated by partitioning or descending inserts tricks, not by switching to random keys as a first move.
 
 Random PKs spread inserts, which can reduce that hotspot at the cost of page splits everywhere and poorer spatial locality for range scans. If your access is always by secondary unique email, you still pay random clustered lookups for the rest of the row.
 

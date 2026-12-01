@@ -20,7 +20,7 @@ sources:
     url: "https://pmg.csail.mit.edu/papers/bft-tocs.pdf"
 ---
 
-Most clustered databases assume replicas **crash or pause**, they do not **equivocate**. Castro and Liskov's Practical Byzantine Fault Tolerance (OSDI 1999) targets the other threat: a replica may send different votes to different peers, replay old messages, or collude — up to `f` such faults — while the rest follow the protocol. The headline math is **`3f+1` replicas** to tolerate `f` Byzantine faults, not the `2f+1` of crash-fault Paxos.
+Most clustered databases assume replicas **crash or pause**, they do not **equivocate**. Castro and Liskov's Practical Byzantine Fault Tolerance (OSDI 1999) targets the other threat: a replica may send different votes to different peers, replay old messages, or collude, up to `f` such faults, while the rest follow the protocol. The headline math is **`3f+1` replicas** to tolerate `f` Byzantine faults, not the `2f+1` of crash-fault Paxos.
 
 That extra third is not a tax for fun. In a crash model, a majority overlap guarantees that two quorums share an honest, persistent acceptor. In a Byzantine model, a majority of `2f+1` could overlap only on a liar. You need quorums large enough that two quorums share an honest replica even after subtracting `f` traitors.
 
@@ -39,7 +39,7 @@ View changes are the operational nightmare. If the primary is slow or malicious,
 
 Permissioned blockchains, some certificate transparency designs, and research filesystems (Castro and Liskov's NFS prototype in the paper) used PBFT or cousins. Public proof-of-work and proof-of-stake systems solve a different problem (open membership, sybil resistance) and should not be described as "just PBFT." HotStuff and later BFT protocols reduce phases or pipelining; they still pay `3f+1` in the classic authenticated-channel model.
 
-Do not run PBFT in front of a Postgres that already has a crash-fault primary. Byzantine protocols are for when **operators of replicas do not trust each other**, or when a compromised host should not silently fork state. Inside one company's VPC with a shared IAM boundary, crash-fault Raft plus good identity is usually the rational threat model. Mixing them — "we're BFT because we have three AZs" — confuses independence of failures with independence of administrators.
+Do not run PBFT in front of a Postgres that already has a crash-fault primary. Byzantine protocols are for when **operators of replicas do not trust each other**, or when a compromised host should not silently fork state. Inside one company's VPC with a shared IAM boundary, crash-fault Raft plus good identity is usually the rational threat model. Mixing them ("we're BFT because we have three AZs") confuses independence of failures with independence of administrators.
 
 ## Costs you will feel
 

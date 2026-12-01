@@ -56,7 +56,7 @@ function UncontrolledForm() {
 }
 ```
 
-The DOM holds the current value of each field, exactly as it would in a plain HTML form with no JavaScript at all. React only reads the values once, at submit time, via `FormData`. No re-render fires per keystroke because React state never changes per keystroke — there isn't any.
+The DOM holds the current value of each field, exactly as it would in a plain HTML form with no JavaScript at all. React only reads the values once, at submit time, via `FormData`. No re-render fires per keystroke because React state never changes per keystroke. There isn't any.
 
 ## Where Controlled Genuinely Earns Its Cost
 
@@ -82,7 +82,7 @@ Here the value genuinely needs to live in React state, because something downstr
 
 ## Libraries Split the Difference
 
-Most production forms use a library precisely because it lets fields stay uncontrolled by default while still exposing validation state reactively. React Hook Form is the clearest example — it registers refs on uncontrolled inputs and only triggers re-renders for the specific pieces of state (errors, dirty fields) that actually changed:
+Most production forms use a library precisely because it lets fields stay uncontrolled by default while still exposing validation state reactively. React Hook Form is the clearest example. It registers refs on uncontrolled inputs and only triggers re-renders for the specific pieces of state (errors, dirty fields) that actually changed:
 
 ```jsx
 function LoginForm() {
@@ -97,11 +97,11 @@ function LoginForm() {
 }
 ```
 
-Typing in the email field doesn't re-render `LoginForm` at all — the library subscribes to field state outside React's render cycle and only surfaces a render when `errors.email` actually changes.
+Typing in the email field doesn't re-render `LoginForm` at all. The library subscribes to field state outside React's render cycle and only surfaces a render when `errors.email` actually changes.
 
 ## The Decision in One Question
 
-Ask whether anything needs to read a field's value before submit. If nothing does, default to uncontrolled — `defaultValue`, a ref, `FormData` on submit — and skip the state entirely. If something does (live validation, derived values, formatting), go controlled for that specific field, not the whole form by reflex. Mixing both within one form is normal and often the most efficient shape: uncontrolled for plain text fields, controlled only where reactivity is actually needed.
+Ask whether anything needs to read a field's value before submit. If nothing does, default to uncontrolled — `defaultValue`, a ref, `FormData` on submit, and skip the state entirely. If something does (live validation, derived values, formatting), go controlled for that specific field, not the whole form by reflex. Mixing both within one form is normal and often the most efficient shape: uncontrolled for plain text fields, controlled only where reactivity is actually needed.
 
 ## A worked failure mode
 
@@ -111,4 +111,4 @@ A form starts uncontrolled, then a parent passes `value` after fetch; the input 
 
 Fully controlled forms are the wrong tool for a giant survey if you do not need per-keystroke validation. Uncontrolled is the wrong tool when the UI must mirror server state live. Do not control `<input type=file>`. Match the mode to who owns the source of truth.
 
-A worked anti-pattern: the team ships the architecture, then staffs it like a toy. "Controlled vs Uncontrolled Forms: Picking the Right Default" needs boring operations—backups, timeouts, ownership, and a budget for the tax the idea always charges (compaction, replay, dual writes, extra latency, extra types). Unstaffed taxes come due at 2am. Put the tax in the design doc's cost section. If leadership wants the benefit without the tax, the honest answer is a smaller idea, not a heroic on-call rotation.
+A worked anti-pattern: the team ships the architecture, then staffs it like a toy. "Controlled vs Uncontrolled Forms: Picking the Right Default" needs boring operations, backups, timeouts, ownership, and a budget for the tax the idea always charges (compaction, replay, dual writes, extra latency, extra types). Unstaffed taxes come due at 2am. Put the tax in the design doc's cost section. If leadership wants the benefit without the tax, the honest answer is a smaller idea, not a heroic on-call rotation.

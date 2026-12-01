@@ -24,7 +24,7 @@ DORA/Accelerate is already on this site as delivery metrics. This article is **d
 
 ## Draw the contexts before the microservices
 
-A bounded context is a **linguistic** boundary. It may become a service, a module, or a database schema. Start with a **context map**: upstream/downstream, customer/supplier, **anti-corruption layer** (ACL) when you must consume a messy legacy model without letting its terms infect yours. **Shared kernel** is a small shared library — keep it small or it becomes the monolith again. **Conformist**: you accept the upstream's model as-is.
+A bounded context is a **linguistic** boundary. It may become a service, a module, or a database schema. Start with a **context map**: upstream/downstream, customer/supplier, **anti-corruption layer** (ACL) when you must consume a messy legacy model without letting its terms infect yours. **Shared kernel** is a small shared library: keep it small or it becomes the monolith again. **Conformist**: you accept the upstream's model as-is.
 
 ```text
 Sales  --ACL-->  Legacy ERP (upstream)

@@ -29,7 +29,7 @@ Granules (default 8192 rows) are the skip unit. Sparse index is not a B-tree loo
 
 ## Mutations, deletes, and ReplacingMergeTree
 
-`ALTER DELETE` is a mutation that rewrites parts. It is not an OLTP delete. GDPR deletes are a planning item. `ReplacingMergeTree` and `CollapsingMergeTree` encode updates as extra rows that collapse at merge time — queries may see duplicates until merge (or you use `FINAL`, which is expensive). This is the contract. If you need immediate unique rows, you picked a difficult path in ClickHouse.
+`ALTER DELETE` is a mutation that rewrites parts. It is not an OLTP delete. GDPR deletes are a planning item. `ReplacingMergeTree` and `CollapsingMergeTree` encode updates as extra rows that collapse at merge time: queries may see duplicates until merge (or you use `FINAL`, which is expensive). This is the contract. If you need immediate unique rows, you picked a difficult path in ClickHouse.
 
 Materialized views on MergeTree are insert triggers into other MergeTrees. They are fantastic and they multiply part pressure.
 

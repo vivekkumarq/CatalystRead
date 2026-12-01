@@ -12,11 +12,11 @@ tags:
   - Code Quality
 ---
 
-The standard advice — write tests, then refactor — assumes you know what the code is supposed to do. Legacy code frequently fails that assumption: the original author is gone, the ticket that requested the behavior is five reorgs old, and the only accurate specification left is the running code itself. Characterization tests solve exactly this problem: they capture what the code *actually does*, correct or not, so a refactor can be verified against reality instead of against a spec nobody can produce.
+The standard advice (write tests, then refactor) assumes you know what the code is supposed to do. Legacy code frequently fails that assumption: the original author is gone, the ticket that requested the behavior is five reorgs old, and the only accurate specification left is the running code itself. Characterization tests solve exactly this problem: they capture what the code *actually does*, correct or not, so a refactor can be verified against reality instead of against a spec nobody can produce.
 
 ## Capture Behavior, Not Intent
 
-A characterization test doesn't assert what *should* happen — it asserts what *does* happen, recorded directly from the current implementation:
+A characterization test doesn't assert what *should* happen. It asserts what *does* happen, recorded directly from the current implementation:
 
 ```python
 def test_characterize_calculate_discount():
@@ -34,7 +34,7 @@ That last assertion is the point of the technique. Fixing the bug and refactorin
 
 ## Building the Test Suite From the Outside In
 
-For code with no tests and unclear internals, work from the boundary inward: identify every observable input (arguments, environment, external calls) and every observable output (return value, side effects, calls to other systems), then exercise the widest range of realistic inputs you can generate — production log samples, edge cases from bug reports, boundary values — recording what comes out.
+For code with no tests and unclear internals, work from the boundary inward: identify every observable input (arguments, environment, external calls) and every observable output (return value, side effects, calls to other systems), then exercise the widest range of realistic inputs you can generate (production log samples, edge cases from bug reports, boundary values) recording what comes out.
 
 ```text
 1. Find the seams: what goes in, what comes out, what gets called
@@ -43,15 +43,15 @@ For code with no tests and unclear internals, work from the boundary inward: ide
 4. Run against untouched code first; every test should pass by construction
 ```
 
-Tools that snapshot output automatically (approval testing frameworks, or just asserting against a saved fixture) reduce the tedium of step 3 for code with large or complex outputs — you review and approve the recorded output once, then the suite fails on any deviation from it going forward.
+Tools that snapshot output automatically (approval testing frameworks, or just asserting against a saved fixture) reduce the tedium of step 3 for code with large or complex outputs. You review and approve the recorded output once, then the suite fails on any deviation from it going forward.
 
 ## Refactor Under the Net
 
-With characterization tests green, the refactor itself follows ordinary rules: small steps, run tests after each one, never combine "restructure" and "change behavior" in the same commit. The tests exist to answer one question after every step — did I change what this does, even accidentally — and they answer it without requiring anyone to have first understood the whole system well enough to write a real specification.
+With characterization tests green, the refactor itself follows ordinary rules: small steps, run tests after each one, never combine "restructure" and "change behavior" in the same commit. The tests exist to answer one question after every step (did I change what this does, even accidentally) and they answer it without requiring anyone to have first understood the whole system well enough to write a real specification.
 
 ## Retire Them Deliberately
 
-Characterization tests are scaffolding, not a permanent test suite — once the refactor lands and the code has a real specification (design doc, well-understood contract, proper unit tests asserting intended behavior), the characterization tests that pinned known bugs should be replaced, not left forever asserting that a bug is a feature. Leaving them in place indefinitely quietly turns "this is what currently happens" into "this is intentional," which is precisely the confusion they were meant to avoid.
+Characterization tests are scaffolding, not a permanent test suite: once the refactor lands and the code has a real specification (design doc, well-understood contract, proper unit tests asserting intended behavior), the characterization tests that pinned known bugs should be replaced, not left forever asserting that a bug is a feature. Leaving them in place indefinitely quietly turns "this is what currently happens" into "this is intentional," which is precisely the confusion they were meant to avoid.
 
 ## A worked example
 
@@ -67,7 +67,7 @@ Throwing away goldens because they are "ugly."
 
 ## When this is the wrong tool
 
-New code should have intent tests first. Characterization will not tell you the spec is wrong. Do not use it to freeze a UI you want to redesign. If you can extract a pure function and specify it, do that. Snapshot tests of entire pages are a cousin — use with care. Skip if the code is 20 lines and you can read it.
+New code should have intent tests first. Characterization will not tell you the spec is wrong. Do not use it to freeze a UI you want to redesign. If you can extract a pure function and specify it, do that. Snapshot tests of entire pages are a cousin: use with care. Skip if the code is 20 lines and you can read it.
 
 ## A worked failure mode
 

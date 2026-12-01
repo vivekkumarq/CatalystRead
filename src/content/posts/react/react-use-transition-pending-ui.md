@@ -18,7 +18,7 @@ sources:
     url: "https://react.dev/reference/react/startTransition"
 ---
 
-`useTransition` returns `[isPending, startTransition]`. You wrap a `setState` (or a router navigation) in `startTransition` so React treats it as **interruptible**. `isPending` is true until that transition commits. The point is **pending UI**: a dimmed list, a progress bar, a "Updating…" live region — while the text field that fired the update stays responsive on the urgent lane.
+`useTransition` returns `[isPending, startTransition]`. You wrap a `setState` (or a router navigation) in `startTransition` so React treats it as **interruptible**. `isPending` is true until that transition commits. The point is **pending UI**: a dimmed list, a progress bar, a "Updating…" live region, while the text field that fired the update stays responsive on the urgent lane.
 
 ## Split urgent and non-urgent state
 

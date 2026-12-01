@@ -18,7 +18,7 @@ sources:
 
 GANs generate in one forward pass and fight a discriminator. Autoregressive image models generate pixel by pixel. Denoising diffusion probabilistic models (DDPMs) add Gaussian noise in a fixed forward Markov chain until the image is nearly isotropic noise, then train a neural net to predict the noise (or a related target) at each step so you can run the chain backwards. Ho, Jain, and Abbeel showed that a simplified mean-squared error objective on that noise prediction was enough to get image samples that competed with GANs on CIFAR and CelebA-HQ, with a likelihood story attached.
 
-The engineering takeaway is the split: a dumb, fixed corruption process and a learned denoiser. You do not train a discriminator. You do train many network evaluations at sample time. That trade — stable training, slow sampling — is the one later latent diffusion, distillation, and better solvers keep renegotiating.
+The engineering takeaway is the split: a dumb, fixed corruption process and a learned denoiser. You do not train a discriminator. You do train many network evaluations at sample time. That trade (stable training, slow sampling) is the one later latent diffusion, distillation, and better solvers keep renegotiating.
 
 ## The loss that people actually implement
 

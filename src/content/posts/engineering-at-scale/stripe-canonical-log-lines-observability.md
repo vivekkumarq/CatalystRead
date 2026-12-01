@@ -20,7 +20,7 @@ sources:
     url: "https://stripe.com/blog"
 ---
 
-A typical request through a service-oriented backend produces dozens of log lines: one when a handler starts, one for each database query, one for each downstream call, one for each conditional branch someone thought was worth noting. Individually each line is cheap to write and easy to reason about. Collectively, across a system handling a large volume of requests through many services, they become close to useless for the exact moment you need them most — when a specific request failed or was slow and you need to reconstruct what actually happened to it. Stripe engineers, most notably Brandur Leach, have written about a pattern that addresses this directly: the canonical log line, one comprehensive, structured line emitted per request instead of many fragments.
+A typical request through a service-oriented backend produces dozens of log lines: one when a handler starts, one for each database query, one for each downstream call, one for each conditional branch someone thought was worth noting. Individually each line is cheap to write and easy to reason about. Collectively, across a system handling a large volume of requests through many services, they become close to useless for the exact moment you need them most, when a specific request failed or was slow and you need to reconstruct what actually happened to it. Stripe engineers, most notably Brandur Leach, have written about a pattern that addresses this directly: the canonical log line, one comprehensive, structured line emitted per request instead of many fragments.
 
 ## The problem with scattered logs
 
@@ -28,7 +28,7 @@ When a request's story is spread across dozens of log lines, reconstructing it m
 
 ## One wide event, emitted once
 
-The canonical log line pattern inverts this. Instead of emitting a log line at each point of interest during a request, code accumulates key-value facts into a shared context object as the request executes — which cache was hit, how long each downstream call took, which feature flags were active, what account made the request, what the final response status was — and only at the very end of the request, a single line is emitted containing every one of those fields. One request, one line, but a wide one: potentially dozens of fields packed into a single structured record.
+The canonical log line pattern inverts this. Instead of emitting a log line at each point of interest during a request, code accumulates key-value facts into a shared context object as the request executes, which cache was hit, how long each downstream call took, which feature flags were active, what account made the request, what the final response status was, and only at the very end of the request, a single line is emitted containing every one of those fields. One request, one line, but a wide one: potentially dozens of fields packed into a single structured record.
 
 ```text
 at=info method=POST path=/v1/charges account=acct_1a2b3c
@@ -42,11 +42,11 @@ A single wide event per request turns debugging into a query problem rather than
 
 ### Implementation is mostly plumbing
 
-The pattern itself is architecturally simple — the hard part is discipline. Middleware or a request-scoped context object needs to be threaded through every layer of the codebase so that any function, at any depth, can attach a fact to the eventual canonical line without needing to pass a logger explicitly through every call. Getting this wired in consistently across a large codebase, and getting engineers into the habit of adding fields to the shared context instead of reaching for a one-off log statement, matters more than any specific storage backend chosen for the resulting events.
+The pattern itself is architecturally simple. The hard part is discipline. Middleware or a request-scoped context object needs to be threaded through every layer of the codebase so that any function, at any depth, can attach a fact to the eventual canonical line without needing to pass a logger explicitly through every call. Getting this wired in consistently across a large codebase, and getting engineers into the habit of adding fields to the shared context instead of reaching for a one-off log statement, matters more than any specific storage backend chosen for the resulting events.
 
 ## A concrete failure mode without canonical log lines
 
-Canonical log lines put the whole request — status, actor, latency breakdown, ids — on one line so a grep during an incident is a story, not a scavenger hunt. The failure mode is 15 JSON micro-logs per request with uncorrelated ids, and a tracing system that was too expensive to sample at 100% when you needed it. Mid-size steal: one line per request at the edge of each service, with a request id you already put on the client response.
+Canonical log lines put the whole request (status, actor, latency breakdown, ids) on one line so a grep during an incident is a story, not a scavenger hunt. The failure mode is 15 JSON micro-logs per request with uncorrelated ids, and a tracing system that was too expensive to sample at 100% when you needed it. Mid-size steal: one line per request at the edge of each service, with a request id you already put on the client response.
 
 Operational gotcha: high-cardinality fields on the line (raw URL with ids) exploding log volume and cost, so someone turns logging down during the incident. Bound the fields. Another is PII: emails and card last-fours sneaking onto the line for "support." Redact, hash, or you will build a second, illegal warehouse. Canonical lines do not replace metrics; they explain a single bad request. Pair them with RED metrics. If you only log errors, you cannot compare a success that was slow. Sample successes if you must, but keep 100% of money-path lines. Stripe's style is boring on purpose. Adopt it in the API gateway first. When a customer pastes a request id into a ticket, you should jump to one line. If you cannot, your observability is a dashboard of averages, and averages do not refund people.
 
@@ -54,6 +54,6 @@ Operational gotcha: high-cardinality fields on the line (raw URL with ids) explo
 
 - Emit one structured event per unit of work (a request, a job, a batch) instead of many scattered log lines for the same unit of work.
 - Thread a request-scoped context object through your call stack so any layer can attach fields without owning the final log call.
-- Prefer wide, flat, structured fields over free-text messages — they're queryable without parsing.
+- Prefer wide, flat, structured fields over free-text messages. They're queryable without parsing.
 - Log timing and status for every downstream dependency on the same line as the overall request outcome, not in a separate line you'll have to correlate later.
-- Treat scattered debug logging as a smell once a canonical line exists — most of what a stray log statement would have told you should already be a field on the wide event.
+- Treat scattered debug logging as a smell once a canonical line exists. Most of what a stray log statement would have told you should already be a field on the wide event.

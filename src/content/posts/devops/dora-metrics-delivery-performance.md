@@ -1,7 +1,7 @@
 ---
 title: "DORA Metrics: What Four Numbers Measure, and What They Hide"
 slug: "dora-metrics-delivery-performance"
-description: "Lead time, deploy frequency, change fail rate, and time to restore — how to collect them honestly, and how teams game the dashboard."
+description: "Lead time, deploy frequency, change fail rate, and time to restore, how to collect them honestly, and how teams game the dashboard."
 publishedAt: "2026-08-24"
 updatedAt: "2026-09-16"
 category: "DevOps"
@@ -62,7 +62,7 @@ Compare quarters, not individuals. A team that owns a hardware integration will 
 
 ## When not to use DORA as the frame
 
-A platform team that ships once a quarter because of a store review still has internal CD (build, test, promote) worth measuring, but public “elite” percentiles will only shame them. Research prototypes with no production users do not need restore-time dashboards. If you lack even a definition of production deploy, fix that event first — DORA on top of undefined deploys is fiction.
+A platform team that ships once a quarter because of a store review still has internal CD (build, test, promote) worth measuring, but public “elite” percentiles will only shame them. Research prototypes with no production users do not need restore-time dashboards. If you lack even a definition of production deploy, fix that event first: DORA on top of undefined deploys is fiction.
 
 ## Review checklist
 

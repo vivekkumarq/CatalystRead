@@ -13,7 +13,7 @@ tags:
 trending: true
 ---
 
-Animating between two UI states — a list item expanding into a detail view, a full page navigation, a theme toggle sweeping across the screen — used to mean capturing a "before" snapshot, applying the DOM change, measuring the "after" state, and animating between the two by hand, usually with a library shouldering that coordination. The View Transitions API moves that entire choreography into the browser: you make the DOM change, and the browser captures both states and animates between them for you.
+Animating between two UI states (a list item expanding into a detail view, a full page navigation, a theme toggle sweeping across the screen) used to mean capturing a "before" snapshot, applying the DOM change, measuring the "after" state, and animating between the two by hand, usually with a library shouldering that coordination. The View Transitions API moves that entire choreography into the browser: you make the DOM change, and the browser captures both states and animates between them for you.
 
 ## The Core API, Same-Document
 
@@ -30,11 +30,11 @@ function updateFilter(newFilter) {
 }
 ```
 
-`startViewTransition` takes a callback, snapshots the DOM before running it, lets the callback make whatever changes it wants, snapshots the DOM again, and cross-fades between the two snapshots by default — no configuration required for a basic transition. The feature-detection check matters: this API isn't universal yet, and the fallback is simply applying the change with no transition, which degrades gracefully rather than breaking.
+`startViewTransition` takes a callback, snapshots the DOM before running it, lets the callback make whatever changes it wants, snapshots the DOM again, and cross-fades between the two snapshots by default. No configuration required for a basic transition. The feature-detection check matters: this API isn't universal yet, and the fallback is simply applying the change with no transition, which degrades gracefully rather than breaking.
 
 ## Naming Elements for Targeted Transitions
 
-A blanket cross-fade is the default, but the more compelling use case is animating a *specific* element smoothly from one position and size to another — a thumbnail expanding into a full detail view. That's controlled with `view-transition-name`:
+A blanket cross-fade is the default, but the more compelling use case is animating a *specific* element smoothly from one position and size to another. A thumbnail expanding into a full detail view. That's controlled with `view-transition-name`:
 
 ```css
 .product-thumbnail {
@@ -46,7 +46,7 @@ A blanket cross-fade is the default, but the more compelling use case is animati
 }
 ```
 
-When both elements share a `view-transition-name` and one is being swapped for the other inside a `startViewTransition` callback, the browser doesn't cross-fade — it morphs: interpolating position, size, and (where geometry allows) shape between the two, producing the "shared element transition" effect seen in native mobile apps, achieved here with two CSS declarations and no JavaScript animation code.
+When both elements share a `view-transition-name` and one is being swapped for the other inside a `startViewTransition` callback, the browser doesn't cross-fade. It morphs: interpolating position, size, and (where geometry allows) shape between the two, producing the "shared element transition" effect seen in native mobile apps, achieved here with two CSS declarations and no JavaScript animation code.
 
 ## Customizing the Animation
 
@@ -71,7 +71,7 @@ The browser generates pseudo-elements you can target directly with standard CSS 
 
 ## Cross-Document Transitions
 
-The same mechanism now extends across full page navigations within the same origin, not just single-page-app state changes — the piece that makes this relevant to sites that aren't SPAs at all:
+The same mechanism now extends across full page navigations within the same origin, not just single-page-app state changes. The piece that makes this relevant to sites that aren't SPAs at all:
 
 ```css
 @view-transition {
@@ -79,7 +79,7 @@ The same mechanism now extends across full page navigations within the same orig
 }
 ```
 
-Add that one at-rule to a page's CSS, and standard link navigations between pages on the site get an automatic cross-fade transition, with the same `view-transition-name` mechanism available for matching elements — a header logo or a hero image — across the two separately-loaded documents.
+Add that one at-rule to a page's CSS, and standard link navigations between pages on the site get an automatic cross-fade transition, with the same `view-transition-name` mechanism available for matching elements (a header logo or a hero image) across the two separately-loaded documents.
 
 ## Respecting Reduced Motion
 
@@ -95,11 +95,11 @@ A transition system is also a motion system, and it inherits the same obligation
 }
 ```
 
-Users with `prefers-reduced-motion: reduce` set should see the state change happen instantly, not a slower or smaller version of the same animation — this override is not optional polish, it's the same accessibility requirement that applies to any other CSS animation.
+Users with `prefers-reduced-motion: reduce` set should see the state change happen instantly, not a slower or smaller version of the same animation. This override is not optional polish, it's the same accessibility requirement that applies to any other CSS animation.
 
 ## Where It Actually Fits
 
-Reach for this on state changes that benefit from spatial continuity — filtering a grid, expanding a card, switching tabs, navigating between a list and a detail page — where showing the relationship between old and new state genuinely helps the user track what happened. It's a poor fit forced onto every DOM update indiscriminately; a transition on content that has no meaningful before/after relationship just adds latency to the interaction for no comprehension benefit.
+Reach for this on state changes that benefit from spatial continuity (filtering a grid, expanding a card, switching tabs, navigating between a list and a detail page) where showing the relationship between old and new state genuinely helps the user track what happened. It's a poor fit forced onto every DOM update indiscriminately; a transition on content that has no meaningful before/after relationship just adds latency to the interaction for no comprehension benefit.
 
 ## A worked failure mode
 

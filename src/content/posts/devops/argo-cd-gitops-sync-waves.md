@@ -42,6 +42,6 @@ Sync options (`ApplyOutOfSyncOnly`, `Prune`, `Replace`) interact with waves. Pru
 
 A wave waits on a CrashLoop. The Application looks hung. Timeouts (`timeout.reconciliation`, resource health timeouts) should be finite. `RespectIgnoreDifferences` and generated fields can keep a resource OutOfSync forever, blocking waves that wait on "synced."
 
-If you need a DAG more complex than a few integers, you may want Argo Workflows or Helm hooks with eyes open — or to split Applications so CRDs live in a cluster-bootstrap app that syncs first.
+If you need a DAG more complex than a few integers, you may want Argo Workflows or Helm hooks with eyes open, or to split Applications so CRDs live in a cluster-bootstrap app that syncs first.
 
-Read Argo's sync waves and hooks pages, then annotate CRDs and CRs in a dry-run app. If the first sync still errors on type not found, the CRD wave did not become ready — health, not YAML order, was the bug.
+Read Argo's sync waves and hooks pages, then annotate CRDs and CRs in a dry-run app. If the first sync still errors on type not found, the CRD wave did not become ready: health, not YAML order, was the bug.

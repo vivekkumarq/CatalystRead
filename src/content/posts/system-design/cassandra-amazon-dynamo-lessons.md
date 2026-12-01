@@ -41,7 +41,7 @@ Conflict resolution is last-write-wins with client timestamps (and later server-
 
 ## What the paper's architecture implies on-call
 
-**Commit log + memtable + SSTables** is the LSM path. Compaction is not a background courtesy; it is how reads stay cheap. If compaction cannot keep up, you pay with tombstone storms and unbounded read latency — a failure mode Dynamo's original shopping-cart paper did not have to foreground the same way.
+**Commit log + memtable + SSTables** is the LSM path. Compaction is not a background courtesy; it is how reads stay cheap. If compaction cannot keep up, you pay with tombstone storms and unbounded read latency. A failure mode Dynamo's original shopping-cart paper did not have to foreground the same way.
 
 **Gossip** spreads ring state. A partition that heals with conflicting schemas or tokens is an ops event, not a theoretical footnote. **Hinted handoff** stores writes for a down replica on a coordinator; if hints overflow or coordinators die, you rely on anti-entropy repair. Teams that disable repair because it is expensive discover why Dynamo spent pages on Merkle trees.
 

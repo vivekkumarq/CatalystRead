@@ -1,7 +1,7 @@
 ---
 title: "Angular Hydration and Event Replay: Making SSR Clicks Count"
 slug: "angular-hydration-event-replay"
-description: "Non-destructive hydration, event replay, and the mismatches that force a full client rebuild — plus incremental hydration for heavy islands."
+description: "Non-destructive hydration, event replay, and the mismatches that force a full client rebuild, plus incremental hydration for heavy islands."
 publishedAt: "2026-09-01"
 category: "Angular"
 tags:
@@ -34,7 +34,7 @@ Event replay uses a listener at the document level during bootstrap (with a smal
 
 Later Angular versions can hydrate **on demand** (idle, viewport, interaction). Heavy below-the-fold widgets stay HTML until needed. Mark those components explicitly; a wrong boundary hydrates too much or never becomes interactive.
 
-i18n and hydration: locale must match. Auth: server-rendered anonymous HTML + client logged-in tree is a mismatch by design — render a generic shell or skip SSR for that subtree.
+i18n and hydration: locale must match. Auth: server-rendered anonymous HTML + client logged-in tree is a mismatch by design, render a generic shell or skip SSR for that subtree.
 
 ## Debugging
 

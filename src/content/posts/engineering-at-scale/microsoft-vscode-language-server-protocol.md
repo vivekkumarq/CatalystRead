@@ -33,7 +33,7 @@ A language server that re-parses the world on every keystroke will feel worse th
 
 Workspace scale is the failure mode that demos hide. A monorepo with thousands of packages can make `references` a multi-minute walk unless the server has an index. Multi-root workspaces, remote SSH, and WSL add filesystem and latency twists: the server must run near the files, which is why VS Code's remote model installs servers on the other side of the SSH hop rather than shipping every completion over the WAN as raw source. Incorrect URI encoding, Windows vs. POSIX paths, and stale file versions (the client edited, the server analyzed an old snapshot) produce wrong go-to-definition that users file as editor bugs.
 
-The industry borrow is larger than IDEs. Any rich client that needs expensive domain analysis — CAD, data catalogs, game scene graphs — can split "view" from "intelligence process" with a versioned RPC, capability flags, and incremental snapshots. LSP succeeded because Microsoft did not keep the protocol VS Code-only and because language teams would rather maintain one server than five plugins.
+The industry borrow is larger than IDEs. Any rich client that needs expensive domain analysis (CAD, data catalogs, game scene graphs) can split "view" from "intelligence process" with a versioned RPC, capability flags, and incremental snapshots. LSP succeeded because Microsoft did not keep the protocol VS Code-only and because language teams would rather maintain one server than five plugins.
 
 ## What you can borrow
 

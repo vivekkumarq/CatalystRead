@@ -18,7 +18,7 @@ sources:
     url: "https://www.w3.org/TR/referrer-policy/"
 ---
 
-Browsers will **prefetch** a URL (download, maybe not execute) or **prerender** (run the page in a hidden context) to make the next navigation feel instant. Speculation Rules and `rel=prefetch` are how sites opt in. The privacy problem is simple: a prefetch is a **network request** to an origin the user has not committed to visiting. If that URL contains an email, a session-shaped token, or "next article the model thinks you'll read," you just told the destination — and any observer on the path — something the user did not confirm.
+Browsers will **prefetch** a URL (download, maybe not execute) or **prerender** (run the page in a hidden context) to make the next navigation feel instant. Speculation Rules and `rel=prefetch` are how sites opt in. The privacy problem is simple: a prefetch is a **network request** to an origin the user has not committed to visiting. If that URL contains an email, a session-shaped token, or "next article the model thinks you'll read," you just told the destination (and any observer on the path) something the user did not confirm.
 
 There is already a speculation-rules performance article on this site. This one is the **privacy and credential** half.
 

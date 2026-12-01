@@ -23,7 +23,7 @@ Hotel search looks like web search until the document is a room-night that can v
 
 ## Indexes of possibility versus truth at book
 
-A common pattern in travel is a fast path that filters hotels likely to have a room — a cached availability index, rate caches, geo and filter predicates — and a slower confirmation at property page or checkout against a more live source. If you hit the partner for every search keystroke, the partner falls over and you are rate-limited. If you never hit the partner, you sell ghosts. Booking-scale systems keep a derived index with TTLs that vary by how volatile the property is (a 2,000-room resort on a Tuesday vs. a 3-room B&B on New Year's Eve).
+A common pattern in travel is a fast path that filters hotels likely to have a room (a cached availability index, rate caches, geo and filter predicates) and a slower confirmation at property page or checkout against a more live source. If you hit the partner for every search keystroke, the partner falls over and you are rate-limited. If you never hit the partner, you sell ghosts. Booking-scale systems keep a derived index with TTLs that vary by how volatile the property is (a 2,000-room resort on a Tuesday vs. a 3-room B&B on New Year's Eve).
 
 Rates and restrictions (min stay, closed to arrival) are part of availability. A room that exists but cannot be booked for that stay is a miss, not a hit. Search that ignores restrictions is a pretty grid of 404s.
 

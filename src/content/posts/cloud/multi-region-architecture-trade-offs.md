@@ -30,18 +30,18 @@ resource "aws_rds_cluster" "replica" {
 }
 ```
 
-The advantage is simplicity: no cross-region write conflicts to reason about, no need to reconcile concurrent writes to the same record from two regions. The disadvantage is that the standby region's capacity sits idle most of the time, and failover itself is rarely instant — DNS propagation, replica promotion, and connection draining typically add minutes of actual downtime during a failover, not the zero-downtime story the architecture diagram implies.
+The advantage is simplicity: no cross-region write conflicts to reason about, no need to reconcile concurrent writes to the same record from two regions. The disadvantage is that the standby region's capacity sits idle most of the time, and failover itself is rarely instant: DNS propagation, replica promotion, and connection draining typically add minutes of actual downtime during a failover, not the zero-downtime story the architecture diagram implies.
 
 ## Active-active means confronting consistency directly
 
-Running both regions actively serving traffic avoids wasted capacity and gives lower latency to users near either region, but it forces a real decision about what happens when the same record is written in both regions concurrently. There is no way around this — it's a CAP theorem trade-off, not an implementation detail to be engineered away:
+Running both regions actively serving traffic avoids wasted capacity and gives lower latency to users near either region, but it forces a real decision about what happens when the same record is written in both regions concurrently. There is no way around this. It's a CAP theorem trade-off, not an implementation detail to be engineered away:
 
 ```
 Region A: user updates profile.email at T+0ms
 Region B: same user updates profile.email at T+50ms (before A's write replicates)
 ```
 
-Options here range from last-write-wins with a vector clock or timestamp (simple, but silently drops one of the writes), to routing all writes for a given entity to a single "home" region while allowing reads from any region (avoids conflicts, but reintroduces cross-region latency for writes from users far from their home region), to a properly conflict-free replicated data type for specific fields where that's tractable. None of these are free — the failure mode of pretending consistency isn't a concern is silent data loss discovered much later.
+Options here range from last-write-wins with a vector clock or timestamp (simple, but silently drops one of the writes), to routing all writes for a given entity to a single "home" region while allowing reads from any region (avoids conflicts, but reintroduces cross-region latency for writes from users far from their home region), to a properly conflict-free replicated data type for specific fields where that's tractable. None of these are free. The failure mode of pretending consistency isn't a concern is silent data loss discovered much later.
 
 ## Latency-based routing changes your testing surface area
 
@@ -60,7 +60,7 @@ A bug that only reproduces when a request is served by the secondary region, or 
 
 ## Operational cost is the trade-off that's easiest to underestimate
 
-Beyond the doubled infrastructure spend, multi-region adds real engineering overhead: every schema migration needs a strategy for rolling out across regions without breaking replication, every new feature needs to consider which region owns a given piece of data, and on-call runbooks roughly double in complexity because failures can now be region-specific, replication-specific, or global. Teams that adopt multi-region without a genuine business requirement for it — a regulatory data-residency need, a latency SLA that a single region can't meet for a global user base, or an availability target that a single-region failure would violate — often find the ongoing complexity cost outweighs the resilience benefit for their actual failure history. A single well-architected region with strong backups, multi-AZ redundancy, and a tested restore process covers the vast majority of realistic outage scenarios at a fraction of the operational cost.
+Beyond the doubled infrastructure spend, multi-region adds real engineering overhead: every schema migration needs a strategy for rolling out across regions without breaking replication, every new feature needs to consider which region owns a given piece of data, and on-call runbooks roughly double in complexity because failures can now be region-specific, replication-specific, or global. Teams that adopt multi-region without a genuine business requirement for it. A regulatory data-residency need, a latency SLA that a single region can't meet for a global user base, or an availability target that a single-region failure would violate, often find the ongoing complexity cost outweighs the resilience benefit for their actual failure history. A single well-architected region with strong backups, multi-AZ redundancy, and a tested restore process covers the vast majority of realistic outage scenarios at a fraction of the operational cost.
 
 ## A worked failure mode
 

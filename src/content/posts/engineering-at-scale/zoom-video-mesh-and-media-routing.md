@@ -29,7 +29,7 @@ Routing is not only geography. It is capacity: a node that is CPU-bound on trans
 
 ## Why enterprises buy a media plane
 
-Data residency, WAN cost, and quality are the three pitches, and they conflict. Keeping media on-site can satisfy a policy that video should not leave the building — until a home worker joins and the cascade sends it out anyway. WAN cost drops only if the node is actually used; mis-zoned clients will still go to cloud. Quality improves only if the local node is healthy. A mesh node that is a VM on an overloaded host is a worse mixer than Zoom's region.
+Data residency, WAN cost, and quality are the three pitches, and they conflict. Keeping media on-site can satisfy a policy that video should not leave the building: until a home worker joins and the cascade sends it out anyway. WAN cost drops only if the node is actually used; mis-zoned clients will still go to cloud. Quality improves only if the local node is healthy. A mesh node that is a VM on an overloaded host is a worse mixer than Zoom's region.
 
 Client connectivity still includes UDP, TCP fallback, and sometimes proxies. The mesh has to play well with the same NAT reality as the cloud. If the office firewall cannot reach the node on the ports it expects, "we deployed Video Mesh" is a sticker on a rack.
 
@@ -37,7 +37,7 @@ Client connectivity still includes UDP, TCP fallback, and sometimes proxies. The
 
 The concrete failure is a cascade that flaps as people join and leave, renegotiating paths mid-sentence. Another is an on-prem node that hits a certificate or time-sync problem and fails open to cloud (policy surprise) or fails closed (meeting dies). Mid-size steal: treat media nodes as production, with capacity headroom, NTP, and a tested overflow to cloud that matches the legal policy you actually have.
 
-Operational gotcha: transcoding on the mesh for mixed codecs and resolutions is a CPU cliff. A single large webinar-style meeting can saturate a node that was sized for huddle rooms. Pin large events to cloud or to dedicated nodes. Split-horizon DNS that sometimes resolves the mesh and sometimes does not will send half the office to cloud and half local, then cascade anyway — the worst of both. Health checks must include media, not only HTTP on the management port. If you run this pattern yourself (a local SFU plus a global SFU), define when a call is allowed to hairpin. Measure round-trip on audio, not on the landing page. Ice and TURN remain; the mesh does not abolish NAT. Document the overflow: a dark node should not black-hole Monday's all-hands.
+Operational gotcha: transcoding on the mesh for mixed codecs and resolutions is a CPU cliff. A single large webinar-style meeting can saturate a node that was sized for huddle rooms. Pin large events to cloud or to dedicated nodes. Split-horizon DNS that sometimes resolves the mesh and sometimes does not will send half the office to cloud and half local, then cascade anyway. The worst of both. Health checks must include media, not only HTTP on the management port. If you run this pattern yourself (a local SFU plus a global SFU), define when a call is allowed to hairpin. Measure round-trip on audio, not on the landing page. Ice and TURN remain; the mesh does not abolish NAT. Document the overflow: a dark node should not black-hole Monday's all-hands.
 
 ## What you can borrow
 

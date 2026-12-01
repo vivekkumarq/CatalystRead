@@ -22,7 +22,91 @@ sources:
 
 Paxos is famous for being correct and infamous for being hard to teach. Diego Ongaro and John Ousterhout designed Raft so a working engineer could implement leader election, log replication, and safety without a theory seminar. If you run Kubernetes, you already depend on it: etcd's cluster is a Raft group. Consul, CockroachDB's range leases, and a long list of "we replicated this metadata" services sit on the same algorithm.
 
-The guarantee is narrow and easy to misuse. Raft agrees on a **sequence of log entries**. It does not make your application linearizable by itself, does not replicate large blobs cheaply, and does not survive a majority of nodes disappearing. Treat it as a replicated state machine for small, critical metadata — membership, configuration, the head of a stream — not as a general database.
+```flow
+{
+ "title": "Raft: electing a leader and committing a write",
+ "nodes": {
+  "c": "💻 Client@0,50",
+  "l": "👑 Node 1@45,50",
+  "f1": "🗄️ Node 2@95,12",
+  "f2": "🗄️ Node 3@95,88"
+ },
+ "steps": [
+  {
+   "t": "Election",
+   "s": "Node 1 hasn't heard from a leader, so it asks for votes. It gets a majority (2 of 3) and becomes leader.",
+   "add": "l f1 f2",
+   "go": [
+    [
+     "l>f1: vote for me?",
+     "l>f2: vote for me?"
+    ],
+    [
+     "f1>l: yes",
+     "f2>l: yes"
+    ]
+   ],
+   "note": {
+    "l": "+leader, term 5"
+   }
+  },
+  {
+   "t": "A write arrives",
+   "s": "The client sends `x = 7` to the leader. It appends it to its log but doesn't apply it yet.",
+   "go": [
+    [
+     "c>l: set x=7"
+    ]
+   ]
+  },
+  {
+   "t": "Replicate",
+   "s": "The leader sends the entry to followers. Once a majority has it stored, it's **committed**.",
+   "go": [
+    [
+     "l>f1: append x=7",
+     "l>f2: append x=7"
+    ],
+    [
+     "f1>l: ok"
+    ]
+   ],
+   "note": {
+    "l": "+committed"
+   }
+  },
+  {
+   "t": "Reply",
+   "s": "The leader applies it and answers the client.",
+   "go": [
+    [
+     "l>c: ok"
+    ]
+   ]
+  },
+  {
+   "t": "Leader dies",
+   "tag": "problem",
+   "s": "Node 1 crashes. Followers stop getting heartbeats, one times out and starts a new election. Committed data survives because a majority had it.",
+   "down": "l",
+   "go": [
+    [
+     "f1>f2: vote for me? term 6"
+    ],
+    [
+     "f2>f1: yes"
+    ]
+   ],
+   "note": {
+    "f1": "+new leader"
+   },
+   "k": "Majority agreement means any two majorities overlap, so committed writes are never lost."
+  }
+ ]
+}
+```
+
+The guarantee is narrow and easy to misuse. Raft agrees on a **sequence of log entries**. It does not make your application linearizable by itself, does not replicate large blobs cheaply, and does not survive a majority of nodes disappearing. Treat it as a replicated state machine for small, critical metadata (membership, configuration, the head of a stream) not as a general database.
 
 ## Terms, logs, and why a leader exists
 
@@ -39,7 +123,7 @@ The safety rule that matters in production: a newly elected leader must have all
 
 ## Leader election is a timeout, not magic
 
-Followers expect heartbeats. If a follower's election timeout fires, it becomes a candidate, increments its term, votes for itself, and requests votes. Randomized timeouts are not a cute animation in the Raft visualization — they are how the algorithm avoids split votes when several nodes time out together. If you set every node's timeout to the same 150ms in a slow network, you will get flapping elections and a cluster that spends more time campaigning than serving.
+Followers expect heartbeats. If a follower's election timeout fires, it becomes a candidate, increments its term, votes for itself, and requests votes. Randomized timeouts are not a cute animation in the Raft visualization. They are how the algorithm avoids split votes when several nodes time out together. If you set every node's timeout to the same 150ms in a slow network, you will get flapping elections and a cluster that spends more time campaigning than serving.
 
 Operational translation: election timeout must be several times the typical RPC RTT, and heartbeat interval must be several times smaller than the timeout. Cloud networks with occasional 200ms hiccups need slower timeouts than a rack-local etcd. Tuning this poorly looks like "random leadership changes" in dashboards.
 

@@ -21,7 +21,7 @@ Before choosing a technique, classify the failure. If the model doesn't know a f
 
 | Failure mode | Best first fix | When to escalate |
 |---|---|---|
-| Wrong or missing facts | RAG | Never fine-tune to memorize facts — it doesn't stick reliably and goes stale immediately |
+| Wrong or missing facts | RAG | Never fine-tune to memorize facts. It doesn't stick reliably and goes stale immediately |
 | Wrong format, tone, or style | Prompting (few-shot examples) | Fine-tune if you need it at very high volume with zero prompt overhead |
 | Inconsistent behavior across edge cases | Better prompting + eval-driven iteration | Fine-tune if prompting plateaus after genuine iteration |
 | Narrow, repetitive task at massive scale | Fine-tuning (cost/latency win) | — |
@@ -29,17 +29,17 @@ Before choosing a technique, classify the failure. If the model doesn't know a f
 
 ## RAG doesn't fix bad reasoning, and fine-tuning doesn't fix stale knowledge
 
-The most expensive mistake is fine-tuning a model to "know" your product documentation. Fine-tuning updates weights in a way that improves style and task-following, but it's a poor mechanism for reliable factual recall — the model can still hallucinate details it was fine-tuned on, and every doc update requires a full retrain-and-eval cycle. If your problem is "the model doesn't know X," retrieval is almost always cheaper, more current, and more auditable, because you can point to the exact chunk that produced an answer.
+The most expensive mistake is fine-tuning a model to "know" your product documentation. Fine-tuning updates weights in a way that improves style and task-following, but it's a poor mechanism for reliable factual recall. The model can still hallucinate details it was fine-tuned on, and every doc update requires a full retrain-and-eval cycle. If your problem is "the model doesn't know X," retrieval is almost always cheaper, more current, and more auditable, because you can point to the exact chunk that produced an answer.
 
-Conversely, RAG can't fix a model that reasons poorly over the retrieved context. If you're handing the model perfect context and it's still drawing wrong conclusions consistently, more retrieval won't help — that's a case for either a stronger base model, better prompting, or, if the task is narrow and repeated enough, fine-tuning on labeled examples of correct reasoning.
+Conversely, RAG can't fix a model that reasons poorly over the retrieved context. If you're handing the model perfect context and it's still drawing wrong conclusions consistently, more retrieval won't help. That's a case for either a stronger base model, better prompting, or, if the task is narrow and repeated enough, fine-tuning on labeled examples of correct reasoning.
 
 ## Prompting is underrated because it's unglamorous
 
-A surprising fraction of "we need to fine-tune" conversations resolve with a better prompt, more few-shot examples, or a structured output schema. Prompting has near-zero iteration cost — you can test a change in minutes — while fine-tuning requires a labeled dataset, training infrastructure, and a full eval cycle before you know if it helped. Exhaust prompting, including systematic techniques like few-shot selection and decomposition into smaller sub-tasks, before concluding you need to touch weights.
+A surprising fraction of "we need to fine-tune" conversations resolve with a better prompt, more few-shot examples, or a structured output schema. Prompting has near-zero iteration cost (you can test a change in minutes) while fine-tuning requires a labeled dataset, training infrastructure, and a full eval cycle before you know if it helped. Exhaust prompting, including systematic techniques like few-shot selection and decomposition into smaller sub-tasks, before concluding you need to touch weights.
 
 ## Combining them is normal, not a compromise
 
-Production systems commonly use all three together: RAG supplies current facts, prompting defines the task contract and output format, and a fine-tune (when justified) locks in a narrow behavior at high volume and low latency — for example, a fine-tuned small model that classifies intent before routing to a larger model with RAG-supplied context. Treat fine-tuning as the most expensive, least reversible option in the toolbox, reached for only after prompting and retrieval have been genuinely exhausted and the remaining gap is specifically a skill or style gap that repeats often enough to justify the investment.
+Production systems commonly use all three together: RAG supplies current facts, prompting defines the task contract and output format, and a fine-tune (when justified) locks in a narrow behavior at high volume and low latency, for example, a fine-tuned small model that classifies intent before routing to a larger model with RAG-supplied context. Treat fine-tuning as the most expensive, least reversible option in the toolbox, reached for only after prompting and retrieval have been genuinely exhausted and the remaining gap is specifically a skill or style gap that repeats often enough to justify the investment.
 
 ## A worked failure mode
 

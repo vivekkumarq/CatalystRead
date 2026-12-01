@@ -12,7 +12,7 @@ tags:
   - Frontend Engineering
 ---
 
-`fetch` without cancellation is a leak: the user navigated away, React already unmounted the component, and a response still parses JSON and calls `setState`. `AbortController` is the platform's answer — a signal object you pass down so every layer can stop. The API is small. The bugs are all in how you share one controller across overlapping requests.
+`fetch` without cancellation is a leak: the user navigated away, React already unmounted the component, and a response still parses JSON and calls `setState`. `AbortController` is the platform's answer. A signal object you pass down so every layer can stop. The API is small. The bugs are all in how you share one controller across overlapping requests.
 
 ## One controller per in-flight operation
 
@@ -78,13 +78,13 @@ useEffect(() => {
 
 ## Failure modes
 
-Reusing one controller for sequential unrelated requests: the second starts already aborted. Forgetting `{ signal }` on `addEventListener` leaks. Catching `error` broadly and showing a toast on abort looks like a failure to the user. Node `fetch` abort may not stop server-side work if the HTTP client is not the one that received the signal. Racing `abort()` and `then()` can still parse a body that already arrived — guard `setState` with a cancelled flag or ignore abort after unmount.
+Reusing one controller for sequential unrelated requests: the second starts already aborted. Forgetting `{ signal }` on `addEventListener` leaks. Catching `error` broadly and showing a toast on abort looks like a failure to the user. Node `fetch` abort may not stop server-side work if the HTTP client is not the one that received the signal. Racing `abort()` and `then()` can still parse a body that already arrived: guard `setState` with a cancelled flag or ignore abort after unmount.
 
 `AbortSignal.timeout` plus a second manual timeout double-aborts and confuses logs.
 
 ## When this is the wrong tool
 
-Cancellation will not make a 30s query fast; fix the query. Do not abort a payment POST unless the API is idempotent and you know the server stopped. `AbortController` is the wrong tool for coordinating React Query/SWR caches — use those libraries' cancellation hooks. If you only have one fetch on a static page, skip the ceremony. WebSockets need `close()`, not fetch abort. For job queues, cancellation is a protocol (message + worker check), not a browser signal.
+Cancellation will not make a 30s query fast; fix the query. Do not abort a payment POST unless the API is idempotent and you know the server stopped. `AbortController` is the wrong tool for coordinating React Query/SWR caches: use those libraries' cancellation hooks. If you only have one fetch on a static page, skip the ceremony. WebSockets need `close()`, not fetch abort. For job queues, cancellation is a protocol (message + worker check), not a browser signal.
 
 ## Review checklist
 
@@ -99,4 +99,4 @@ A search box fires fetch per keystroke without aborting the previous; slower old
 
 AbortController is the wrong tool if the work is already local and cheap. Do not abort a payment you cannot reverse. Use it for stale reads and navigation; keep writes explicitly acknowledged.
 
-A worked anti-pattern: the team ships the architecture, then staffs it like a toy. "AbortController: Cancellation That the Rest of the Stack Can See" needs boring operations—backups, timeouts, ownership, and a budget for the tax the idea always charges (compaction, replay, dual writes, extra latency, extra types). Unstaffed taxes come due at 2am. Put the tax in the design doc's cost section. If leadership wants the benefit without the tax, the honest answer is a smaller idea, not a heroic on-call rotation.
+A worked anti-pattern: the team ships the architecture, then staffs it like a toy. "AbortController: Cancellation That the Rest of the Stack Can See" needs boring operations, backups, timeouts, ownership, and a budget for the tax the idea always charges (compaction, replay, dual writes, extra latency, extra types). Unstaffed taxes come due at 2am. Put the tax in the design doc's cost section. If leadership wants the benefit without the tax, the honest answer is a smaller idea, not a heroic on-call rotation.

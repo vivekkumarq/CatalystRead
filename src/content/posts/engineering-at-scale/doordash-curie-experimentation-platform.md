@@ -17,11 +17,11 @@ sources:
     url: "https://careers.doordash.com/blog"
 ---
 
-Every product change at a company DoorDash's size is, in principle, a hypothesis that should be tested rather than assumed to be an improvement — a new ranking tweak, a redesigned checkout button, a different Dasher pay model. Doing that rigorously at the volume a large, fast-moving product org actually operates at is a different problem than running the occasional A/B test by hand. DoorDash built an internal experimentation platform named Curie to let any team run statistically sound tests routinely, without each experiment requiring a data scientist to hand-check the methodology or manually pull the analysis together.
+Every product change at a company DoorDash's size is, in principle, a hypothesis that should be tested rather than assumed to be an improvement. A new ranking tweak, a redesigned checkout button, a different Dasher pay model. Doing that rigorously at the volume a large, fast-moving product org actually operates at is a different problem than running the occasional A/B test by hand. DoorDash built an internal experimentation platform named Curie to let any team run statistically sound tests routinely, without each experiment requiring a data scientist to hand-check the methodology or manually pull the analysis together.
 
 ## Self-service, not gatekept
 
-The core design goal behind Curie was making experimentation something a product or engineering team could do themselves, end to end — defining an experiment, assigning traffic to control and treatment groups, and reading a trustworthy readout of the results — without funneling every single test through a small, central data science team that would inevitably become the bottleneck once experimentation volume grew into the thousands. Self-service only works, though, if the platform itself enforces good statistical practice automatically, since a team without deep statistics expertise shouldn't need one to avoid common experimentation mistakes.
+The core design goal behind Curie was making experimentation something a product or engineering team could do themselves, end to end (defining an experiment, assigning traffic to control and treatment groups, and reading a trustworthy readout of the results) without funneling every single test through a small, central data science team that would inevitably become the bottleneck once experimentation volume grew into the thousands. Self-service only works, though, if the platform itself enforces good statistical practice automatically, since a team without deep statistics expertise shouldn't need one to avoid common experimentation mistakes.
 
 ## Baking correctness into the platform, not the analyst
 
@@ -40,15 +40,15 @@ self-service results dashboard
 
 ## Guardrails that catch what the primary metric misses
 
-An experiment's stated success metric might look great while quietly damaging something else the team wasn't explicitly watching — a checkout change that improves conversion but increases refund rates, for instance. A mature experimentation platform runs a standard set of guardrail metrics against every experiment automatically, regardless of what the team defined as their primary goal, so a regression in a core business or reliability metric gets flagged even if nobody thought to check for it manually.
+An experiment's stated success metric might look great while quietly damaging something else the team wasn't explicitly watching. A checkout change that improves conversion but increases refund rates, for instance. A mature experimentation platform runs a standard set of guardrail metrics against every experiment automatically, regardless of what the team defined as their primary goal, so a regression in a core business or reliability metric gets flagged even if nobody thought to check for it manually.
 
 ## Thousands of experiments running at once, without stepping on each other
 
-With enough concurrent experiments running across a platform this size, tests inevitably start to overlap on the same users and the same surfaces, which risks interaction effects where one experiment's treatment skews another experiment's results. Managing this requires careful traffic allocation and namespacing — deciding which experiments can safely run concurrently against overlapping populations, and which need to be mutually exclusive — so that the platform's own scale doesn't undermine the validity of the results it's producing.
+With enough concurrent experiments running across a platform this size, tests inevitably start to overlap on the same users and the same surfaces, which risks interaction effects where one experiment's treatment skews another experiment's results. Managing this requires careful traffic allocation and namespacing (deciding which experiments can safely run concurrently against overlapping populations, and which need to be mutually exclusive) so that the platform's own scale doesn't undermine the validity of the results it's producing.
 
 ## What broke when they scaled
 
-When every team can launch a test, the platform becomes a collision engine: overlapping experiments on the same checkout funnel, underpowered tests called early, and "success" on a vanity metric that tanks delivery time. Curie's job, as DoorDash has described it, is self-service *with* statistics baked in — assignment, exposure logging, CUPED-style variance reduction, SRM checks, and guardrail metrics — so a product manager cannot silently ship a p-hack.
+When every team can launch a test, the platform becomes a collision engine: overlapping experiments on the same checkout funnel, underpowered tests called early, and "success" on a vanity metric that tanks delivery time. Curie's job, as DoorDash has described it, is self-service *with* statistics baked in (assignment, exposure logging, CUPED-style variance reduction, SRM checks, and guardrail metrics) so a product manager cannot silently ship a p-hack.
 
 Interaction effects scale with the number of concurrent tests. A naive orthogonal assignment still couples through the marketplace: a Dasher-side experiment changes ETAs that a consumer-side ranking experiment measures. DoorDash's marketplace makes this worse than a single-player SaaS. The platform has to know units (consumer, Dasher, store, time window) and spillover.
 

@@ -19,11 +19,11 @@ sources:
     url: "https://hudi.apache.org"
 ---
 
-Uber's data lake, like most built on Hadoop-era technology, was designed around large, immutable batch files — great for append-only ingestion and full-dataset batch jobs, terrible for the thing Uber actually needed to do constantly: update or delete individual records as trips changed state, riders requested data deletion, or upstream source-of-truth databases mutated rows that had already landed in the lake. The standard answer at the time was to rewrite entire partitions to reflect small changes, which meant every update, however small, triggered enormous, slow, expensive batch rewrites. Uber built Hudi (Hadoop Upserts Deletes and Incrementals) to bring record-level mutation and incremental processing to a storage layer that fundamentally wasn't designed for either.
+Uber's data lake, like most built on Hadoop-era technology, was designed around large, immutable batch files, great for append-only ingestion and full-dataset batch jobs, terrible for the thing Uber actually needed to do constantly: update or delete individual records as trips changed state, riders requested data deletion, or upstream source-of-truth databases mutated rows that had already landed in the lake. The standard answer at the time was to rewrite entire partitions to reflect small changes, which meant every update, however small, triggered enormous, slow, expensive batch rewrites. Uber built Hudi (Hadoop Upserts Deletes and Incrementals) to bring record-level mutation and incremental processing to a storage layer that fundamentally wasn't designed for either.
 
 ## Upserts without rewriting the world
 
-Hudi's central contribution is letting a data lake table support upserts — insert-or-update semantics on individual records, identified by a record key — without requiring a full rewrite of the files containing unrelated records. It does this by tracking record-level metadata and supporting two underlying table storage strategies: one (copy-on-write) that rewrites only the affected file group at write time for read-optimized query performance, and another (merge-on-read) that appends changes to a log and merges them with base files at read time, trading some read overhead for much cheaper, lower-latency writes. That choice lets teams pick the tradeoff that matches their workload — copy-on-write for read-heavy analytical tables, merge-on-read for tables that mutate frequently.
+Hudi's central contribution is letting a data lake table support upserts (insert-or-update semantics on individual records, identified by a record key) without requiring a full rewrite of the files containing unrelated records. It does this by tracking record-level metadata and supporting two underlying table storage strategies: one (copy-on-write) that rewrites only the affected file group at write time for read-optimized query performance, and another (merge-on-read) that appends changes to a log and merges them with base files at read time, trading some read overhead for much cheaper, lower-latency writes. That choice lets teams pick the tradeoff that matches their workload: copy-on-write for read-heavy analytical tables, merge-on-read for tables that mutate frequently.
 
 ## Incremental pulls instead of full scans
 
@@ -46,6 +46,6 @@ The concrete failure mode is a stream of tiny files from Flink/Spark that nobody
 ## What you can borrow
 
 - If your data lake workload is dominated by rewriting entire partitions for small mutations, that's a strong signal you need record-level upsert support, not a bigger cluster.
-- Offer both write-optimized and read-optimized storage strategies where possible — real workloads split between mutation-heavy and query-heavy, and one storage strategy rarely serves both well.
+- Offer both write-optimized and read-optimized storage strategies where possible: real workloads split between mutation-heavy and query-heavy, and one storage strategy rarely serves both well.
 - Incremental, change-data-capture-style consumption is usually cheaper and faster than re-diffing full datasets on every pipeline run.
 - A table-format layer that adds database semantics to lake storage is often more valuable than migrating to a different storage system entirely.

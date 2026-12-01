@@ -22,7 +22,7 @@ Server Components render on the server and stream a **Flight** payload to the cl
 
 ## Props are the payload
 
-A Client Component boundary (`'use client'`) is a serialization boundary. Everything you pass from a Server Component to it must be cloneable and is typically sent down. Pass `user` with 40 unused fields, nested author objects, and a 200 KB markdown string "in case the client needs it" — the stream includes them. Pass `userId` and let the client fetch, or pass the three fields the widget needs.
+A Client Component boundary (`'use client'`) is a serialization boundary. Everything you pass from a Server Component to it must be cloneable and is typically sent down. Pass `user` with 40 unused fields, nested author objects, and a 200 KB markdown string "in case the client needs it". The stream includes them. Pass `userId` and let the client fetch, or pass the three fields the widget needs.
 
 ```jsx
 // expensive: <Chart data={entireTimeseries} />
@@ -41,4 +41,4 @@ Lists: sending 1000 rows to a client table "because RSC is free" is the new N+1.
 
 Server-only modules must not be imported into client files. A leaked secret in the Flight stream is a security bug, not a perf bug. Treat the payload as visible to the user.
 
-Read the RSC RFC's serialization constraints, then weigh one page's Flight size in the network tab. If it dwarfs the JS bundle, your island props are the bundle now. Cut DTOs like you would cut REST JSON — because that is what you shipped, with extra parentheses.
+Read the RSC RFC's serialization constraints, then weigh one page's Flight size in the network tab. If it dwarfs the JS bundle, your island props are the bundle now. Cut DTOs like you would cut REST JSON, because that is what you shipped, with extra parentheses.

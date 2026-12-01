@@ -22,14 +22,14 @@ A public CDN origin is a bucket with a policy of "anyone with the URL." For priv
 
 ## URLs versus cookies
 
-A signed URL is easy to share — that is a feature for a download link and a bug for a multi-file course module. A signed cookie can cover `/lessons/123/*` so the player can fetch segments without signing each. Cookies need HTTPS, correct `Domain`/`Path`, and a CDN that forwards them on the right names. Cross-site players and some mobile webviews make cookies harder than URLs.
+A signed URL is easy to share: that is a feature for a download link and a bug for a multi-file course module. A signed cookie can cover `/lessons/123/*` so the player can fetch segments without signing each. Cookies need HTTPS, correct `Domain`/`Path`, and a CDN that forwards them on the right names. Cross-site players and some mobile webviews make cookies harder than URLs.
 
 ```text
 HMAC(key, "resource + expiry + optional IP") → URL or Set-Cookie
 edge verifies, then fetches origin (OAC / origin allowlist)
 ```
 
-**Expiry** is the main control. Five minutes for a one-shot download; hours for a lecture with pause. Clock skew between the signer and the edge drops valid users. Sign on the server; never ship the signing key to the browser. Rotate keys; CloudFront's key pairs and GCP's signed URL keys have rotation stories — use two keys during rollout.
+**Expiry** is the main control. Five minutes for a one-shot download; hours for a lecture with pause. Clock skew between the signer and the edge drops valid users. Sign on the server; never ship the signing key to the browser. Rotate keys; CloudFront's key pairs and GCP's signed URL keys have rotation stories: use two keys during rollout.
 
 ## Prefixes, policy documents, and leaks
 

@@ -31,7 +31,7 @@ A native image starts in tens of milliseconds instead of the one-to-several seco
 
 ## Reflection Is the Recurring Problem
 
-Native image compilation performs aggressive static analysis to figure out exactly which classes, methods, and fields the application can reach, and it strips everything else. Reflection defeats that analysis, because the reflective call target isn't visible at compile time — it's a string resolved at runtime. Spring's own components (bean creation, `@Autowired`, `@Transactional` proxies) are already handled by Spring AOT, which generates the necessary reflection hints automatically. The pain shows up in your own code and in third-party libraries that weren't written with native image in mind — Jackson mixins, custom `ObjectMapper` configuration touching classes only through reflection, JPA entities with unusual proxy behavior.
+Native image compilation performs aggressive static analysis to figure out exactly which classes, methods, and fields the application can reach, and it strips everything else. Reflection defeats that analysis, because the reflective call target isn't visible at compile time. It's a string resolved at runtime. Spring's own components (bean creation, `@Autowired`, `@Transactional` proxies) are already handled by Spring AOT, which generates the necessary reflection hints automatically. The pain shows up in your own code and in third-party libraries that weren't written with native image in mind: Jackson mixins, custom `ObjectMapper` configuration touching classes only through reflection, JPA entities with unusual proxy behavior.
 
 ```java
 @RegisterReflectionForBinding({OrderDto.class, LineItemDto.class})
@@ -56,11 +56,11 @@ class OrderRuntimeHints implements RuntimeHintsRegistrar {
 }
 ```
 
-When a class is missing a reflection hint, the failure typically doesn't show up at build time — it shows up as a runtime exception in the compiled binary, which means the feedback loop for getting hints right is a full native compile (often several minutes) followed by running the actual binary. Testing with the native image test support (`./mvnw -PnativeTest test`) catches most of these before they reach a real deployment.
+When a class is missing a reflection hint, the failure typically doesn't show up at build time. It shows up as a runtime exception in the compiled binary, which means the feedback loop for getting hints right is a full native compile (often several minutes) followed by running the actual binary. Testing with the native image test support (`./mvnw -PnativeTest test`) catches most of these before they reach a real deployment.
 
 ## What You Give Up
 
-Static initialization in native images runs at *build time* by default for most classes, which is where a lot of the startup-time win comes from — but it means any static field that depends on runtime environment (a value read from an environment variable at class-load time, for instance) can bake in the build machine's value instead of the runtime environment's. Anything that genuinely needs runtime initialization has to be marked explicitly.
+Static initialization in native images runs at *build time* by default for most classes, which is where a lot of the startup-time win comes from, but it means any static field that depends on runtime environment (a value read from an environment variable at class-load time, for instance) can bake in the build machine's value instead of the runtime environment's. Anything that genuinely needs runtime initialization has to be marked explicitly.
 
 ```java
 @Bean
@@ -69,7 +69,7 @@ static NativeImageConfiguration nativeImageConfig() {
 }
 ```
 
-You also lose most runtime bytecode manipulation — some AOP proxying styles, certain dynamic class loading patterns, and libraries that generate classes on the fly at startup either don't work or need a native-image-specific code path. Before committing a service to native image, it's worth auditing its dependency list for anything doing dynamic class generation; that's a more reliable predictor of native image pain than the size of the codebase itself.
+You also lose most runtime bytecode manipulation. Some AOP proxying styles, certain dynamic class loading patterns, and libraries that generate classes on the fly at startup either don't work or need a native-image-specific code path. Before committing a service to native image, it's worth auditing its dependency list for anything doing dynamic class generation; that's a more reliable predictor of native image pain than the size of the codebase itself.
 
 ## A worked failure mode
 
@@ -79,5 +79,5 @@ A native image misses a reflective repository; it works on JVM tests and fails i
 
 Native images are the wrong tool if startup is already 1s and you need heavy runtime reflection you will not hint. They complicate some agents. Use them for CLI/functions where startup and RSS matter and you will maintain metadata.
 
-Treat the counterexample as part of the spec. Someone will apply "Shipping Spring Boot as a GraalVM Native Image" to a problem that only looks similar at the noun level—same words, different constraints. Require a one-page fit check: scale, consistency, failure domains, and who is on call. If two of those are guesses, run a spike, not a rewrite. The expensive bugs are not the ones in the happy-path tutorial; they are the ones where the tutorial's silent assumptions were load-bearing.
+Treat the counterexample as part of the spec. Someone will apply "Shipping Spring Boot as a GraalVM Native Image" to a problem that only looks similar at the noun level: same words, different constraints. Require a one-page fit check: scale, consistency, failure domains, and who is on call. If two of those are guesses, run a spike, not a rewrite. The expensive bugs are not the ones in the happy-path tutorial; they are the ones where the tutorial's silent assumptions were load-bearing.
 If a dry-run in staging with production-like volume does not reproduce the benefit, do not scale the idea on a hope and a dashboard. Ship the smaller version that you can revert in one deploy.

@@ -35,7 +35,7 @@ You will write more SQL-shaped mappings for anything tricky. That is the cost of
 
 ## What you give up
 
-Second-level cache, dirty checking of 200 fields, Criteria API, and "just add `@ManyToMany`." Complex reporting queries belong in `@Query` methods or jOOQ anyway — they did on JPA too, if you were honest.
+Second-level cache, dirty checking of 200 fields, Criteria API, and "just add `@ManyToMany`." Complex reporting queries belong in `@Query` methods or jOOQ anyway. They did on JPA too, if you were honest.
 
 Optimistic locking still exists (`@Version`). Transactions still exist. You did not leave the database; you left the ORM session.
 
@@ -53,7 +53,7 @@ If a service's only JPA usage is `findById` plus a 400-line entity with six lazy
 
 Spring Data JDBC treats the aggregate root as the unit of persistence. On `save`, unidentified children are inserted; identified children may be updated; missing children are deleted, depending on mapping and whether you loaded the full aggregate. That last sentence is the operational gotcha: a partial load plus `save` can look like “update the header” and actually wipe lines you never fetched.
 
-Load the whole aggregate, mutate in memory, save. If the aggregate is too large for that (an order with ten thousand events), it is not one aggregate — split the model or use a dedicated append table with `JdbcTemplate`.
+Load the whole aggregate, mutate in memory, save. If the aggregate is too large for that (an order with ten thousand events), it is not one aggregate: split the model or use a dedicated append table with `JdbcTemplate`.
 
 ```java
 @Transactional

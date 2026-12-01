@@ -12,7 +12,7 @@ tags:
   - Language Features
 ---
 
-Java's `switch` spent two decades limited to primitives, enums, and strings, with fall-through as the default and a `break` you had to remember on every branch. Pattern matching for switch, finalized in JDK 21, is close to a different language feature wearing the same keyword — it can match on type, destructure records, and guard with arbitrary conditions, all while the compiler checks you've covered every case.
+Java's `switch` spent two decades limited to primitives, enums, and strings, with fall-through as the default and a `break` you had to remember on every branch. Pattern matching for switch, finalized in JDK 21, is close to a different language feature wearing the same keyword. It can match on type, destructure records, and guard with arbitrary conditions, all while the compiler checks you've covered every case.
 
 ## From instanceof Chains to Type Patterns
 
@@ -66,11 +66,11 @@ static String label(Shipment shipment) {
 }
 ```
 
-Patterns can nest arbitrarily deep — a record containing another record can be destructured in one `case` line — which is especially useful when matching over parsed data or event payloads with several levels of structure.
+Patterns can nest arbitrarily deep: a record containing another record can be destructured in one `case` line, which is especially useful when matching over parsed data or event payloads with several levels of structure.
 
 ## Guards With `when`
 
-The `when` clause attaches an arbitrary boolean condition to a case, evaluated only after the pattern itself matches. This replaces what used to require a nested `if` inside the branch body, and it participates in exhaustiveness checking — the compiler knows a guarded pattern might not match, so it won't let a guarded case stand in for full coverage of that type on its own.
+The `when` clause attaches an arbitrary boolean condition to a case, evaluated only after the pattern itself matches. This replaces what used to require a nested `if` inside the branch body, and it participates in exhaustiveness checking. The compiler knows a guarded pattern might not match, so it won't let a guarded case stand in for full coverage of that type on its own.
 
 ```java
 static String classify(Object value) {
@@ -106,7 +106,7 @@ static String describe(Object value) {
 | Manual accessor calls after cast | Record pattern destructuring |
 | Null-check before switch | `case null ->` |
 
-The net effect across all of this is that a `switch` over a sealed type now reads as a complete, checked specification of every shape your data can take — closer to how pattern matching works in languages built around it from the start, without leaving Java's syntax behind.
+The net effect across all of this is that a `switch` over a sealed type now reads as a complete, checked specification of every shape your data can take: closer to how pattern matching works in languages built around it from the start, without leaving Java's syntax behind.
 
 ## A worked failure mode
 
@@ -116,4 +116,4 @@ A switch on a sealed type omits a new subtype because the code was compiled agai
 
 Pattern switch is the wrong tool for a boolean. Do not replace a visitor on a huge hierarchy overnight without tests. Use it when the type algebra is sealed and the compiler can prove exhaustiveness.
 
-Treat the counterexample as part of the spec. Someone will apply "Switch Pattern Matching in Modern Java" to a problem that only looks similar at the noun level—same words, different constraints. Require a one-page fit check: scale, consistency, failure domains, and who is on call. If two of those are guesses, run a spike, not a rewrite. The expensive bugs are not the ones in the happy-path tutorial; they are the ones where the tutorial's silent assumptions were load-bearing.
+Treat the counterexample as part of the spec. Someone will apply "Switch Pattern Matching in Modern Java" to a problem that only looks similar at the noun level: same words, different constraints. Require a one-page fit check: scale, consistency, failure domains, and who is on call. If two of those are guesses, run a spike, not a rewrite. The expensive bugs are not the ones in the happy-path tutorial; they are the ones where the tutorial's silent assumptions were load-bearing.

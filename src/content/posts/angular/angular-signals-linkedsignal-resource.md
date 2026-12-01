@@ -18,7 +18,7 @@ sources:
     url: "https://angular.dev/guide/signals/resource"
 ---
 
-Angular signals started as `signal`, `computed`, and `effect`. **`linkedSignal`** fills a hole: state that is **mostly derived** from a source but can be **overridden** locally (a selected id that resets when the list identity changes, a pagination index that should clamp when the page size changes). **`resource`** (and `rxResource`) models async: you give a request function tied to signals, you get `value`, `status`, `error`, and reload — without stuffing `subscribe` into constructors.
+Angular signals started as `signal`, `computed`, and `effect`. **`linkedSignal`** fills a hole: state that is **mostly derived** from a source but can be **overridden** locally (a selected id that resets when the list identity changes, a pagination index that should clamp when the page size changes). **`resource`** (and `rxResource`) models async: you give a request function tied to signals, you get `value`, `status`, `error`, and reload, without stuffing `subscribe` into constructors.
 
 ## linkedSignal is not a writable computed
 
@@ -44,7 +44,7 @@ const user = resource({
 });
 ```
 
-Template: `user.value()`, `user.isLoading()`. Abort and race handling belong in the loader (`AbortSignal` is passed in recent APIs — read your version). `rxResource` wraps Observables for HTTP you already have.
+Template: `user.value()`, `user.isLoading()`. Abort and race handling belong in the loader (`AbortSignal` is passed in recent APIs: read your version). `rxResource` wraps Observables for HTTP you already have.
 
 Waterfalls: a resource that depends on another resource's value will chain. For parallel, don't nest requests in series without need. Errors: show them; silent `undefined` is how you ship empty screens.
 

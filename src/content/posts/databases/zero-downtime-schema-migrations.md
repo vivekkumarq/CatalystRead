@@ -17,7 +17,7 @@ The migration that takes down production is rarely the one that looks dangerous.
 
 ## Not all ALTER TABLE statements are equal
 
-Adding a column with no default, or a default that Postgres can compute without rewriting the table, is fast and only takes a brief `ACCESS EXCLUSIVE` lock to update the catalog — modern Postgres (11+) doesn't rewrite the table for a constant default anymore. But adding a `NOT NULL` constraint, changing a column's type, or adding a default that requires per-row computation can force a full table rewrite, holding that same exclusive lock for the entire duration — which, on a large table, is minutes of total unavailability.
+Adding a column with no default, or a default that Postgres can compute without rewriting the table, is fast and only takes a brief `ACCESS EXCLUSIVE` lock to update the catalog: modern Postgres (11+) doesn't rewrite the table for a constant default anymore. But adding a `NOT NULL` constraint, changing a column's type, or adding a default that requires per-row computation can force a full table rewrite, holding that same exclusive lock for the entire duration, which, on a large table, is minutes of total unavailability.
 
 ```sql
 -- Fast in modern Postgres: catalog-only change, no table rewrite
@@ -71,7 +71,7 @@ CREATE INDEX CONCURRENTLY idx_orders_priority ON orders (priority);
 
 ## The deploy-ordering half of the problem
 
-The other half of zero-downtime migrations isn't SQL at all — it's making sure the application code deployed *before* the migration and the code deployed *after* it can both run correctly against whichever schema version happens to be live during the rollout. That means additive changes first (new nullable column, deployed and backfilled) with application code updated to write to both old and new in a middle deploy, and only removing the old column in a final deploy once nothing references it. Skipping that staging and doing the rename or drop in the same deploy as the code change is what turns an otherwise lock-safe migration into a rolling-deploy outage anyway.
+The other half of zero-downtime migrations isn't SQL at all. It's making sure the application code deployed *before* the migration and the code deployed *after* it can both run correctly against whichever schema version happens to be live during the rollout. That means additive changes first (new nullable column, deployed and backfilled) with application code updated to write to both old and new in a middle deploy, and only removing the old column in a final deploy once nothing references it. Skipping that staging and doing the rename or drop in the same deploy as the code change is what turns an otherwise lock-safe migration into a rolling-deploy outage anyway.
 
 ## A worked failure mode
 

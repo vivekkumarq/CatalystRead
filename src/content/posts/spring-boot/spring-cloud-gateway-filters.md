@@ -50,7 +50,7 @@ Downstream timeouts (`Netty` connect/response) belong in the HTTP client config,
 
 ## What not to put in the gateway
 
-Full OAuth token introspection that calls a slow IdP on every request without cache. Business validation that duplicates the service. Aggregating three backends into one response (BFF) — possible, but you now own a composition layer with fan-out failure modes. Keep the gateway a **policy and routing** layer: TLS, authn/z, rate limits, path rewrite, canary predicates.
+Full OAuth token introspection that calls a slow IdP on every request without cache. Business validation that duplicates the service. Aggregating three backends into one response (BFF): possible, but you now own a composition layer with fan-out failure modes. Keep the gateway a **policy and routing** layer: TLS, authn/z, rate limits, path rewrite, canary predicates.
 
 Reactive code in custom filters must not block. `publishOn`/`subscribeOn` with a bounded elastic pool is an escape hatch, not an architecture.
 

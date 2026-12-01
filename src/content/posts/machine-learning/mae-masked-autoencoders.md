@@ -16,7 +16,7 @@ sources:
     url: "https://arxiv.org/abs/2111.06377"
 ---
 
-BERT masks tokens; images have more redundancy, so a 15% mask is too easy — the net inpaints from nearby texture. MAE masks a *high* fraction of patches (they like 75%), runs a ViT encoder on the *visible* patches only, then a small decoder that sees encoded patches plus mask tokens and predicts pixel values. He and colleagues get a sample-efficient, compute-efficient pretrain: the encoder never looks at mask tokens until after pretraining, so it processes a quarter of the sequence.
+BERT masks tokens; images have more redundancy, so a 15% mask is too easy. The net inpaints from nearby texture. MAE masks a *high* fraction of patches (they like 75%), runs a ViT encoder on the *visible* patches only, then a small decoder that sees encoded patches plus mask tokens and predicts pixel values. He and colleagues get a sample-efficient, compute-efficient pretrain: the encoder never looks at mask tokens until after pretraining, so it processes a quarter of the sequence.
 
 After pretrain you throw the decoder away and fine-tune or linear-probe the encoder. That is the product: an initialization, not an inpainting demo, even though the reconstructions are the debugging vis.
 
@@ -28,7 +28,7 @@ Pixel reconstruction is a simple loss (they use MSE on pixels, with optional per
 
 ## Fine-tune protocol matters
 
-They report linear probes and end-to-end fine-tunes. A weak probe does not mean a weak encoder. Use the paper's fine-tune recipe (LR, layer decay, epochs) before you abandon MAE. Detection and segmentation need adapters (FPN on ViT) — MAE does not emit a pyramid by itself.
+They report linear probes and end-to-end fine-tunes. A weak probe does not mean a weak encoder. Use the paper's fine-tune recipe (LR, layer decay, epochs) before you abandon MAE. Detection and segmentation need adapters (FPN on ViT): MAE does not emit a pyramid by itself.
 
 ## A worked mask bug
 

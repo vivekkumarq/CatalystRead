@@ -16,7 +16,7 @@ The N+1 problem never announces itself in code review. It hides behind a perfect
 
 ## What's Actually Happening
 
-You fetch a list of orders — one query — then iterate over them accessing `order.getCustomer().getName()`. Because `customer` is lazily fetched, Hibernate issues a separate `SELECT` for each order the first time its customer is touched. Twenty orders means twenty-one queries instead of one or two, and the ratio gets worse as your dataset grows, which is exactly why it survives local testing and shows up in production.
+You fetch a list of orders, one query, then iterate over them accessing `order.getCustomer().getName()`. Because `customer` is lazily fetched, Hibernate issues a separate `SELECT` for each order the first time its customer is touched. Twenty orders means twenty-one queries instead of one or two, and the ratio gets worse as your dataset grows, which is exactly why it survives local testing and shows up in production.
 
 ```java
 List<Order> orders = orderRepository.findAll();
@@ -40,7 +40,7 @@ Better still, add a hard limit so the problem fails loudly instead of quietly de
 
 ## Fixing It: Pick the Right Tool
 
-There's no single correct fetch strategy — it depends on the access pattern.
+There's no single correct fetch strategy. It depends on the access pattern.
 
 **JOIN FETCH** for a known, bounded association you always need:
 
@@ -88,7 +88,7 @@ OSIV hiding the problem until a thread pool.
 
 ## When this is the wrong tool
 
-If the access path is reporting, SQL/jOOQ is better than fetch graphs. Caching entities to hide N+1 still hits memory. Do not disable lazy loading globally. For one-off admin pages, N+1 of 20 rows is fine. GraphQL resolvers can reintroduce N+1 — use DataLoader, not JPA magic. If you migrated to JDBC aggregates, this ticket may already be dead.
+If the access path is reporting, SQL/jOOQ is better than fetch graphs. Caching entities to hide N+1 still hits memory. Do not disable lazy loading globally. For one-off admin pages, N+1 of 20 rows is fine. GraphQL resolvers can reintroduce N+1: use DataLoader, not JPA magic. If you migrated to JDBC aggregates, this ticket may already be dead.
 
 ## A worked failure mode
 

@@ -33,7 +33,7 @@ permissions:
 # federate to AWS/GCP; no static keys on the runner
 ```
 
-GitHub-hosted is simplest isolation and a cost/queue trade. Self-hosted ephemeral is for private networks, GPUs, or license servers. If you cannot terminate the VM, run the job in a disposable container **and** still assume kernel escape is in the threat model for hostile PRs — don't run fork PRs on privileged cluster nodes.
+GitHub-hosted is simplest isolation and a cost/queue trade. Self-hosted ephemeral is for private networks, GPUs, or license servers. If you cannot terminate the VM, run the job in a disposable container **and** still assume kernel escape is in the threat model for hostile PRs: don't run fork PRs on privileged cluster nodes.
 
 ## Caches without sticky disks
 

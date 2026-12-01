@@ -42,7 +42,7 @@ There is no PBFT quorum. Finality is probabilistic. That is a product choice: yo
 
 ## Engineering takeaways if you are not launching a coin
 
-The reusable ideas are narrower than conference-keynote versions suggest. **Append-only hashed logs** with application-level validation show up in transparency logs and some audit stores. **Work or stake as admission control** is how you stop cheap identities from dominating an overlay. **UTXO-shaped state** (consume and create) is a concurrency-friendly alternative to a single mutable account row — with the cost of UTXO set management.
+The reusable ideas are narrower than conference-keynote versions suggest. **Append-only hashed logs** with application-level validation show up in transparency logs and some audit stores. **Work or stake as admission control** is how you stop cheap identities from dominating an overlay. **UTXO-shaped state** (consume and create) is a concurrency-friendly alternative to a single mutable account row, with the cost of UTXO set management.
 
 If you need a ledger inside a company, a BFT or crash-fault log with named members will be cheaper and more final than proof-of-work. If you need an open system where the operator of node 7 is unknown, Nakamoto's threat model is the one to argue with, not Paxos.
 

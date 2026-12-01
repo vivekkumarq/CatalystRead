@@ -20,7 +20,7 @@ As Pinterest's engineering organization grew, so did the number of services and 
 
 ## Self-service without giving up safety
 
-The core tension in any deploy system used by many independent teams is balancing autonomy against blast radius: give every engineer full control over pushing to production and you risk a bad deploy taking down a service with no guardrails in place; keep deploys centrally gated and you turn a small operations team into a bottleneck that slows down every team in the company. Teletraan's answer was to give engineers a self-service web interface and API to deploy their own services, but to build the safety mechanisms — staged rollouts, health checks, automated pause-on-failure — directly into the deploy path itself, so safety didn't depend on a human reviewing every push before it happened.
+The core tension in any deploy system used by many independent teams is balancing autonomy against blast radius: give every engineer full control over pushing to production and you risk a bad deploy taking down a service with no guardrails in place; keep deploys centrally gated and you turn a small operations team into a bottleneck that slows down every team in the company. Teletraan's answer was to give engineers a self-service web interface and API to deploy their own services, but to build the safety mechanisms (staged rollouts, health checks, automated pause-on-failure) directly into the deploy path itself, so safety didn't depend on a human reviewing every push before it happened.
 
 ## Staged rollouts instead of all-at-once pushes
 
@@ -35,11 +35,11 @@ Stage 3: full fleet                -> monitor health
 
 ## Rollback as a first-class, fast operation
 
-A staged rollout only helps if catching a bad deploy early actually translates into a fast recovery, so Teletraan was built to make rolling back to a previous known-good build just as easy and fast as rolling forward — an engineer (or an automated health check) triggering a rollback shouldn't be a slower, more manual process than the deploy that caused the problem in the first place. Treating rollback as a routine, well-tested path rather than a rare emergency procedure meant engineers could deploy more confidently, knowing that a mistake was a quick, low-drama fix rather than an incident requiring manual intervention.
+A staged rollout only helps if catching a bad deploy early actually translates into a fast recovery, so Teletraan was built to make rolling back to a previous known-good build just as easy and fast as rolling forward. An engineer (or an automated health check) triggering a rollback shouldn't be a slower, more manual process than the deploy that caused the problem in the first place. Treating rollback as a routine, well-tested path rather than a rare emergency procedure meant engineers could deploy more confidently, knowing that a mistake was a quick, low-drama fix rather than an incident requiring manual intervention.
 
 ## Integrating with the rest of the fleet
 
-Because Teletraan managed deploys across Pinterest's fleet of hosts and autoscaling groups, it needed to stay aware of the broader infrastructure state — which hosts existed, which were healthy, which were being replaced by autoscaling — rather than operating as an isolated tool disconnected from host management. That integration meant a deploy could correctly target the current, live set of hosts for a service even as the underlying fleet changed shape dynamically, which is a much harder problem than deploying to a static, manually maintained list of servers.
+Because Teletraan managed deploys across Pinterest's fleet of hosts and autoscaling groups, it needed to stay aware of the broader infrastructure state (which hosts existed, which were healthy, which were being replaced by autoscaling) rather than operating as an isolated tool disconnected from host management. That integration meant a deploy could correctly target the current, live set of hosts for a service even as the underlying fleet changed shape dynamically, which is a much harder problem than deploying to a static, manually maintained list of servers.
 
 ## Operational gotchas of safe rollout systems
 
@@ -49,8 +49,8 @@ Operational gotcha: canaries that only hit internal staff, while a regional ISP 
 
 ## What you can borrow
 
-- Make safety mechanisms — staged rollout, automated health checks, pause-on-regression — part of the deploy pipeline itself, not a manual review step that becomes a bottleneck as your team grows.
+- Make safety mechanisms (staged rollout, automated health checks, pause-on-regression) part of the deploy pipeline itself, not a manual review step that becomes a bottleneck as your team grows.
 - Roll new builds out in stages, starting with a small canary group, so a bad deploy's blast radius is contained and caught before it reaches most of your traffic.
 - Invest as much in making rollback fast and routine as you invest in making forward deploys safe; a slow rollback erases the benefit of catching problems early.
 - Keep your deploy system aware of live infrastructure state rather than a static host list, especially once autoscaling is involved.
-- Self-service tooling and safety aren't in tension if the guardrails are automated rather than manual — build for both from the start.
+- Self-service tooling and safety aren't in tension if the guardrails are automated rather than manual: build for both from the start.

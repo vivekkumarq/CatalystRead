@@ -21,9 +21,9 @@ Access control sounds simple until you have to run it across dozens of products,
 
 ## Relationship tuples: one data model for every kind of permission
 
-Zanzibar's core abstraction is deceptively simple: every permission relationship, no matter how complex the product's actual sharing model is, is represented as a relationship tuple of the form object#relation@user — "this document has this relation to this user (or group)." A folder being shared with a group becomes a tuple; that group having members becomes more tuples; a subfolder inheriting a parent folder's permissions becomes a rule referencing the parent's tuples rather than needing its own separate copy. Access checks then become graph traversal over these tuples: does a path exist connecting the requesting user to the requested permission on the requested object, potentially through several layers of group membership and inheritance.
+Zanzibar's core abstraction is deceptively simple: every permission relationship, no matter how complex the product's actual sharing model is, is represented as a relationship tuple of the form object#relation@user, "this document has this relation to this user (or group)." A folder being shared with a group becomes a tuple; that group having members becomes more tuples; a subfolder inheriting a parent folder's permissions becomes a rule referencing the parent's tuples rather than needing its own separate copy. Access checks then become graph traversal over these tuples: does a path exist connecting the requesting user to the requested permission on the requested object, potentially through several layers of group membership and inheritance.
 
-This uniform representation is what let Zanzibar serve wildly different products' authorization models through the same underlying system — a namespace configuration per product defines the specific relations and inheritance rules that product needs, while the tuple storage, indexing, and check evaluation machinery underneath is completely shared.
+This uniform representation is what let Zanzibar serve wildly different products' authorization models through the same underlying system. A namespace configuration per product defines the specific relations and inheritance rules that product needs, while the tuple storage, indexing, and check evaluation machinery underneath is completely shared.
 
 ## "New enough" consistency instead of always-latest
 
@@ -31,7 +31,7 @@ The hardest technical problem Zanzibar had to solve is a subtle consistency issu
 
 ## What broke when they scaled
 
-Per-product ACL tables do not compose: Drive sharing a document with a Group that contains a Group, Calendar, Photos — each reinventing "who can read." Zanzibar (Pang et al., USENIX ATC 2019) stores relationship tuples and evaluates "does user U have relation R on object O" with a consistent-enough global snapshot (the zookie / consistency token model). What breaks authorization at Google scale is graph depth (nested groups), hot objects (a viral doc), and the latency SLO of a check on every request.
+Per-product ACL tables do not compose: Drive sharing a document with a Group that contains a Group, Calendar, Photos, each reinventing "who can read." Zanzibar (Pang et al., USENIX ATC 2019) stores relationship tuples and evaluates "does user U have relation R on object O" with a consistent-enough global snapshot (the zookie / consistency token model). What breaks authorization at Google scale is graph depth (nested groups), hot objects (a viral doc), and the latency SLO of a check on every request.
 
 "New enough" consistency is the product decision: a check can be slightly stale so the system stays fast, while a caller that just wrote an ACL can pass a zookie to avoid checking against a snapshot from before their write. Teams that demand linearizable checks on every Read pay in tail latency. Namespace configuration (object types, relations, rewrite rules) is a programming language; a bad rewrite can make checks explode into millions of edges.
 
@@ -44,7 +44,7 @@ A central `can(user, rel, object)` service with tuples in Postgres and a cache. 
 ## What you can borrow
 
 - Centralizing authorization logic into one shared system, rather than letting every product or service implement its own, eliminates an entire class of inconsistent-permission-bugs and security gaps.
-- A uniform relationship-graph data model (object, relation, subject) can represent surprisingly varied permission schemes — direct sharing, group membership, inheritance — through the same underlying mechanism.
-- Distinguish between checks that need strict, just-happened consistency (right after a permission revocation) and checks that can tolerate slightly stale reads — treating every check as needing the strictest guarantee is usually unnecessary and expensive.
+- A uniform relationship-graph data model (object, relation, subject) can represent surprisingly varied permission schemes (direct sharing, group membership, inheritance) through the same underlying mechanism.
+- Distinguish between checks that need strict, just-happened consistency (right after a permission revocation) and checks that can tolerate slightly stale reads: treating every check as needing the strictest guarantee is usually unnecessary and expensive.
 - Design your authorization system's data model to be extensible per-product (Zanzibar's namespace configs) rather than hardcoding one product's sharing semantics into the core system.
-- Authorization is worth treating as shared infrastructure early, even at moderate scale — retrofitting consistent access control after every team has already built its own is far more painful than starting centralized.
+- Authorization is worth treating as shared infrastructure early, even at moderate scale: retrofitting consistent access control after every team has already built its own is far more painful than starting centralized.

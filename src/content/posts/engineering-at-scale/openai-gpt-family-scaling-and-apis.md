@@ -20,7 +20,7 @@ sources:
     url: "https://platform.openai.com/docs/"
 ---
 
-The GPT papers, especially GPT-3's "Language Models are Few-Shot Learners," argued that capacity and data could turn a generative model into a general interface: give a few examples in the prompt, skip a task-specific fine-tune. That research result became a business only when OpenAI wrapped models in a stable API: HTTP, JSON, token billing, rate limits, model IDs that applications can pin. The engineering story of the GPT family in products is therefore two stories glued together — training and serving at unprecedented scale, and *not breaking* the thousands of prompts that companies stored in source control when a new model shipped.
+The GPT papers, especially GPT-3's "Language Models are Few-Shot Learners," argued that capacity and data could turn a generative model into a general interface: give a few examples in the prompt, skip a task-specific fine-tune. That research result became a business only when OpenAI wrapped models in a stable API: HTTP, JSON, token billing, rate limits, model IDs that applications can pin. The engineering story of the GPT family in products is therefore two stories glued together: training and serving at unprecedented scale, and *not breaking* the thousands of prompts that companies stored in source control when a new model shipped.
 
 ## From a model checkpoint to a contract
 
@@ -34,9 +34,9 @@ Frontier models are expensive per token. Serving stacks batch requests on GPUs, 
 
 Safety filters and policy layers sit on the same request path. They add latency and false positives; they are also why a raw checkpoint is not the product. When those layers change, eval sets that once passed can fail. Platform changelogs matter as much as model quality blogs.
 
-The GPT family's lesson for builders is less "scale parameters" — most companies will not — and more "treat the model as a versioned backend with capacity limits." Pin IDs, budget tokens, log everything, and assume the next model's win on a public benchmark may still regress your private eval.
+The GPT family's lesson for builders is less "scale parameters", most companies will not, and more "treat the model as a versioned backend with capacity limits." Pin IDs, budget tokens, log everything, and assume the next model's win on a public benchmark may still regress your private eval.
 
-Tool-calling and JSON-mode responses add another compatibility surface: a schema the model filled last month may be missing a field after a silent model swap. Validate structured outputs in the client, and fail into a safe default rather than crashing a checkout flow. Streaming tokens similarly change UX and retry logic — a truncated stream is not the same as an HTTP 200 with a full body — so treat the stream as a protocol with explicit completion flags, not as decorative typing in the UI.
+Tool-calling and JSON-mode responses add another compatibility surface: a schema the model filled last month may be missing a field after a silent model swap. Validate structured outputs in the client, and fail into a safe default rather than crashing a checkout flow. Streaming tokens similarly change UX and retry logic (a truncated stream is not the same as an HTTP 200 with a full body) so treat the stream as a protocol with explicit completion flags, not as decorative typing in the UI.
 
 ## What you can borrow
 

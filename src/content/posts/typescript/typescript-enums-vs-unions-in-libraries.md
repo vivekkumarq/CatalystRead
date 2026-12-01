@@ -40,7 +40,7 @@ That is the "enum pattern" without the syntax.
 
 ## When an enum is honest
 
-You need a runtime object and you control the TS compiler flags of all consumers. Even then, **string enums** (`enum E { A = 'A' }`) are clearer than numeric. `const enum` requires `preserveConstEnums` or you will break isolated transpilation — many libraries forbid them.
+You need a runtime object and you control the TS compiler flags of all consumers. Even then, **string enums** (`enum E { A = 'A' }`) are clearer than numeric. `const enum` requires `preserveConstEnums` or you will break isolated transpilation. Many libraries forbid them.
 
 Don't use enums as bitflags unless you document it; unions of numbers won't bitwise-or as nicely, which is a rare real need.
 

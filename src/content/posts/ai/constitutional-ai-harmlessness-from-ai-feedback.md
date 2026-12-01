@@ -16,7 +16,7 @@ sources:
     url: "https://arxiv.org/abs/2212.08073"
 ---
 
-RLHF for harmlessness needs humans to compare unsafe and safe replies at scale. Constitutional AI (CAI) tries to spend those humans on writing principles instead of ranking every pair. Bai and colleagues describe two stages. First, a supervised stage: the model produces a response, then critiques it against a constitution (a list of rules and values), then revises. Those revisions become SFT data. Second, they train a preference model using AI-generated comparisons guided by the same constitution, then RL (or equivalent) against that model — RLAIF rather than only RLHF.
+RLHF for harmlessness needs humans to compare unsafe and safe replies at scale. Constitutional AI (CAI) tries to spend those humans on writing principles instead of ranking every pair. Bai and colleagues describe two stages. First, a supervised stage: the model produces a response, then critiques it against a constitution (a list of rules and values), then revises. Those revisions become SFT data. Second, they train a preference model using AI-generated comparisons guided by the same constitution, then RL (or equivalent) against that model: RLAIF rather than only RLHF.
 
 The honest reading: humans did not leave the loop. They left the *per-sample* loop. The constitution, the critique prompts, the choice of which principles apply, and the eval suite are all human products. If you copy CAI and paste a vague "be helpful and harmless," you will get a vague model.
 

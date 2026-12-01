@@ -18,7 +18,7 @@ sources:
     url: "https://developer.mozilla.org/en-US/docs/Web/CSS/CSS_scroll-driven_animations"
 ---
 
-View Transitions (covered elsewhere on this site) animate **navigation**. **Scroll-driven animations** tie a CSS animation's progress to **scroll position** or to an element's visibility in a scrollport (`view()`). Parallax, reading progress bars, and reveal-on-scroll can run on the compositor without an `IntersectionObserver` writing `--p` on every frame — if you only need what the spec offers.
+View Transitions (covered elsewhere on this site) animate **navigation**. **Scroll-driven animations** tie a CSS animation's progress to **scroll position** or to an element's visibility in a scrollport (`view()`). Parallax, reading progress bars, and reveal-on-scroll can run on the compositor without an `IntersectionObserver` writing `--p` on every frame: if you only need what the spec offers.
 
 ## Timelines
 

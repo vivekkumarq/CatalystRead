@@ -18,7 +18,7 @@ sources:
     url: "https://neo4j.com/docs/cypher-manual/current/query-tuning/"
 ---
 
-A property graph is nodes, relationships, labels, and key-value properties. Neo4j will still table-scan if you treat it like a document pile. Indexes in recent Neo4j are named types — **RANGE**, **TEXT**, **POINT**, **LOOKUP** — and they exist so Cypher can start from a **node set of known size** instead of walking the store.
+A property graph is nodes, relationships, labels, and key-value properties. Neo4j will still table-scan if you treat it like a document pile. Indexes in recent Neo4j are named types (**RANGE**, **TEXT**, **POINT**, **LOOKUP**) and they exist so Cypher can start from a **node set of known size** instead of walking the store.
 
 ## Start from a label + property, not from the whole graph
 

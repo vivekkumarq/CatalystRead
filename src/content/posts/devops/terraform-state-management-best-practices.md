@@ -12,7 +12,7 @@ tags:
   - Cloud
 ---
 
-Terraform's configuration files get all the attention in code review, but the state file is where most real incidents happen. State is the only record Terraform has of what it believes exists in the real world, and when that record diverges from reality — or two people write to it at once — the fallout ranges from a confusing plan to an accidental resource deletion. Treating state as an afterthought is the single most common mistake in teams adopting Terraform.
+Terraform's configuration files get all the attention in code review, but the state file is where most real incidents happen. State is the only record Terraform has of what it believes exists in the real world, and when that record diverges from reality (or two people write to it at once) the fallout ranges from a confusing plan to an accidental resource deletion. Treating state as an afterthought is the single most common mistake in teams adopting Terraform.
 
 ## Remote backends and locking are not optional
 
@@ -34,7 +34,7 @@ The `dynamodb_table` entry provides state locking: Terraform writes a lock recor
 
 ## Splitting state by blast radius
 
-A single monolithic state file covering an entire environment means every apply touches everything Terraform manages, and a mistake in one resource's plan can threaten unrelated resources through Terraform's dependency graph. Splitting state along natural boundaries — networking, data stores, application infrastructure — limits blast radius:
+A single monolithic state file covering an entire environment means every apply touches everything Terraform manages, and a mistake in one resource's plan can threaten unrelated resources through Terraform's dependency graph. Splitting state along natural boundaries (networking, data stores, application infrastructure) limits blast radius:
 
 ```
 environments/
@@ -48,7 +48,7 @@ Cross-state references use `terraform_remote_state` or, more commonly now, value
 
 ## Handling drift without guessing
 
-Drift happens constantly in real accounts — someone changes a security group rule in the console during an incident, or an auto-scaling event modifies a tag. `terraform plan` will show that drift on the next run, but blindly applying to "fix" it can undo a legitimate emergency change. Run refresh-only plans to see drift without proposing changes:
+Drift happens constantly in real accounts: someone changes a security group rule in the console during an incident, or an auto-scaling event modifies a tag. `terraform plan` will show that drift on the next run, but blindly applying to "fix" it can undo a legitimate emergency change. Run refresh-only plans to see drift without proposing changes:
 
 ```bash
 terraform plan -refresh-only -out=refresh.tfplan
@@ -59,7 +59,7 @@ That separates "here's what changed outside Terraform" from "here's what I'm abo
 
 ## Avoiding state file secrets exposure
 
-State files store resource attributes in plain text, including ones you'd consider sensitive — database passwords set via a resource argument, generated TLS keys, connection strings. Anyone with read access to the state file has read access to those values regardless of how carefully the `.tf` files themselves handle secrets.
+State files store resource attributes in plain text, including ones you'd consider sensitive: database passwords set via a resource argument, generated TLS keys, connection strings. Anyone with read access to the state file has read access to those values regardless of how carefully the `.tf` files themselves handle secrets.
 
 ```hcl
 resource "aws_db_instance" "main" {
@@ -78,13 +78,13 @@ Moving resources: `moved` blocks, not delete/create.
 
 ## Failure modes
 
-Local state on a laptop. One state for the whole company. Manual applies with different versions. Force-unlock as habit. Storing secrets as plain state attributes (they still end up in state — minimize). Parallel applies. Editing state JSON by hand.
+Local state on a laptop. One state for the whole company. Manual applies with different versions. Force-unlock as habit. Storing secrets as plain state attributes (they still end up in state, minimize). Parallel applies. Editing state JSON by hand.
 
 `terraform destroy` in prod from muscle memory.
 
 ## When this is the wrong tool
 
-ClickOps for a one-off experiment you will throw away today. Terraform is the wrong tool to deploy app versions (GitOps). Not every SaaS needs a provider — a script may be less fiction. If the API has no idempotency, TF will hurt. Do not manage Kubernetes Deployments in TF while also using Argo on the same objects.
+ClickOps for a one-off experiment you will throw away today. Terraform is the wrong tool to deploy app versions (GitOps). Not every SaaS needs a provider. A script may be less fiction. If the API has no idempotency, TF will hurt. Do not manage Kubernetes Deployments in TF while also using Argo on the same objects.
 
 ## A worked failure mode
 
@@ -92,4 +92,4 @@ State is a git-committed file. Two people apply; one overwrites the other's reso
 
 Terraform state gymnastics are the wrong tool if you should not be managing that API with Terraform. Do not split state so finely you cannot boot an environment. One blob in git is the wrong backend. Use remote locked state when more than one human can apply.
 
-A second, quieter failure is operational: the idea is copied from a talk into a path that has no rollback, no owner, and no metric that would show the invariant breaking. For "Terraform State Management Best Practices", that usually means a Friday deploy with production as the first realistic test. Write down the user-visible symptom, the invariant, and the revert before you scale the pattern. If revert is a data rewrite, you do not have a revert—you have a project. Practice the failure in staging with production-sized data at least once, or you will practice it on customers.
+A second, quieter failure is operational: the idea is copied from a talk into a path that has no rollback, no owner, and no metric that would show the invariant breaking. For "Terraform State Management Best Practices", that usually means a Friday deploy with production as the first realistic test. Write down the user-visible symptom, the invariant, and the revert before you scale the pattern. If revert is a data rewrite, you do not have a revert. You have a project. Practice the failure in staging with production-sized data at least once, or you will practice it on customers.

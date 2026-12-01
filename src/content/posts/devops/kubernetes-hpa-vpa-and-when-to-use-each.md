@@ -34,7 +34,7 @@ behavior:
 
 ## VPA is for "this process needs more RAM than we guessed"
 
-Batch jobs, sidecars with slowly growing caches, and services you cannot shard yet. VPA in recommendation mode is the safe default: it writes suggested requests you apply in the next deploy. Auto mode that evicts pods to apply new sizes is a readiness event — treat it like a rolling deploy, not a background optimizer.
+Batch jobs, sidecars with slowly growing caches, and services you cannot shard yet. VPA in recommendation mode is the safe default: it writes suggested requests you apply in the next deploy. Auto mode that evicts pods to apply new sizes is a readiness event: treat it like a rolling deploy, not a background optimizer.
 
 Do not VPA-auto a latency-sensitive service that is also HPA'd on CPU unless you have read the current Kubernetes docs on the interaction. Request changes alter utilization, which alters HPA, which alters load per pod, which alters VPA. Oscillation looks like "Kubernetes is haunted."
 
@@ -42,11 +42,11 @@ Do not VPA-auto a latency-sensitive service that is also HPA'd on CPU unless you
 
 HPA can want 40 pods. The cluster must have nodes. If node provisioning takes eight minutes, your HPA max is a fiction during a spike. Over-provision a small buffer pool, or use in-place scale-up features where they exist, or accept that the SLO during a flash crowd includes "we were waiting for VMs."
 
-Autoscaling is a control system. Name the setpoint (utilization, lag), the actuator (replicas vs requests vs nodes), and the delay. If you cannot draw those three, you are not tuning HPA — you are adding YAML until the graph looks calm in staging.
+Autoscaling is a control system. Name the setpoint (utilization, lag), the actuator (replicas vs requests vs nodes), and the delay. If you cannot draw those three, you are not tuning HPA. You are adding YAML until the graph looks calm in staging.
 
 ## A worked HPA miss
 
-CPU HPA target 70%, requests 100m, actual use 600m at 10 RPS per pod. Utilization is 600%, already maxed, but the limiter is a downstream database — more pods make more connections and p99 gets worse. Custom metric should have been queue depth or RPS with a max replica cap tied to DB pool budget. After switching to RPS-per-pod and a scaleDown window of 300s, replica count stops following every brief spike.
+CPU HPA target 70%, requests 100m, actual use 600m at 10 RPS per pod. Utilization is 600%, already maxed, but the limiter is a downstream database: more pods make more connections and p99 gets worse. Custom metric should have been queue depth or RPS with a max replica cap tied to DB pool budget. After switching to RPS-per-pod and a scaleDown window of 300s, replica count stops following every brief spike.
 
 VPA recommendation on the same service then shows memory 512Mi vs requested 128Mi. Apply that on the next deploy *without* VPA auto-evict, then re-check HPA: higher requests lower CPU utilization for the same work, so HPA may scale down. Change one loop at a time.
 
@@ -79,4 +79,4 @@ HPA on CPU and VPA on the same pods fight: VPA raises requests, utilization drop
 
 HPA is the wrong tool for a StatefulSet with one replica. VPA in auto mode is the wrong tool for a latency-critical JVM without a restart budget. Do not autoscale on a metric that does not bound work. Set requests honestly first.
 
-A second, quieter failure is operational: the idea is copied from a talk into a path that has no rollback, no owner, and no metric that would show the invariant breaking. For "HPA and VPA: Autoscaling Pods Without Oscillating Through PagerDuty", that usually means a Friday deploy with production as the first realistic test. Write down the user-visible symptom, the invariant, and the revert before you scale the pattern. If revert is a data rewrite, you do not have a revert—you have a project. Practice the failure in staging with production-sized data at least once, or you will practice it on customers.
+A second, quieter failure is operational: the idea is copied from a talk into a path that has no rollback, no owner, and no metric that would show the invariant breaking. For "HPA and VPA: Autoscaling Pods Without Oscillating Through PagerDuty", that usually means a Friday deploy with production as the first realistic test. Write down the user-visible symptom, the invariant, and the revert before you scale the pattern. If revert is a data rewrite, you do not have a revert. You have a project. Practice the failure in staging with production-sized data at least once, or you will practice it on customers.

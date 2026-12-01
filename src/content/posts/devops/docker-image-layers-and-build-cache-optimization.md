@@ -83,7 +83,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
 
 That cache persists across builds on the same builder instance, independent of the layer cache, which matters a lot for languages with slow, incremental compilers. In CI, pair this with a remote cache backend (`--cache-to type=registry`) so ephemeral runners still get warm caches instead of starting cold every run.
 
-Getting layer ordering right and adopting cache mounts usually cuts build times by more than half on real-world images, and it costs nothing at runtime — it's purely a build-time discipline.
+Getting layer ordering right and adopting cache mounts usually cuts build times by more than half on real-world images, and it costs nothing at runtime. It's purely a build-time discipline.
 
 ## A worked failure mode
 

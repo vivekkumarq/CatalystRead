@@ -3,7 +3,9 @@ import {
   Component,
   DOCUMENT,
   DestroyRef,
+  ElementRef,
   afterNextRender,
+  afterRenderEffect,
   computed,
   effect,
   inject,
@@ -27,6 +29,9 @@ import { Breadcrumbs } from '../../shared/components/breadcrumbs/breadcrumbs';
 import { FormatDatePipe } from '../../shared/pipes/format-date.pipe';
 import { Reveal } from '../../shared/directives/reveal.directive';
 import { TopicMark } from '../../shared/components/topic-mark/topic-mark';
+import { Flow } from '../../shared/flow-engine';
+
+const FLOW_SKINS = ['blueprint', 'nebula', 'radar', 'dots', 'circuit', 'paper'];
 
 @Component({
   selector: 'app-article-detail',
@@ -308,6 +313,21 @@ export class ArticleDetail {
       if (this.library.ready()) {
         untracked(() => this.library.record(slug, 0));
       }
+    });
+
+    /* Each ```flow block arrives as a prerendered list of steps; in the
+       browser it is swapped for the moving walkthrough player. */
+    const host = inject(ElementRef<HTMLElement>);
+    afterRenderEffect(() => {
+      this.safeHtml();
+      host.nativeElement.querySelectorAll('.cr-flow:not([data-mounted])').forEach((el: HTMLElement, i: number) => {
+        el.dataset['mounted'] = '1';
+        try {
+          el.replaceChildren(Flow.mount(Flow.parse(JSON.parse(el.dataset['flow'] ?? '')), { skin: FLOW_SKINS[i % FLOW_SKINS.length] }));
+        } catch (e) {
+          console.error('walkthrough', e);
+        }
+      });
     });
 
     const destroyRef = inject(DestroyRef);

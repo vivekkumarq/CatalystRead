@@ -24,7 +24,7 @@ Google Cloud's VPC feels like a network: IPs, firewalls, load balancers. Underne
 
 ## Hoverboards and the host dataplane
 
-Andromeda's generations moved work from slower software paths to faster ones, including offloads. Packets leave a VM, get encapsulated toward the physical fabric (Jupiter), and are switched on virtual network identifiers rather than on tenant VLANs of the 1990s. Firewall policies become **flow rules** on the host. A rule change is a control-plane push, not an iptables folk ritual on a shared box — unless you built that ritual in a GCE VM of your own.
+Andromeda's generations moved work from slower software paths to faster ones, including offloads. Packets leave a VM, get encapsulated toward the physical fabric (Jupiter), and are switched on virtual network identifiers rather than on tenant VLANs of the 1990s. Firewall policies become **flow rules** on the host. A rule change is a control-plane push, not an iptables folk ritual on a shared box, unless you built that ritual in a GCE VM of your own.
 
 ```text
 VM NIC → Andromeda dataplane (encap, firewall, metering) → datacenter fabric

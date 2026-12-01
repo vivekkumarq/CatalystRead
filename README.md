@@ -4,7 +4,7 @@
 
 **🌐 Live site → [catalystread.duckdns.org](https://catalystread.duckdns.org/)**
 
-CatalystRead publishes in-depth engineering articles that explain how things actually work — the JVM, Spring Boot, Angular, React, databases, AI, DevOps, security, system design, and how the world's best product companies engineer at scale. The goal for every article: understand the concept properly, solve the problem in front of you, and walk into a design interview prepared.
+CatalystRead publishes in-depth engineering articles that explain how things actually work. The JVM, Spring Boot, Angular, React, databases, AI, DevOps, security, system design, and how the world's best product companies engineer at scale. The goal for every article: understand the concept properly, solve the problem in front of you, and walk into a design interview prepared.
 
 It is built as a **fully static, Markdown-driven site** with no backend, no database, and no CMS. Every article is a Markdown file; publishing is a git push.
 
@@ -12,30 +12,31 @@ It is built as a **fully static, Markdown-driven site** with no backend, no data
 
 ## ✨ Highlights
 
-- 📚 **700+ technical articles** across 30+ topics — from JVM internals and Spring Boot patterns to RAG architectures, Kafka's origin story at LinkedIn, and Netflix's chaos engineering
-- ⚡ **Fully static & fast** — every route is prerendered to plain HTML at build time; the initial page transfer is ~250 kB gzipped
-- ✍️ **Publish by pushing** — drop a `.md` file in the repo, push, and CI builds and deploys automatically
-- 🎨 **Premium reading experience** — editorial typography, dark mode, reader-adjustable fonts, and subtle motion design
+- 📚 **700+ technical articles** across 30+ topics, from JVM internals and Spring Boot patterns to RAG architectures, Kafka's origin story at LinkedIn, and Netflix's chaos engineering
+- ⚡ **Fully static & fast**: every route is prerendered to plain HTML at build time; the initial page transfer is ~250 kB gzipped
+- ✍️ **Publish by pushing**: drop a `.md` file in the repo, push, and CI builds and deploys automatically
+- 🎨 **Premium reading experience**: editorial typography, dark mode, reader-adjustable fonts, and subtle motion design
 
 ## 📸 A tour of the site
 
 | | |
 | :---: | :---: |
-| **Eight themes, light and dark** — remembers your choice, zero flash on load | **Trending & Latest** — a `trending: true` flag in frontmatter drives the ranked list |
+| **Eight themes, light and dark** (remembers your choice, zero flash on load | **Trending & Latest**) a `trending: true` flag in frontmatter drives the ranked list |
 | ![Home page in light mode](docs/screenshots/home-light.png) | ![Trending section](docs/screenshots/trending.png) |
-| **Article pages** — scrollspy table of contents, copy-link & share actions, reading progress | **Build-time syntax highlighting** — zero highlighting JavaScript shipped to the browser |
+| **Article pages** (scrollspy table of contents, copy-link & share actions, reading progress | **Build-time syntax highlighting**) zero highlighting JavaScript shipped to the browser |
 | ![Article page](docs/screenshots/article.png) | ![Code blocks in dark mode](docs/screenshots/article-code-dark.png) |
-| **Instant search** (`Ctrl+K`) — keyboard-navigable, across titles, topics, and tags | **Topics** — tech categories plus per-company "Engineering at Scale" pages |
+| **Instant search** (`Ctrl+K`) (keyboard-navigable, across titles, topics, and tags | **Topics**) tech categories plus per-company "Engineering at Scale" pages |
 | ![Search dialog](docs/screenshots/search.png) | ![Topics page](docs/screenshots/topics.png) |
-| **Your library** — saved articles, reading history and progress, kept in the browser | **Engineering at scale** — company logos drift across the home page; each links to that company's stories |
+| **Your library** (saved articles, reading history and progress, kept in the browser | **Engineering at scale**) company logos drift across the home page; each links to that company's stories |
 | ![Library page](docs/screenshots/library.png) | ![Home page in dark mode with the company logo marquee](docs/screenshots/home-dark.png) |
 
 ## 🚀 Features
 
 ### Reading experience
-- **Editorial typography** — a serif reading face for articles, sans-serif UI, tuned line lengths and rhythm
-- **Reader preferences** — an `aA` menu with six font styles (Editorial, Serif, Classic, Sans, Modern, Mono) and three text sizes, applied site-wide and persisted per reader
-- **Light & dark mode** — respects the system preference, remembers manual choice, no flash on load
+- **Editorial typography**: a serif reading face for articles, sans-serif UI, tuned line lengths and rhythm
+- **Reader preferences**: an `aA` menu with six font styles (Editorial, Serif, Classic, Sans, Modern, Mono) and three text sizes, applied site-wide and persisted per reader
+- **Light & dark mode**: respects the system preference, remembers manual choice, no flash on load
+- **Moving walkthroughs**: a ```` ```flow ```` block in an article becomes a step-by-step animation (requests moving between parts, failures, fixes, live numbers) with play, pause and arrow-key stepping. The prerendered page keeps the steps as a plain list, so nothing is lost without JavaScript. Format notes are at the top of `src/app/shared/flow-engine.ts`; a broken block fails the build.
 - **Reading progress bar**, **scrollspy table of contents**, **copy-link and share buttons** (X, LinkedIn), and **copy buttons on every code block**
 - **Your library** — save any article for later, see your reading history with per-article progress, and get offered a jump back to where you stopped; finished and part-read articles are marked on every card. It all lives in `localStorage`: no account, nothing leaves the browser
 - **Time left** — a small "N min left" ring follows you down every article

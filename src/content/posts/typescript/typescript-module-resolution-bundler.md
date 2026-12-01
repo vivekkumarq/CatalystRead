@@ -1,5 +1,5 @@
 ---
-title: "moduleResolution: bundler — What TypeScript Checks When Vite Is the Compiler"
+title: "moduleResolution: bundler, What TypeScript Checks When Vite Is the Compiler"
 slug: "typescript-module-resolution-bundler"
 description: "bundler resolution, extension requirements, package.json exports, and the mismatch between tsc and esbuild that still ships a broken import."
 publishedAt: "2026-09-06"
@@ -46,4 +46,4 @@ Path aliases (`paths`) must be duplicated in the bundler config. `tsc` resolving
 
 References plus bundler mode are fine for apps. Don't use `bundler` resolution in a Node script package by accident.
 
-Read the modules reference page's resolution table. Then run `tsc --traceResolution` on one failing import. The mode you chose is a lie detector for `exports`. If Vite builds and `tsc` fails, you are about to ship a path only the bundler understood — or you forgot `noEmit` CI. Wire both.
+Read the modules reference page's resolution table. Then run `tsc --traceResolution` on one failing import. The mode you chose is a lie detector for `exports`. If Vite builds and `tsc` fails, you are about to ship a path only the bundler understood, or you forgot `noEmit` CI. Wire both.

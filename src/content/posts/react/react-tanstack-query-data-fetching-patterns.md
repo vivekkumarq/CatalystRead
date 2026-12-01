@@ -12,7 +12,7 @@ tags:
   - Caching
 ---
 
-Reaching for `useEffect` plus `useState` to fetch data works right up until you need caching, deduplication of simultaneous requests, background refetch on window focus, or retry with backoff — at which point you're rebuilding TanStack Query badly, one `useEffect` at a time. The library's actual complexity lives less in the API surface, which is small, and more in getting query keys and invalidation right.
+Reaching for `useEffect` plus `useState` to fetch data works right up until you need caching, deduplication of simultaneous requests, background refetch on window focus, or retry with backoff, at which point you're rebuilding TanStack Query badly, one `useEffect` at a time. The library's actual complexity lives less in the API surface, which is small, and more in getting query keys and invalidation right.
 
 ## Query keys are your cache's schema
 
@@ -45,7 +45,7 @@ This hierarchy is what makes invalidation precise instead of a blunt "refetch ev
 
 ## Optimistic updates without losing consistency
 
-For mutations where latency is noticeable — reordering a list, toggling a flag — updating the cache immediately and rolling back on failure keeps the UI responsive without lying about state indefinitely:
+For mutations where latency is noticeable (reordering a list, toggling a flag) updating the cache immediately and rolling back on failure keeps the UI responsive without lying about state indefinitely:
 
 ```javascript
 const mutation = useMutation({
@@ -69,7 +69,7 @@ const mutation = useMutation({
 });
 ```
 
-`onMutate`'s `cancelQueries` call matters more than it looks — without it, an in-flight background refetch can resolve after your optimistic update and silently overwrite it with stale data.
+`onMutate`'s `cancelQueries` call matters more than it looks, without it, an in-flight background refetch can resolve after your optimistic update and silently overwrite it with stale data.
 
 ## staleTime is the setting most people ignore
 
@@ -115,7 +115,7 @@ Keys that omit tenant id (cache leak). `staleTime: Infinity` plus no invalidatio
 
 ## When this is the wrong tool
 
-Server Components plus a simple fetch may be enough. Query is the wrong tool for WebSockets (use a store plus invalidation). Do not put a 50 MB dataset in the cache. Local UI state belongs in `useState`. If you have one GET in the app, a `useEffect` is fine. GraphQL clients with their own cache can fight Query — pick one cache.
+Server Components plus a simple fetch may be enough. Query is the wrong tool for WebSockets (use a store plus invalidation). Do not put a 50 MB dataset in the cache. Local UI state belongs in `useState`. If you have one GET in the app, a `useEffect` is fine. GraphQL clients with their own cache can fight Query: pick one cache.
 
 ## A worked failure mode
 

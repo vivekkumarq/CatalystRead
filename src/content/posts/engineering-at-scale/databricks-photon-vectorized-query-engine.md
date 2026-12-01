@@ -26,7 +26,7 @@ Spark's original execution model was built for flexibility: JVM operators, code 
 
 Vectorized engines process thousands of values per operator invocation, which amortizes dispatch and enables SIMD. Photon takes that textbook (MonetDB/X100, Arrow-style batches) and engineers it against Spark's realities: nullable columns, nested types, and the need to fall back when a UDF or an unsupported expression appears. The SIGMOD paper is explicit about *adaptive* execution: run Photon where it can, Spark where it must, in one query. That hybrid is the product requirement. A pure rewrite that forbids Python UDFs would not migrate the installed base.
 
-Native code also means a different failure mode. A crash in Photon is a process death, not a caught JVM exception in one task. Databricks has to treat the engine like a database kernel: fuzz expressions, bound memory, and isolate. Columnar layouts that match Parquet's encoding (dictionary, run-length) avoid decode-to-row-and-back, which is where a lot of lake query time actually goes. Predicate pushdown and late materialization — keep decoding only the columns you need after filters — are as important as "we wrote it in C++."
+Native code also means a different failure mode. A crash in Photon is a process death, not a caught JVM exception in one task. Databricks has to treat the engine like a database kernel: fuzz expressions, bound memory, and isolate. Columnar layouts that match Parquet's encoding (dictionary, run-length) avoid decode-to-row-and-back, which is where a lot of lake query time actually goes. Predicate pushdown and late materialization (keep decoding only the columns you need after filters) are as important as "we wrote it in C++."
 
 ## Compatibility is the real benchmark
 

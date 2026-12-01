@@ -1,7 +1,7 @@
 ---
 title: "Why XGBoost and LightGBM Still Win on Tabular Data"
 slug: "gradient-boosting-tabular-data"
-description: "Deep learning dominates images and text, but gradient boosted trees remain the default choice for tabular data — here's the technical reason why."
+description: "Deep learning dominates images and text, but gradient boosted trees remain the default choice for tabular data, here's the technical reason why."
 publishedAt: "2026-03-19"
 updatedAt: "2026-09-16"
 category: "Machine Learning"
@@ -16,7 +16,7 @@ Every year someone publishes a paper claiming a neural architecture finally beat
 
 ## Trees don't need feature scaling or dense representations
 
-Neural networks learn smooth functions well, which is exactly what makes them strong on images and text — nearby pixels or nearby word embeddings really do carry similar meaning, and a smooth function generalizes across that similarity. Tabular data usually doesn't have that property. A "customer ID mod 7" style feature, or a categorical column with no ordinal relationship, can have wildly different target behavior between adjacent values. Trees split on thresholds and categories directly, without needing a smooth mapping to exist, and without needing you to scale or normalize anything first.
+Neural networks learn smooth functions well, which is exactly what makes them strong on images and text: nearby pixels or nearby word embeddings really do carry similar meaning, and a smooth function generalizes across that similarity. Tabular data usually doesn't have that property. A "customer ID mod 7" style feature, or a categorical column with no ordinal relationship, can have wildly different target behavior between adjacent values. Trees split on thresholds and categories directly, without needing a smooth mapping to exist, and without needing you to scale or normalize anything first.
 
 ## Boosting corrects errors sequentially
 
@@ -44,7 +44,7 @@ model = lgb.train(
 )
 ```
 
-Each tree only needs to be slightly better than random on the current residuals; the ensemble accumulates those small corrections. The learning rate controls how much each tree is trusted — lower rates need more rounds but generalize better, which is why `early_stopping` against a validation set matters more here than the exact number of rounds you specify upfront.
+Each tree only needs to be slightly better than random on the current residuals; the ensemble accumulates those small corrections. The learning rate controls how much each tree is trusted: lower rates need more rounds but generalize better, which is why `early_stopping` against a validation set matters more here than the exact number of rounds you specify upfront.
 
 ## LightGBM vs XGBoost: the actual difference
 
@@ -59,11 +59,11 @@ Both implement gradient boosted trees; the difference is how they grow trees. XG
 
 ## Where boosting genuinely loses
 
-None of this means trees are universally superior. On very high-cardinality sparse data — raw text, images, or datasets with millions of rows and hundreds of one-hot categorical levels — embeddings and neural nets start winning because they can share statistical strength across similar categories in a way tree splits can't. And on datasets under a few hundred rows, regularized linear models often beat both, because boosting has too many degrees of freedom relative to the signal available.
+None of this means trees are universally superior. On very high-cardinality sparse data (raw text, images, or datasets with millions of rows and hundreds of one-hot categorical levels) embeddings and neural nets start winning because they can share statistical strength across similar categories in a way tree splits can't. And on datasets under a few hundred rows, regularized linear models often beat both, because boosting has too many degrees of freedom relative to the signal available.
 
 ## The practical default
 
-For a new tabular problem, start with LightGBM (or XGBoost if categorical native handling matters less than raw speed), tune `num_leaves`/`max_depth`, `learning_rate`, and `min_child_samples` before anything else, and treat a neural tabular model as something you reach for only after boosting has plateaued and you have a specific reason to believe embeddings would help — usually high-cardinality categoricals or a need to fuse tabular features with text or images in one model.
+For a new tabular problem, start with LightGBM (or XGBoost if categorical native handling matters less than raw speed), tune `num_leaves`/`max_depth`, `learning_rate`, and `min_child_samples` before anything else, and treat a neural tabular model as something you reach for only after boosting has plateaued and you have a specific reason to believe embeddings would help, usually high-cardinality categoricals or a need to fuse tabular features with text or images in one model.
 
 ## A worked example
 
@@ -79,4 +79,4 @@ Assuming GBDT beats a well-specified linear model on 500 rows.
 
 ## When this is the wrong tool
 
-Images, audio, free text — deep models. Unstructured sequences. If you need a strictly linear, auditable scorecard, boosting may be politically wrong even if it wins AUC. Online learning with tiny memory: other algorithms. Do not gradient-boost a problem that is a rule (`if unpaid > 90 days`). Neural nets on huge tabular with embeddings can win — measure, do not tweet.
+Images, audio, free text: deep models. Unstructured sequences. If you need a strictly linear, auditable scorecard, boosting may be politically wrong even if it wins AUC. Online learning with tiny memory: other algorithms. Do not gradient-boost a problem that is a rule (`if unpaid > 90 days`). Neural nets on huge tabular with embeddings can win: measure, do not tweet.

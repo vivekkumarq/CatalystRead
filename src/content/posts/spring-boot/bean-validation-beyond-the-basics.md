@@ -12,11 +12,11 @@ tags:
   - Backend Engineering
 ---
 
-Most Spring Boot codebases use maybe five Bean Validation annotations — `@NotNull`, `@NotBlank`, `@Size`, `@Email`, `@Positive` — and then drop into imperative `if` statements the moment a rule gets slightly more interesting. That's a missed opportunity: Bean Validation handles cross-field rules, conditional requirements, and reusable custom constraints, and keeping them declarative pays off the same way keeping them out of controllers does — the validation logic stays in one place, testable in isolation from HTTP concerns.
+Most Spring Boot codebases use maybe five Bean Validation annotations — `@NotNull`, `@NotBlank`, `@Size`, `@Email`, `@Positive` — and then drop into imperative `if` statements the moment a rule gets slightly more interesting. That's a missed opportunity: Bean Validation handles cross-field rules, conditional requirements, and reusable custom constraints, and keeping them declarative pays off the same way keeping them out of controllers does. The validation logic stays in one place, testable in isolation from HTTP concerns.
 
 ## Validation Groups for Conditional Requirements
 
-The same DTO often needs different rules depending on context — a field required on creation but immutable (and therefore absent) on update. Validation groups express that without duplicating the class.
+The same DTO often needs different rules depending on context. A field required on creation but immutable (and therefore absent) on update. Validation groups express that without duplicating the class.
 
 ```java
 public interface OnCreate {}
@@ -41,7 +41,7 @@ Groups are most valuable when a handful of fields genuinely differ by operation.
 
 ## Custom Constraints for Domain Rules You Check Repeatedly
 
-Any validation rule your team writes as an `if` statement in more than one place is a candidate for a custom constraint. A product SKU format, a currency code against an allowed set, a phone number shape — these belong in an annotation, not scattered across services.
+Any validation rule your team writes as an `if` statement in more than one place is a candidate for a custom constraint. A product SKU format, a currency code against an allowed set, a phone number shape. These belong in an annotation, not scattered across services.
 
 ```java
 @Target({ElementType.FIELD, ElementType.PARAMETER})
@@ -63,11 +63,11 @@ public class SkuFormatValidator implements ConstraintValidator<ValidSku, String>
 }
 ```
 
-Returning `true` for `null` is deliberate — null-handling belongs to `@NotNull`, and combining the two concerns in one validator makes the annotation harder to reuse on optional fields later.
+Returning `true` for `null` is deliberate: null-handling belongs to `@NotNull`, and combining the two concerns in one validator makes the annotation harder to reuse on optional fields later.
 
 ## Cross-Field Rules with Class-Level Constraints
 
-Some rules inherently involve more than one field — a date range where the end must follow the start, a discount that can't exceed the order total. Bean Validation supports this through class-level constraints.
+Some rules inherently involve more than one field. A date range where the end must follow the start, a discount that can't exceed the order total. Bean Validation supports this through class-level constraints.
 
 ```java
 @Target(ElementType.TYPE)
@@ -93,7 +93,7 @@ public class DateRangeValidator implements ConstraintValidator<ValidDateRange, B
 }
 ```
 
-For anything more elaborate than two or three fields interacting, a class-level constraint starts to feel like it's fighting the framework — at that point, plain validation code in the service layer, called explicitly and unit-tested directly, is more readable than a constraint annotation trying to do too much. Bean Validation is at its best expressing rules a reviewer can understand from the annotation alone; once a validator needs comments to explain itself, it's earned a home outside the annotation system.
+For anything more elaborate than two or three fields interacting, a class-level constraint starts to feel like it's fighting the framework, at that point, plain validation code in the service layer, called explicitly and unit-tested directly, is more readable than a constraint annotation trying to do too much. Bean Validation is at its best expressing rules a reviewer can understand from the annotation alone; once a validator needs comments to explain itself, it's earned a home outside the annotation system.
 
 ## A worked example
 
@@ -109,7 +109,7 @@ Returning 500 instead of 400 when `MethodArgumentNotValidException` is unhandled
 
 ## When this is the wrong tool
 
-Bean Validation is not authorization. Do not validate HTML for XSS here — different layer. Complex graphs may want a dedicated validator class or a JSON schema at the edge. Database constraints still required. If the rules need a transaction's worth of data, put them in the domain. Skipping `@Valid` on nested objects silently accepts junk.
+Bean Validation is not authorization. Do not validate HTML for XSS here: different layer. Complex graphs may want a dedicated validator class or a JSON schema at the edge. Database constraints still required. If the rules need a transaction's worth of data, put them in the domain. Skipping `@Valid` on nested objects silently accepts junk.
 
 ## A worked failure mode
 
@@ -117,4 +117,4 @@ Bean Validation is not authorization. Do not validate HTML for XSS here — diff
 
 Bean Validation is the wrong tool for authorization. It will not replace DB constraints. Do not only-validate on the client. Use it at the edge and keep invariants in the domain too.
 
-A second, quieter failure is operational: the idea is copied from a talk into a path that has no rollback, no owner, and no metric that would show the invariant breaking. For "Bean Validation Beyond @NotNull: Groups, Custom Constraints, and Cross-Field Rules", that usually means a Friday deploy with production as the first realistic test. Write down the user-visible symptom, the invariant, and the revert before you scale the pattern. If revert is a data rewrite, you do not have a revert—you have a project. Practice the failure in staging with production-sized data at least once, or you will practice it on customers.
+A second, quieter failure is operational: the idea is copied from a talk into a path that has no rollback, no owner, and no metric that would show the invariant breaking. For "Bean Validation Beyond @NotNull: Groups, Custom Constraints, and Cross-Field Rules", that usually means a Friday deploy with production as the first realistic test. Write down the user-visible symptom, the invariant, and the revert before you scale the pattern. If revert is a data rewrite, you do not have a revert. You have a project. Practice the failure in staging with production-sized data at least once, or you will practice it on customers.

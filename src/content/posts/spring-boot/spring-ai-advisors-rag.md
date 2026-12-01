@@ -22,7 +22,7 @@ Spring AI's `ChatClient` is a fluent wrapper over model providers. **Advisors** 
 
 ## Advisors are a chain, not magic memory
 
-Order matters. A retrieval advisor should run before the model call and after you have a user question (and any rewritten query). A logging advisor should redact. Token counting advisors belong in production if you pay per token. Write a small custom advisor when you need tenant filters on the vector store — generic RAG that searches the whole corpus is a data leak.
+Order matters. A retrieval advisor should run before the model call and after you have a user question (and any rewritten query). A logging advisor should redact. Token counting advisors belong in production if you pay per token. Write a small custom advisor when you need tenant filters on the vector store: generic RAG that searches the whole corpus is a data leak.
 
 ```java
 ChatClient.builder(model)

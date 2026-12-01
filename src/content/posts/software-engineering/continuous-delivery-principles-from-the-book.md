@@ -1,7 +1,7 @@
 ---
 title: "Continuous Delivery Principles That Still Apply When the Pipeline Is YAML"
 slug: "continuous-delivery-principles-from-the-book"
-description: "Humble and Farley's core ideas — trunk-based work, stop-the-line, deploy the same artifact — translated into GitHub Actions and Kubernetes without the theater."
+description: "Humble and Farley's core ideas (trunk-based work, stop-the-line, deploy the same artifact) translated into GitHub Actions and Kubernetes without the theater."
 publishedAt: "2026-09-11"
 updatedAt: "2026-09-16"
 category: "Software Engineering"
@@ -25,7 +25,7 @@ Build once. Promote the same container or JAR through test, staging, production.
 
 ## Trunk stays releasable
 
-Long-lived feature branches with a merge carnival on Thursday are the opposite of the book's trunk-based default. Feature flags, branch by abstraction, and dark launches exist so main is always green. If CI on main is red for an afternoon, the correct response is to stop merging and fix it — Humble and Farley's "stop the line" — not to open a new branch so you can keep coding.
+Long-lived feature branches with a merge carnival on Thursday are the opposite of the book's trunk-based default. Feature flags, branch by abstraction, and dark launches exist so main is always green. If CI on main is red for an afternoon, the correct response is to stop merging and fix it (Humble and Farley's "stop the line") not to open a new branch so you can keep coding.
 
 ## Tests that gate, not tests that decorate
 
@@ -55,7 +55,7 @@ Feature flags keep trunk releasable when the product is not ready. The flag’s 
 
 ## When not to cargo-cult trunk-based
 
-A regulated binary that must be built in an air-gapped hall still needs *one* artifact and a promotion record; the hall is a builder identity, not an excuse for five unsigned copies. A mobile store review cycle is a longer lead time you cannot YAML away — still build once and promote that IPA, rather than rebuilding for each store reject.
+A regulated binary that must be built in an air-gapped hall still needs *one* artifact and a promotion record; the hall is a builder identity, not an excuse for five unsigned copies. A mobile store review cycle is a longer lead time you cannot YAML away: still build once and promote that IPA, rather than rebuilding for each store reject.
 
 Long-lived release branches for old major versions (support 2.x while 3.x is trunk) are a product choice. Do not pretend they are CD for 2.x unless 2.x also has automated proof and a boring deploy.
 
@@ -74,4 +74,4 @@ A pipeline is green because tests are skipped on main. Deploy is automated to a 
 
 CD is the wrong tool if you cannot test. It is a poor fit for hardware you ship in trucks without dual-control. Do not automate deploys you cannot roll back. Use CD when the product can ship small, reversible increments.
 
-A second, quieter failure is operational: the idea is copied from a talk into a path that has no rollback, no owner, and no metric that would show the invariant breaking. For "Continuous Delivery Principles That Still Apply When the Pipeline Is YAML", that usually means a Friday deploy with production as the first realistic test. Write down the user-visible symptom, the invariant, and the revert before you scale the pattern. If revert is a data rewrite, you do not have a revert—you have a project. Practice the failure in staging with production-sized data at least once, or you will practice it on customers.
+A second, quieter failure is operational: the idea is copied from a talk into a path that has no rollback, no owner, and no metric that would show the invariant breaking. For "Continuous Delivery Principles That Still Apply When the Pipeline Is YAML", that usually means a Friday deploy with production as the first realistic test. Write down the user-visible symptom, the invariant, and the revert before you scale the pattern. If revert is a data rewrite, you do not have a revert. You have a project. Practice the failure in staging with production-sized data at least once, or you will practice it on customers.

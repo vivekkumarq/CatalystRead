@@ -40,7 +40,7 @@ Styling: data attributes (`data-focused`, `data-pressed`) are the usual hook. Do
 
 ## Testing
 
-Testing Library plus `userEvent.keyboard`. axe-core in CI. A screenshot of a pretty dropdown is not a test of Escape to close. React Aria's docs include interaction notes — treat them as spec.
+Testing Library plus `userEvent.keyboard`. axe-core in CI. A screenshot of a pretty dropdown is not a test of Escape to close. React Aria's docs include interaction notes: treat them as spec.
 
 If the design system is "Bootstrap with extra steps," you may not need headless. If the design system is custom and legal cares about WCAG, React Aria is cheaper than a second year of ARIA bugs.
 

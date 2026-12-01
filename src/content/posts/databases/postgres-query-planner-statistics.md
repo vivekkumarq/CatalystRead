@@ -1,7 +1,7 @@
 ---
 title: "Postgres Query Planner Statistics: What ANALYZE Is Actually For"
 slug: "postgres-query-planner-statistics"
-description: "How pg_statistic, n_distinct, most-common values, and correlation drive join order — and the incidents that start with a stale ANALYZE."
+description: "How pg_statistic, n_distinct, most-common values, and correlation drive join order, and the incidents that start with a stale ANALYZE."
 publishedAt: "2026-08-03"
 category: "Databases"
 tags:

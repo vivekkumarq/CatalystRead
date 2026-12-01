@@ -12,11 +12,77 @@ tags:
   - Event-Driven Architecture
 ---
 
-A streaming pipeline that never applies backpressure is one crash away from happening — a fast producer and a slow consumer, with nothing in between to signal "slow down," ends with an out-of-memory kill or an unbounded queue eating disk. Backpressure is the mechanism that makes a stream's throughput actually equal to its slowest stage, on purpose, instead of by crash.
+A streaming pipeline that never applies backpressure is one crash away from happening. A fast producer and a slow consumer, with nothing in between to signal "slow down," ends with an out-of-memory kill or an unbounded queue eating disk. Backpressure is the mechanism that makes a stream's throughput actually equal to its slowest stage, on purpose, instead of by crash.
+
+```flow
+{
+ "title": "When the consumer can't keep up",
+ "metrics": [
+  "Queue length",
+  "Memory"
+ ],
+ "nodes": {
+  "p": "📤 Producer 5k/s@0,50",
+  "q": "⏳ Buffer@45,50",
+  "c": "⚙️ Consumer 2k/s@95,50"
+ },
+ "steps": [
+  {
+   "t": "Mismatched speeds",
+   "tag": "problem",
+   "s": "The producer sends 5,000 events a second but the consumer handles 2,000. The buffer in between grows every second.",
+   "go": [
+    [
+     "p>q: 5k/s"
+    ],
+    [
+     "q>c: 2k/s"
+    ]
+   ],
+   "m": {
+    "Queue length": "3k",
+    "Memory": "200 MB"
+   }
+  },
+  {
+   "t": "Unbounded means crash",
+   "tag": "problem",
+   "s": "Left alone, the buffer eats memory until the process is killed, losing everything in it.",
+   "note": {
+    "q": "!growing"
+   },
+   "m": {
+    "Queue length": "!9M",
+    "Memory": "!7.8 GB"
+   }
+  },
+  {
+   "t": "Push back",
+   "tag": "fix",
+   "s": "Bound the buffer. When it's full, the producer is told to slow down or wait. That signal is **backpressure**.",
+   "go": [
+    [
+     "q>p!: full, slow down"
+    ]
+   ],
+   "m": {
+    "Queue length": "+10k max",
+    "Memory": "+300 MB"
+   }
+  },
+  {
+   "t": "Or drop, or scale",
+   "tag": "result",
+   "s": "If you can't slow the source, decide what to drop (oldest, sampled) or add consumers. Just don't let the buffer decide by crashing.",
+   "k": "Every queue needs a limit and a plan for when it's hit."
+  }
+ ]
+}
+```
 
 ## Where Pressure Comes From
 
-Every streaming system has at least one stage slower than the one before it eventually — a downstream API rate limit, a database write that gets slower as a table grows, a CPU-bound transform. Backpressure is the propagation of that slowness backward through the pipeline so the fast stages don't keep producing into a void.
+Every streaming system has at least one stage slower than the one before it eventually. A downstream API rate limit, a database write that gets slower as a table grows, a CPU-bound transform. Backpressure is the propagation of that slowness backward through the pipeline so the fast stages don't keep producing into a void.
 
 ```text
 [Fast producer] -> [Buffer] -> [Slow consumer]
@@ -58,15 +124,15 @@ Flux.range(1, 1_000_000)
     .subscribe(this::process);
 ```
 
-The consumer's `request(n)` calls are the actual backpressure signal — the producer literally cannot emit more than the consumer has asked for. This is the correct model when you control both ends of the pipeline in the same process, or over a protocol like gRPC streaming that supports flow control natively.
+The consumer's `request(n)` calls are the actual backpressure signal. The producer literally cannot emit more than the consumer has asked for. This is the correct model when you control both ends of the pipeline in the same process, or over a protocol like gRPC streaming that supports flow control natively.
 
 ## When You Don't Control the Producer
 
-Kafka and similar log-based systems sidestep push-based backpressure entirely: consumers pull at their own pace by advancing an offset, and the broker just holds data until retention expires. There's no "slow down" signal to send because nothing is being pushed — a slow consumer simply falls behind, bounded by retention window and disk, not by a producer that needs to be told anything. This is arguably the most robust backpressure model precisely because it requires no coordination; the cost, as with any log-based system, is that falling too far behind means silent data loss past the retention window, not a loud failure.
+Kafka and similar log-based systems sidestep push-based backpressure entirely: consumers pull at their own pace by advancing an offset, and the broker just holds data until retention expires. There's no "slow down" signal to send because nothing is being pushed. A slow consumer simply falls behind, bounded by retention window and disk, not by a producer that needs to be told anything. This is arguably the most robust backpressure model precisely because it requires no coordination; the cost, as with any log-based system, is that falling too far behind means silent data loss past the retention window, not a loud failure.
 
 ## Choosing a Failure Mode
 
-Every backpressure strategy is really a choice between three unpleasant options when the system is genuinely overloaded: block the producer (latency spikes upstream, possibly cascading), drop data (load shedding — pick what's least important to lose), or buffer unboundedly (eventual crash, just deferred). There's no strategy that avoids all three — the design work is choosing which one is least bad for your system, deliberately, rather than getting whichever one falls out of default configuration.
+Every backpressure strategy is really a choice between three unpleasant options when the system is genuinely overloaded: block the producer (latency spikes upstream, possibly cascading), drop data (load shedding, pick what's least important to lose), or buffer unboundedly (eventual crash, just deferred). There's no strategy that avoids all three. The design work is choosing which one is least bad for your system, deliberately, rather than getting whichever one falls out of default configuration.
 
 ## A worked example
 
@@ -78,8 +144,8 @@ A load test shows p99 latency rising smoothly, not a cliff at 30s GC.
 
 Dropping messages silently. Unbounded `thread pool queue`. Retrying 429 without jitter so you DDoS yourself. Backpressuring the wrong hop (edge waits while the core still ingests). Mixing at-least-once with a full in-memory buffer. Kafka pause that never resumes.
 
-Logging every dropped item at 10k/s — the logger becomes the bottleneck.
+Logging every dropped item at 10k/s: the logger becomes the bottleneck.
 
 ## When this is the wrong tool
 
-If the producer is a human form, a 429 plus a message is enough; do not build a reactive pipeline. Backpressure will not fix an under-provisioned database — you still need capacity. For unbounded historical replay, you want storage lag, not TCP backpressure on a live user. Do not backpressure by blocking the event loop of a shared Node process. Batch jobs can run at max disk speed with a bounded thread pool instead of a fancy credit protocol.
+If the producer is a human form, a 429 plus a message is enough; do not build a reactive pipeline. Backpressure will not fix an under-provisioned database. You still need capacity. For unbounded historical replay, you want storage lag, not TCP backpressure on a live user. Do not backpressure by blocking the event loop of a shared Node process. Batch jobs can run at max disk speed with a bounded thread pool instead of a fancy credit protocol.

@@ -43,7 +43,7 @@ Stubby itself was never open-sourced, tied too closely to Google-internal infras
 
 ## What broke when they scaled
 
-JSON/XML without a schema explodes at thousands of services: field reuse, optional-vs-required, and slow parsers on the hot path. Protocol Buffers gave Google a compact, versioned, codegen'd contract. Stubby, the internal RPC, never fully open-sourced; gRPC (on HTTP/2, with protobuf as the common stub) is the public cousin. What breaks protobufs is careless compatibility — recycling field numbers, changing types — and mega-messages that defeat the point. gRPC's failure modes at scale are load balancing (client-side vs proxies), deadline propagation, and retry storms without hedged requests.
+JSON/XML without a schema explodes at thousands of services: field reuse, optional-vs-required, and slow parsers on the hot path. Protocol Buffers gave Google a compact, versioned, codegen'd contract. Stubby, the internal RPC, never fully open-sourced; gRPC (on HTTP/2, with protobuf as the common stub) is the public cousin. What breaks protobufs is careless compatibility (recycling field numbers, changing types) and mega-messages that defeat the point. gRPC's failure modes at scale are load balancing (client-side vs proxies), deadline propagation, and retry storms without hedged requests.
 
 The API mandate lesson applies: a schema is only as good as compatibility policy and a registry. Streaming RPCs and protobuf Any/gRPC transcoding add complexity that a REST+JSON shop may not need.
 
@@ -57,6 +57,6 @@ Define a schema (protobuf, OpenAPI) before you have 30 services. Use gRPC when y
 
 - Standardizing on one serialization format and RPC framework across an organization avoids the compounding cost of every team-to-team integration being a bespoke negotiation.
 - Schema-first serialization (protobuf, or alternatives like Avro or Thrift) gives you backward/forward compatibility guarantees that ad hoc JSON payloads don't, especially as APIs evolve across many independent teams.
-- Binary serialization formats are worth adopting once RPC volume and payload size make JSON's overhead a measurable cost, not before — don't add the complexity prematurely.
+- Binary serialization formats are worth adopting once RPC volume and payload size make JSON's overhead a measurable cost, not before: don't add the complexity prematurely.
 - gRPC gives smaller organizations access to the same patterns Google built Stubby for, without needing to build the RPC framework in-house.
 - Built-in support for streaming, deadlines, and cancellation in your RPC layer (which gRPC provides) prevents a lot of ad hoc, inconsistent timeout handling across services.

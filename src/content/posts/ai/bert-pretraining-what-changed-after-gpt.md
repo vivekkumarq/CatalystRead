@@ -17,7 +17,7 @@ sources:
     url: "https://arxiv.org/abs/1810.04805"
 ---
 
-GPT showed that a decoder-only transformer, trained to predict the next token, learns surprisingly useful representations. BERT asked a different question: if your job is classification, span extraction, or ranking — not open-ended generation — why force the model to ignore the right-hand context?
+GPT showed that a decoder-only transformer, trained to predict the next token, learns surprisingly useful representations. BERT asked a different question: if your job is classification, span extraction, or ranking, not open-ended generation, why force the model to ignore the right-hand context?
 
 Devlin et al. trained an encoder that could see both sides of a sentence by masking tokens at random and asking the model to fill them in. That one training change, plus a second "are these two sentences adjacent?" task, produced the 2018–2019 wave of "we fine-tuned BERT and beat the leaderboard" papers. Search ranking, content moderation, and ticket routing systems still run encoder descendants (and smaller distilled copies) because the job is understanding, not chatting.
 
@@ -33,7 +33,7 @@ BERT's second objective tried to teach discourse: 50% of the time segment B real
 
 ## Fine-tuning is the product surface
 
-The original recipe is simple on purpose: take the `[CLS]` hidden state (or mean pooling, in later variants), add a small classification head, train a few epochs at a low learning rate. That recipe is why BERT shipped into enterprise NLP so fast — you did not need to train 110M parameters from scratch on your 12,000 labeled tickets.
+The original recipe is simple on purpose: take the `[CLS]` hidden state (or mean pooling, in later variants), add a small classification head, train a few epochs at a low learning rate. That recipe is why BERT shipped into enterprise NLP so fast. You did not need to train 110M parameters from scratch on your 12,000 labeled tickets.
 
 Where teams get hurt:
 

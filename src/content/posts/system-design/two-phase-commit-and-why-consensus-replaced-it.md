@@ -21,7 +21,68 @@ sources:
     url: "https://www.microsoft.com/en-us/research/publication/consensus-on-transaction-commit/"
 ---
 
-Two-phase commit is the algorithm every distributed-transactions slide starts with: a coordinator asks participants to prepare, then tells them to commit or abort. It is also the algorithm that taught a generation of on-call engineers what "blocked" looks like — a lock held on a row in New York because a process in London died after saying "prepared" and before hearing "commit."
+Two-phase commit is the algorithm every distributed-transactions slide starts with: a coordinator asks participants to prepare, then tells them to commit or abort. It is also the algorithm that taught a generation of on-call engineers what "blocked" looks like. A lock held on a row in New York because a process in London died after saying "prepared" and before hearing "commit."
+
+```flow
+{
+ "title": "Two-phase commit, and where it blocks",
+ "nodes": {
+  "co": "🧭 Coordinator@0,50",
+  "a": "🗄️ Bank A@60,12",
+  "b": "🗄️ Bank B@60,88"
+ },
+ "steps": [
+  {
+   "t": "Phase 1: prepare",
+   "s": "The coordinator asks both databases: can you commit? Each locks the rows and says yes.",
+   "go": [
+    [
+     "co>a: prepare",
+     "co>b: prepare"
+    ],
+    [
+     "a>co: yes",
+     "b>co: yes"
+    ]
+   ],
+   "note": {
+    "a": "locked",
+    "b": "locked"
+   }
+  },
+  {
+   "t": "Phase 2: commit",
+   "s": "All said yes, so the coordinator tells both to commit.",
+   "go": [
+    [
+     "co>a: commit",
+     "co>b: commit"
+    ]
+   ],
+   "note": {
+    "a": "+done",
+    "b": "+done"
+   }
+  },
+  {
+   "t": "Coordinator crashes mid-way",
+   "tag": "problem",
+   "s": "If it crashes after *prepare* but before *commit*, both databases sit holding locks, unable to decide alone.",
+   "down": "co",
+   "note": {
+    "a": "!stuck, locked",
+    "b": "!stuck, locked"
+   }
+  },
+  {
+   "t": "Why consensus took over",
+   "tag": "result",
+   "s": "2PC blocks when one node fails. Systems now run the coordinator's decision through Raft or Paxos so a majority can carry on.",
+   "k": "2PC is atomic but blocking; it needs a highly available coordinator."
+  }
+ ]
+}
+```
 
 Gray and Lamport later showed you can recast commit as a consensus problem. That is the intellectual bridge from classic 2PC to Spanner-style and Cockroach-style coordinators that do not freeze forever when one machine vanishes.
 
@@ -52,13 +113,13 @@ Heuristic timeouts that abort after N seconds can split the outcome: one partici
 
 If the commit decision itself is stored in Raft or Paxos, any majority of coordinators can finish the protocol. Participants still prepare, but they are no longer waiting on a single process's disk. That is the idea in "Consensus on Transaction Commit": the hard part is agreeing on one bit (commit vs abort) durably, then informing everyone.
 
-This is also why "just use a transaction across two microservices" is expensive. You are buying a consensus group, prepared locks, and a recovery story — or you are buying a saga and accepting that money-shaped operations need idempotency keys and explicit compensation. Both are valid. Pretending HTTP + 2PC without a replicated coordinator is neither.
+This is also why "just use a transaction across two microservices" is expensive. You are buying a consensus group, prepared locks, and a recovery story, or you are buying a saga and accepting that money-shaped operations need idempotency keys and explicit compensation. Both are valid. Pretending HTTP + 2PC without a replicated coordinator is neither.
 
 When you design a checkout that touches payments and inventory, name which of those two worlds you are in before you draw the boxes.
 
 ## A worked example
 
-2PC: coordinator asks prepare; resources lock; coordinator commits. If the coordinator dies after prepare, participants stay blocked. XA transactions across MySQL and a JMS broker show this in the wild. Raft: a majority logs the decision; there is no silent blocking on one coordinator disk forever — recovery is the log.
+2PC: coordinator asks prepare; resources lock; coordinator commits. If the coordinator dies after prepare, participants stay blocked. XA transactions across MySQL and a JMS broker show this in the wild. Raft: a majority logs the decision; there is no silent blocking on one coordinator disk forever, recovery is the log.
 
 A chaos test: kill the 2PC coordinator vs kill a Raft follower.
 
@@ -78,4 +139,4 @@ Pretending a saga is 2PC.
 
 2PC is the wrong tool across HTTP microservices. It is the wrong tool if you cannot staff coordinator HA. Avoid it unless a database product implements it well inside one system.
 
-A worked anti-pattern: the team ships the architecture, then staffs it like a toy. "Two-Phase Commit, Blocking, and Why Consensus Took Over Coordination" needs boring operations—backups, timeouts, ownership, and a budget for the tax the idea always charges (compaction, replay, dual writes, extra latency, extra types). Unstaffed taxes come due at 2am. Put the tax in the design doc's cost section. If leadership wants the benefit without the tax, the honest answer is a smaller idea, not a heroic on-call rotation.
+A worked anti-pattern: the team ships the architecture, then staffs it like a toy. "Two-Phase Commit, Blocking, and Why Consensus Took Over Coordination" needs boring operations: backups, timeouts, ownership, and a budget for the tax the idea always charges (compaction, replay, dual writes, extra latency, extra types). Unstaffed taxes come due at 2am. Put the tax in the design doc's cost section. If leadership wants the benefit without the tax, the honest answer is a smaller idea, not a heroic on-call rotation.

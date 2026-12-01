@@ -16,13 +16,13 @@ Startup time didn't matter much when Spring Boot apps ran as long-lived processe
 
 ## Measure Before You Optimize
 
-Spring Boot logs startup time on every boot, split into JVM startup and application context startup — read it before touching anything.
+Spring Boot logs startup time on every boot, split into JVM startup and application context startup: read it before touching anything.
 
 ```
 Started OrderServiceApplication in 4.812 seconds (process running for 5.103)
 ```
 
-Actuator's startup endpoint goes further, breaking down the timeline by individual bean initialization step, which is where the actual bottleneck usually lives — often one or two specific beans doing expensive work at startup (a connection pool eagerly warming connections, a cache pre-loading from a slow source), not "Spring is just slow."
+Actuator's startup endpoint goes further, breaking down the timeline by individual bean initialization step, which is where the actual bottleneck usually lives, often one or two specific beans doing expensive work at startup (a connection pool eagerly warming connections, a cache pre-loading from a slow source), not "Spring is just slow."
 
 ```yaml
 management:
@@ -41,7 +41,7 @@ spring:
     lazy-initialization: true
 ```
 
-The trade-off is real: the *first* request to touch a lazily-initialized bean pays its creation cost inline, turning a fast-looking startup into a slow-looking first request — a problem if you measure "time to first response" rather than "time to process start." It also means a misconfigured bean that would normally fail loudly at startup can instead fail on the first real request that needs it, a worse time to discover a configuration error. For latency-sensitive services, pair lazy init with a startup-time warm-up call to the endpoints that matter, so the cost is paid before real traffic arrives.
+The trade-off is real: the *first* request to touch a lazily-initialized bean pays its creation cost inline, turning a fast-looking startup into a slow-looking first request. A problem if you measure "time to first response" rather than "time to process start." It also means a misconfigured bean that would normally fail loudly at startup can instead fail on the first real request that needs it, a worse time to discover a configuration error. For latency-sensitive services, pair lazy init with a startup-time warm-up call to the endpoints that matter, so the cost is paid before real traffic arrives.
 
 ## Class Data Sharing: Free JVM-Level Speedup
 
@@ -55,7 +55,7 @@ java -Dspring.context.exit=onRefresh -XX:ArchiveClassesAtExit=app.jsa -jar app.j
 java -XX:SharedArchiveFile=app.jsa -jar app.jar
 ```
 
-Unlike lazy initialization, CDS has essentially no runtime behavioral trade-off — it doesn't change when beans get created, only how fast the JVM gets through class loading to do it. That makes it close to a strictly-better win once the build pipeline generates the archive, and it's worth adopting before reaching for lazy init, which does change behavior.
+Unlike lazy initialization, CDS has essentially no runtime behavioral trade-off. It doesn't change when beans get created, only how fast the JVM gets through class loading to do it. That makes it close to a strictly-better win once the build pipeline generates the archive, and it's worth adopting before reaching for lazy init, which does change behavior.
 
 ## What Doesn't Move the Needle, and What Order to Try Things In
 
@@ -67,7 +67,7 @@ A few "optimizations" that show up in startup-tuning advice are worth being skep
 
 ### A Reasonable Order of Operations
 
-Start with CDS — it's close to free and has no behavioral downside. Check the Actuator startup timeline next and fix whichever specific bean is actually slow, usually a bigger win than any general-purpose flag. Reach for lazy initialization only after that, and only if time-to-first-request still matters for your deployment pattern. Native image is the last step, reserved for workloads where startup time is a hard requirement, not a nice-to-have — the migration cost is real and wasted if CDS plus a fixed slow bean would have gotten you close enough.
+Start with CDS: it's close to free and has no behavioral downside. Check the Actuator startup timeline next and fix whichever specific bean is actually slow, usually a bigger win than any general-purpose flag. Reach for lazy initialization only after that, and only if time-to-first-request still matters for your deployment pattern. Native image is the last step, reserved for workloads where startup time is a hard requirement, not a nice-to-have. The migration cost is real and wasted if CDS plus a fixed slow bean would have gotten you close enough.
 
 ## A worked failure mode
 

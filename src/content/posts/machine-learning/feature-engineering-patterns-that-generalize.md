@@ -16,7 +16,7 @@ Most of the lift you get in a real ML project comes from features, not from swap
 
 ## Ratios and differences beat raw magnitudes
 
-Raw values are usually less informative than relationships between them. "Account balance" tells you less than "balance relative to 90-day average balance." "Transaction amount" tells you less than "amount relative to this customer's typical transaction size." These ratio features compress scale differences across your population into something the model can use consistently — a customer with a $50 average and a $500 one both get a comparably meaningful "5x normal" signal, whereas the raw amount alone conflates the two.
+Raw values are usually less informative than relationships between them. "Account balance" tells you less than "balance relative to 90-day average balance." "Transaction amount" tells you less than "amount relative to this customer's typical transaction size." These ratio features compress scale differences across your population into something the model can use consistently. A customer with a $50 average and a $500 one both get a comparably meaningful "5x normal" signal, whereas the raw amount alone conflates the two.
 
 ```python
 df["balance_ratio_90d"] = df["balance"] / df["balance_avg_90d"].clip(lower=1)
@@ -25,7 +25,7 @@ df["amount_zscore"] = (
 )
 ```
 
-The `.clip(lower=1)` isn't decoration — dividing by near-zero denominators is one of the most common silent sources of `inf` values that quietly corrupt downstream training.
+The `.clip(lower=1)` isn't decoration: dividing by near-zero denominators is one of the most common silent sources of `inf` values that quietly corrupt downstream training.
 
 ## Windowed aggregates need a hard cutoff, computed correctly
 
@@ -46,7 +46,7 @@ def rolling_count(df, group_col, time_col, window_days):
 
 ## Target encoding without leaking the target
 
-Encoding a high-cardinality categorical (zip code, merchant ID) as the mean target value for that category is powerful, but computing it naively — using the full dataset's mean, including the row you're encoding — leaks the label directly into the feature. The fix is out-of-fold encoding: compute the mean using only the folds that don't include the current row, exactly like a mini cross-validation.
+Encoding a high-cardinality categorical (zip code, merchant ID) as the mean target value for that category is powerful, but computing it naively (using the full dataset's mean, including the row you're encoding) leaks the label directly into the feature. The fix is out-of-fold encoding: compute the mean using only the folds that don't include the current row, exactly like a mini cross-validation.
 
 ```python
 from sklearn.model_selection import KFold
@@ -62,7 +62,7 @@ def target_encode_oof(df, col, target, n_splits=5):
 
 ## Interaction features earn their keep only when the model can't find them itself
 
-Tree-based models can approximate interactions between features through successive splits, so manually multiplying two features together rarely helps a boosted tree. It helps far more for linear models and for cases where the interaction is a genuine domain concept the model would need many splits to approximate — "days since last purchase, divided by average days between purchases" tells a linear model something it structurally cannot infer from the two components separately.
+Tree-based models can approximate interactions between features through successive splits, so manually multiplying two features together rarely helps a boosted tree. It helps far more for linear models and for cases where the interaction is a genuine domain concept the model would need many splits to approximate: "days since last purchase, divided by average days between purchases" tells a linear model something it structurally cannot infer from the two components separately.
 
 ## The test that matters more than any individual technique
 

@@ -23,11 +23,11 @@ Retrieval-augmented generation looks deceptively simple in a demo: embed the que
 
 ## Retrieval quality is the bottleneck, not generation
 
-Most teams spend their first few weeks tuning the prompt template and their next six months discovering that the model was never the problem — the retriever was handing it the wrong context. If the top-5 chunks don't contain the answer, no amount of prompt engineering recovers it. Before touching the LLM call, instrument retrieval in isolation: log query, retrieved chunk IDs, and similarity scores, then periodically sample and grade whether the *right* chunk showed up in the top-k. Teams that skip this step end up debugging hallucinations that are actually retrieval misses wearing a generation costume.
+Most teams spend their first few weeks tuning the prompt template and their next six months discovering that the model was never the problem. The retriever was handing it the wrong context. If the top-5 chunks don't contain the answer, no amount of prompt engineering recovers it. Before touching the LLM call, instrument retrieval in isolation: log query, retrieved chunk IDs, and similarity scores, then periodically sample and grade whether the *right* chunk showed up in the top-k. Teams that skip this step end up debugging hallucinations that are actually retrieval misses wearing a generation costume.
 
 ## Chunking decisions you can't undo cheaply
 
-Chunk size and overlap are the two knobs everyone tunes once and never revisits, which is a mistake — they interact with your document types in ways that don't generalize. A 512-token chunk works for prose but shreds tables and code blocks into meaningless fragments. A practical default is structure-aware chunking: split on markdown headers, code fences, and table boundaries first, and only fall back to fixed-size windows within a section that's still too long.
+Chunk size and overlap are the two knobs everyone tunes once and never revisits, which is a mistake. They interact with your document types in ways that don't generalize. A 512-token chunk works for prose but shreds tables and code blocks into meaningless fragments. A practical default is structure-aware chunking: split on markdown headers, code fences, and table boundaries first, and only fall back to fixed-size windows within a section that's still too long.
 
 ```python
 def chunk_document(doc: str, max_tokens: int = 400) -> list[str]:
@@ -41,11 +41,11 @@ def chunk_document(doc: str, max_tokens: int = 400) -> list[str]:
     return chunks
 ```
 
-Re-chunking a live index is expensive — it means re-embedding everything and cutting over — so treat chunking strategy as a decision you make deliberately, with a versioned index you can roll back, not something you patch in place.
+Re-chunking a live index is expensive (it means re-embedding everything and cutting over) so treat chunking strategy as a decision you make deliberately, with a versioned index you can roll back, not something you patch in place.
 
 ## Reranking closes the gap embeddings leave open
 
-Bi-encoder retrieval (the embed-and-cosine-similarity approach) is fast but lossy — it compresses a document into a single vector before it ever sees the query. A cross-encoder reranker that scores query-chunk pairs directly catches relevant passages that embedding similarity ranks too low, and it's cheap to bolt on: retrieve top-50 with your vector index, rerank down to top-8, and only those go into the prompt. In practice this single addition improves answer grounding more than switching embedding models.
+Bi-encoder retrieval (the embed-and-cosine-similarity approach) is fast but lossy. It compresses a document into a single vector before it ever sees the query. A cross-encoder reranker that scores query-chunk pairs directly catches relevant passages that embedding similarity ranks too low, and it's cheap to bolt on: retrieve top-50 with your vector index, rerank down to top-8, and only those go into the prompt. In practice this single addition improves answer grounding more than switching embedding models.
 
 ## What actually breaks at scale
 
@@ -58,9 +58,9 @@ A few failure modes show up almost universally once traffic grows:
 | Latency spikes under load | Reranker running synchronously on the request path without batching |
 | Silent quality regression | No offline eval gate on embedding model or prompt changes |
 
-None of these are exotic — they're operational discipline problems. Treat your retrieval index like a service with its own SLOs: freshness lag, recall@k on a golden query set, and p99 latency. Ship changes to chunking, embedding models, or rerankers behind the same regression suite you'd use for a code change, because from the model's perspective a bad chunk is indistinguishable from a bad prompt, and it will confidently answer with whatever garbage you hand it.
+None of these are exotic: they're operational discipline problems. Treat your retrieval index like a service with its own SLOs: freshness lag, recall@k on a golden query set, and p99 latency. Ship changes to chunking, embedding models, or rerankers behind the same regression suite you'd use for a code change, because from the model's perspective a bad chunk is indistinguishable from a bad prompt, and it will confidently answer with whatever garbage you hand it.
 
-The academic lineage is Lewis et al., "Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks" (NeurIPS 2020). The paper's useful inheritance is the split: a parametric model plus a non-parametric index you can update without retraining. Production RAG is that split plus all the ingestion and evaluation work the paper could ignore. If you cannot update a fact without a fine-tune, you did not ship RAG — you shipped a prompt with a vector database logo on the slide.
+The academic lineage is Lewis et al., "Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks" (NeurIPS 2020). The paper's useful inheritance is the split: a parametric model plus a non-parametric index you can update without retraining. Production RAG is that split plus all the ingestion and evaluation work the paper could ignore. If you cannot update a fact without a fine-tune, you did not ship RAG. You shipped a prompt with a vector database logo on the slide.
 
 ## A worked failure mode
 

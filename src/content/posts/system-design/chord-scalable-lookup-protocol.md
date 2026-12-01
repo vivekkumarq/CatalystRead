@@ -24,7 +24,7 @@ The Chord paper (Stoica et al., SIGCOMM 2001) is the diagram on every DHT slide:
 
 ## Successor is correctness; fingers are speed
 
-Every node knows its successor (and typically a successor list for fault tolerance). That is enough to look up any key by walking the ring — and enough to be unusably slow at internet scale. A **finger table** stores the node at distance `2^i` around the identifier space. A lookup for key `k` asks the farthest finger that does not overshoot `k`, then repeats. Each hop at least halves (in identifier space) the remaining distance.
+Every node knows its successor (and typically a successor list for fault tolerance). That is enough to look up any key by walking the ring, and enough to be unusably slow at internet scale. A **finger table** stores the node at distance `2^i` around the identifier space. A lookup for key `k` asks the farthest finger that does not overshoot `k`, then repeats. Each hop at least halves (in identifier space) the remaining distance.
 
 ```text
 node 8 fingers: 8+1 → 14, 8+2 → 14, 8+4 → 21, 8+8 → 32, ...
@@ -37,7 +37,7 @@ Joins and leaves stabilize by notifying successors and refreshing fingers. The p
 
 Identifiers are SHA-1 of IPs or random bits. If ids cluster, load and hop count suffer. **Virtual nodes** spread a physical host around the ring, the same trick Dynamo later used for capacity. Chord stores a key at one successor; replication is extra successors. The lookup finds a node, not a blob with a CAP story. Put/get consistency is whatever you layer on top.
 
-Compared with Kademlia, Chord's sequential finger chase is more sensitive to RTT. Compared with a centralized index, Chord has no single tracker — and no simple answer to malicious nodes advertising false successors. The SIGCOMM paper is a systems result about scalable lookup, not a complete security architecture.
+Compared with Kademlia, Chord's sequential finger chase is more sensitive to RTT. Compared with a centralized index, Chord has no single tracker, and no simple answer to malicious nodes advertising false successors. The SIGCOMM paper is a systems result about scalable lookup, not a complete security architecture.
 
 ## Why you still need this paper
 

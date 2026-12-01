@@ -23,6 +23,84 @@ sources:
 
 CAP is the most-quoted and least-precisely-used idea in backend interviews. The theorem is not "pick two of three forever." Gilbert and Lynch formalized Brewer's conjecture for a specific model: a distributed system that must respond to reads and writes, during a **network partition**, cannot be both linearly consistent and available for every request.
 
+```flow
+{
+ "title": "A network split forces a choice",
+ "nodes": {
+  "u1": "👩 Mumbai user@0,12",
+  "u2": "🧑 Delhi user@0,88",
+  "a": "🗄️ Replica A@60,12",
+  "b": "🗄️ Replica B@60,88"
+ },
+ "steps": [
+  {
+   "t": "Normal day",
+   "s": "Two replicas copy every write to each other. Both users see the same balance.",
+   "add": "a b a-b",
+   "go": [
+    [
+     "u1>a: balance?",
+     "u2>b: balance?"
+    ],
+    [
+     "a>u1: ₹1,000",
+     "b>u2: ₹1,000"
+    ]
+   ]
+  },
+  {
+   "t": "The link breaks",
+   "tag": "problem",
+   "s": "The network between the two data centres fails. Each replica is fine but can't reach the other. That's a **partition**.",
+   "cut": "a-b",
+   "note": {
+    "a": "!can't reach B",
+    "b": "!can't reach A"
+   }
+  },
+  {
+   "t": "A write arrives",
+   "s": "The Mumbai user withdraws ₹400 on replica A. B can't hear about it.",
+   "go": [
+    [
+     "u1>a: withdraw ₹400"
+    ]
+   ],
+   "note": {
+    "a": "₹600"
+   }
+  },
+  {
+   "t": "Choice 1: stay consistent",
+   "tag": "idea",
+   "s": "B refuses to answer until it can sync. Correct, but the Delhi user gets an error. That's choosing **C**.",
+   "go": [
+    [
+     "u2>b: balance?"
+    ],
+    [
+     "b>u2!: try later"
+    ]
+   ]
+  },
+  {
+   "t": "Choice 2: stay available",
+   "tag": "idea",
+   "s": "Or B answers with what it has: ₹1,000, which is now stale. That's choosing **A**. Banks pick C; a like counter can pick A.",
+   "go": [
+    [
+     "u2>b: balance?"
+    ],
+    [
+     "b>u2: ₹1,000 (stale)"
+    ]
+   ],
+   "k": "CAP only bites during a partition. Then you pick: refuse, or answer with possibly old data."
+  }
+ ]
+}
+```
+
 If the network is healthy, you can have consistency and availability together. Partitions are the case the theorem cares about. That single clause is what most whiteboard slogans drop.
 
 ## The three letters, tightly
@@ -50,7 +128,7 @@ Latency-vs-consistency is where most product arguments belong. Partitions are ra
 
 Name the operation. "User profile display" and "debit this ledger" are different. Name the failure. "This AZ is unreachable for two minutes" is a partition; "this node is slow" is not. Name the user-visible behavior. "Show a 5-second-old follower count" is a consistency relaxation with a bound; "both sides of a split accepted a unique username" is a conflict you will pay for in support tickets.
 
-If you cannot describe the repair path — merge, rewind, human, or "this key is immutable" — you have not chosen AP. You have chosen undefined behavior with a marketing label.
+If you cannot describe the repair path (merge, rewind, human, or "this key is immutable") you have not chosen AP. You have chosen undefined behavior with a marketing label.
 
 Brewer's 2012 retrospective is worth reading after the 2002 proof. He spends most of it walking back the slogan and talking about latency, overlapping operations, and systems that are mostly consistent except for a few carefully fenced writes. That is closer to how mature platforms actually run than a triangle drawn on a whiteboard.
 
@@ -76,4 +154,4 @@ A slide says "we picked AP" while the app uses a single-primary SQL database. Du
 
 CAP slogans are the wrong tool to pick Postgres vs Cassandra. Do not use CAP to skip disaster tests. Design for the partition you will actually see.
 
-Treat the counterexample as part of the spec. Someone will apply "The CAP Theorem: What It Actually Says, and What Teams Pretend It Says" to a problem that only looks similar at the noun level—same words, different constraints. Require a one-page fit check: scale, consistency, failure domains, and who is on call. If two of those are guesses, run a spike, not a rewrite. The expensive bugs are not the ones in the happy-path tutorial; they are the ones where the tutorial's silent assumptions were load-bearing.
+Treat the counterexample as part of the spec. Someone will apply "The CAP Theorem: What It Actually Says, and What Teams Pretend It Says" to a problem that only looks similar at the noun level, same words, different constraints. Require a one-page fit check: scale, consistency, failure domains, and who is on call. If two of those are guesses, run a spike, not a rewrite. The expensive bugs are not the ones in the happy-path tutorial; they are the ones where the tutorial's silent assumptions were load-bearing.

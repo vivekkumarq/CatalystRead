@@ -12,7 +12,7 @@ tags:
   - Databases
 ---
 
-Amazon's retail business runs on a simple but unforgiving rule: adding an item to a shopping cart should always work. A shopper who clicks "add to cart" during a network blip or a server failure and gets an error is a lost sale, and possibly a lost customer. Traditional relational databases, built around strong consistency, don't make that guarantee for free — during a network partition or node failure, a strongly consistent system typically has to refuse some writes to avoid showing conflicting data, which is exactly the CAP theorem tradeoff Amazon didn't want to accept for this use case. That problem led directly to Dynamo.
+Amazon's retail business runs on a simple but unforgiving rule: adding an item to a shopping cart should always work. A shopper who clicks "add to cart" during a network blip or a server failure and gets an error is a lost sale, and possibly a lost customer. Traditional relational databases, built around strong consistency, don't make that guarantee for free: during a network partition or node failure, a strongly consistent system typically has to refuse some writes to avoid showing conflicting data, which is exactly the CAP theorem tradeoff Amazon didn't want to accept for this use case. That problem led directly to Dynamo.
 
 ## Always writable, by design
 
@@ -24,11 +24,11 @@ Dynamo combined several techniques that, together, became a template for a gener
 
 ## Pushing conflict resolution up the stack
 
-The most philosophically interesting decision in Dynamo was where to resolve conflicts. Rather than have the database silently pick a winner between two concurrent, conflicting writes, Dynamo could return both versions to the application and let it decide — which, for a shopping cart, meant merging item lists together (effectively a union) instead of arbitrarily discarding one customer's addition. That's a database explicitly declining to solve a problem it doesn't have enough business context to solve correctly, and handing it to the layer that does.
+The most philosophically interesting decision in Dynamo was where to resolve conflicts. Rather than have the database silently pick a winner between two concurrent, conflicting writes, Dynamo could return both versions to the application and let it decide, which, for a shopping cart, meant merging item lists together (effectively a union) instead of arbitrarily discarding one customer's addition. That's a database explicitly declining to solve a problem it doesn't have enough business context to solve correctly, and handing it to the layer that does.
 
 ## Legacy
 
-The Dynamo paper's ideas rippled through the industry directly: Cassandra, Riak, and Voldemort were all built on its core techniques. Amazon's own DynamoDB, launched in 2012 as a managed service, borrowed the name and philosophy but is a distinct system — it trades some of the original paper's ideas, like exposed vector clocks and full peer-to-peer gossip, for a simpler, more predictable managed operational model.
+The Dynamo paper's ideas rippled through the industry directly: Cassandra, Riak, and Voldemort were all built on its core techniques. Amazon's own DynamoDB, launched in 2012 as a managed service, borrowed the name and philosophy but is a distinct system. It trades some of the original paper's ideas, like exposed vector clocks and full peer-to-peer gossip, for a simpler, more predictable managed operational model.
 
 ## What broke when they scaled
 
@@ -44,7 +44,7 @@ If the user-facing action must always succeed, write to a local log or queue and
 
 ## What you can borrow
 
-- Decide explicitly, per use case, whether you need strong consistency or whether availability matters more — don't default to strong consistency just because it's the familiar option.
+- Decide explicitly, per use case, whether you need strong consistency or whether availability matters more: don't default to strong consistency just because it's the familiar option.
 - Consider pushing conflict resolution to the application layer when the app has business context (like "cart items should merge") that a generic database can't infer.
 - Consistent hashing is a solid default partitioning strategy if you expect a cluster to grow over time and want to avoid mass data movement on every resize.
-- "Always writable" is a deliberate tradeoff, not a free win — know what staleness your users can tolerate before you build around it.
+- "Always writable" is a deliberate tradeoff, not a free win: know what staleness your users can tolerate before you build around it.

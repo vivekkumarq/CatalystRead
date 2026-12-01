@@ -22,7 +22,7 @@ This is closer to self-supervised data construction than to ReAct-style promptin
 
 ## The filter is the method
 
-Naive insertion of API results into every sentence would train a model to stall on tools. They keep a call only when it reduces perplexity on the continuation relative to not calling. That is a simple, ruthless product idea: if the tool did not help the next tokens, it was not supervision. When you build an internal Toolformer, the metric should be the same flavor — did the call change downstream correctness — not "we emitted 10k traces."
+Naive insertion of API results into every sentence would train a model to stall on tools. They keep a call only when it reduces perplexity on the continuation relative to not calling. That is a simple, ruthless product idea: if the tool did not help the next tokens, it was not supervision. When you build an internal Toolformer, the metric should be the same flavor (did the call change downstream correctness) not "we emitted 10k traces."
 
 The paper's tools are small and typed. A calculator returns a number. That boundedness makes filtering tractable. If your tool is "run arbitrary SQL on production," you do not have Toolformer, you have an incident. Constrain outputs. Cache. Rate-limit.
 

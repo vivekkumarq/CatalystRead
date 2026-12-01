@@ -20,7 +20,7 @@ Specificity was a reasonable rule until every team owned a slice of the CSS and 
 
 ## Unlayered CSS still wins
 
-Declarations **not** in a layer are treated as a final implicit layer — they beat layered styles. That is the trap when you mix a layered design system with a random `<style>` in a template. Put everything in a named layer, or you will debug "why didn't my layer apply" for an afternoon.
+Declarations **not** in a layer are treated as a final implicit layer. They beat layered styles. That is the trap when you mix a layered design system with a random `<style>` in a template. Put everything in a named layer, or you will debug "why didn't my layer apply" for an afternoon.
 
 ```css
 @layer reset, tokens, third-party, components, utilities, overrides;
@@ -58,7 +58,7 @@ Tailwind’s `@layer base, components, utilities` is a second order. Nesting Tai
 
 ## Failure modes
 
-**Unlayered leftovers.** A CMS “custom CSS” field, a Storybook decorator, or a `style` attribute on a layout component is unlayered and beats everything. `style=""` is not a layer problem — inline styles are a different cascade origin — but unlayered author CSS is. Hunt `<style>` tags in templates during the migration.
+**Unlayered leftovers.** A CMS “custom CSS” field, a Storybook decorator, or a `style` attribute on a layout component is unlayered and beats everything. `style=""` is not a layer problem (inline styles are a different cascade origin) but unlayered author CSS is. Hunt `<style>` tags in templates during the migration.
 
 **`!important` inside an early layer.** Important declarations compare across layers in reverse order: important in `reset` can beat important in `overrides`. If someone “fixes” a token with `!important` in `reset`, you will spend a day learning that rule. Ban important except in the documented override layer, and even then prefer a later layer without important.
 
@@ -83,4 +83,4 @@ A single-author stylesheet of a few hundred lines does not need seven layers. Sp
 
 Cascade layers are the wrong tool for a 20-line page. They will not fix inline styles from a CMS. Do not mix layers and a CSS-in-JS soup without a plan. Use layers when many sources compete.
 
-A worked anti-pattern: the team ships the architecture, then staffs it like a toy. "CSS Cascade Layers: Ending Specificity Wars Without !important" needs boring operations—backups, timeouts, ownership, and a budget for the tax the idea always charges (compaction, replay, dual writes, extra latency, extra types). Unstaffed taxes come due at 2am. Put the tax in the design doc's cost section. If leadership wants the benefit without the tax, the honest answer is a smaller idea, not a heroic on-call rotation.
+A worked anti-pattern: the team ships the architecture, then staffs it like a toy. "CSS Cascade Layers: Ending Specificity Wars Without !important" needs boring operations, backups, timeouts, ownership, and a budget for the tax the idea always charges (compaction, replay, dual writes, extra latency, extra types). Unstaffed taxes come due at 2am. Put the tax in the design doc's cost section. If leadership wants the benefit without the tax, the honest answer is a smaller idea, not a heroic on-call rotation.

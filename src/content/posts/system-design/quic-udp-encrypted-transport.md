@@ -23,7 +23,7 @@ TCP plus TLS plus HTTP/2 still pays for a handshake stack that middleboxes ossif
 
 ## One RTT is the product requirement
 
-A first connection does TLS 1.3 over QUIC: cryptographic parameters and transport parameters ride together. A returning client can use **0-RTT** application data, with the usual replay caveats TLS already documented. Connection migration — changing source IP when a phone switches from Wi-Fi to cellular — is possible because the connection is identified by a **connection ID**, not by the TCP 4-tuple alone.
+A first connection does TLS 1.3 over QUIC: cryptographic parameters and transport parameters ride together. A returning client can use **0-RTT** application data, with the usual replay caveats TLS already documented. Connection migration (changing source IP when a phone switches from Wi-Fi to cellular) is possible because the connection is identified by a **connection ID**, not by the TCP 4-tuple alone.
 
 ```text
 TCP:  SYN → SYN-ACK → ACK, then TLS, then HTTP
@@ -40,7 +40,7 @@ The SIGCOMM 2017 paper reports Google's deployment numbers: reduced latency, esp
 
 ## What to measure before you flip the flag
 
-Handshake time, 0-RTT accept rate, UDP block rate from clients, CPU per GB (encryption plus userspace), and tail latency under loss. Packet coalescing and GSO/GRO offloads matter at load-balancer NICs. Connection ID-aware load balancing is required if you terminate QUIC behind L4 balancers that only hash 4-tuples — otherwise a migration or a CID change lands on the wrong machine.
+Handshake time, 0-RTT accept rate, UDP block rate from clients, CPU per GB (encryption plus userspace), and tail latency under loss. Packet coalescing and GSO/GRO offloads matter at load-balancer NICs. Connection ID-aware load balancing is required if you terminate QUIC behind L4 balancers that only hash 4-tuples: otherwise a migration or a CID change lands on the wrong machine.
 
 QUIC is not "UDP is faster." UDP has no magic. QUIC is a transport that could evolve because it is encrypted and userspace. If your traffic is long-lived, in-DC, and already on well-tuned TCP, the win may be small. If your users are on lossy mobile networks and you still do three round trips before the first byte of HTML, the paper's motivation is your dashboard.
 

@@ -12,11 +12,11 @@ tags:
   - Backend
 ---
 
-Streaming isn't optional polish for an LLM product — it's the difference between a response that feels instant and one that feels broken, because generation genuinely takes seconds for anything beyond a short answer, and a blank loading spinner for five seconds reads as a hang. But streaming touches more of the stack than people expect: the model call, the backend transport, and the frontend rendering all need to cooperate.
+Streaming isn't optional polish for an LLM product. It's the difference between a response that feels instant and one that feels broken, because generation genuinely takes seconds for anything beyond a short answer, and a blank loading spinner for five seconds reads as a hang. But streaming touches more of the stack than people expect: the model call, the backend transport, and the frontend rendering all need to cooperate.
 
 ## Server-sent events are the default transport, and that's fine
 
-WebSockets get suggested for streaming more often than they're actually needed. For the common case — server pushes tokens to the client, client doesn't need to push data back mid-stream — server-sent events (SSE) are simpler to implement, work through standard HTTP infrastructure without special proxy configuration, and reconnect automatically in most client implementations. Reach for WebSockets only when you genuinely need bidirectional communication mid-stream, like a voice interface or collaborative editing alongside the LLM output.
+WebSockets get suggested for streaming more often than they're actually needed. For the common case (server pushes tokens to the client, client doesn't need to push data back mid-stream) server-sent events (SSE) are simpler to implement, work through standard HTTP infrastructure without special proxy configuration, and reconnect automatically in most client implementations. Reach for WebSockets only when you genuinely need bidirectional communication mid-stream, like a voice interface or collaborative editing alongside the LLM output.
 
 ```python
 from fastapi import FastAPI
@@ -36,7 +36,7 @@ async def chat(request: ChatRequest):
 
 ## Buffer at the right granularity, not token by token
 
-Forwarding every individual token to the client the instant it arrives sounds ideal but creates unnecessary network overhead and, on the frontend, choppy rendering if tokens arrive at uneven intervals. A small server-side buffer — flush every N milliseconds or every complete word/sentence boundary rather than every token — smooths the perceived rendering without adding meaningful latency, since the buffering window is well under what a human notices as delay.
+Forwarding every individual token to the client the instant it arrives sounds ideal but creates unnecessary network overhead and, on the frontend, choppy rendering if tokens arrive at uneven intervals. A small server-side buffer (flush every N milliseconds or every complete word/sentence boundary rather than every token) smooths the perceived rendering without adding meaningful latency, since the buffering window is well under what a human notices as delay.
 
 ## Structured output and streaming are in tension
 
@@ -52,7 +52,7 @@ function renderPartialResults(partialJson: string) {
 
 ## Tool calls mid-stream break the simple model
 
-When a response involves a tool call partway through generation — the model streams some text, pauses to call a tool, then continues — your frontend needs distinct event types for text deltas, tool-call-started, tool-call-result, and continuation, rather than treating the whole thing as one undifferentiated text stream. Design the event schema up front to carry a `type` field, not just raw text chunks, so the frontend can render tool activity ("looking up your order...") distinctly from the model's prose.
+When a response involves a tool call partway through generation (the model streams some text, pauses to call a tool, then continues) your frontend needs distinct event types for text deltas, tool-call-started, tool-call-result, and continuation, rather than treating the whole thing as one undifferentiated text stream. Design the event schema up front to carry a `type` field, not just raw text chunks, so the frontend can render tool activity ("looking up your order...") distinctly from the model's prose.
 
 ```json
 {"type": "text_delta", "text": "Let me check that for you."}
@@ -63,7 +63,7 @@ When a response involves a tool call partway through generation — the model st
 
 ## Handle disconnection and cancellation explicitly
 
-Users close tabs and click stop buttons mid-generation, and if the backend doesn't handle this, you keep paying for and generating tokens nobody will see. Wire client disconnection (SSE connection close) and an explicit stop action to actually cancel the upstream model call, not just stop forwarding data to a client that's no longer listening — otherwise your cost scales with abandoned requests, which on a chat-heavy product is a larger fraction of traffic than it sounds like.
+Users close tabs and click stop buttons mid-generation, and if the backend doesn't handle this, you keep paying for and generating tokens nobody will see. Wire client disconnection (SSE connection close) and an explicit stop action to actually cancel the upstream model call, not just stop forwarding data to a client that's no longer listening: otherwise your cost scales with abandoned requests, which on a chat-heavy product is a larger fraction of traffic than it sounds like.
 
 ## A worked failure mode
 

@@ -12,7 +12,7 @@ tags:
   - Systems Programming
 ---
 
-Most companies scaling a real-time messaging system reach for more servers behind a load balancer and call it a day. WhatsApp's infrastructure team took a different route for a long stretch of the company's history: run FreeBSD, an operating system most of the industry had moved past in favor of Linux, and push kernel-level tuning as far as it would go so that each individual server could hold as many simultaneous connections as physically possible. The reasoning was pragmatic rather than ideological — with a tiny operations team relative to WhatsApp's user base, fewer, more heavily loaded machines meant less infrastructure to manage, patch, and monitor.
+Most companies scaling a real-time messaging system reach for more servers behind a load balancer and call it a day. WhatsApp's infrastructure team took a different route for a long stretch of the company's history: run FreeBSD, an operating system most of the industry had moved past in favor of Linux, and push kernel-level tuning as far as it would go so that each individual server could hold as many simultaneous connections as physically possible. The reasoning was pragmatic rather than ideological, with a tiny operations team relative to WhatsApp's user base, fewer, more heavily loaded machines meant less infrastructure to manage, patch, and monitor.
 
 ## Squeezing more connections out of each box
 
@@ -25,15 +25,15 @@ kern.ipc.maxsockets
 net.inet.tcp.sendspace / recvspace
 ```
 
-FreeBSD was chosen in part because its cleaner, more approachable kernel source and networking stack made this kind of deep customization more tractable for a small team than an equivalent effort might have been elsewhere, and because the team had existing expertise with it. That familiarity mattered — deep kernel tuning is a multiplier on whatever operating system a team already understands well, not a reason to switch platforms cold.
+FreeBSD was chosen in part because its cleaner, more approachable kernel source and networking stack made this kind of deep customization more tractable for a small team than an equivalent effort might have been elsewhere, and because the team had existing expertise with it. That familiarity mattered: deep kernel tuning is a multiplier on whatever operating system a team already understands well, not a reason to switch platforms cold.
 
 ## Erlang on top, tuned kernel underneath
 
-The connection-handling and message-routing logic itself ran on Erlang and the BEAM virtual machine, chosen for its lightweight process model and built-in fault tolerance — each connected user could be represented by a cheap, isolated Erlang process without the memory and scheduling overhead a thread-per-connection model would impose at the same density. But Erlang's process model only pays off fully if the operating system underneath it can actually sustain the socket count and I/O throughput those processes need; the kernel tuning work was what let the application-level design realize its theoretical density rather than hitting an OS ceiling first.
+The connection-handling and message-routing logic itself ran on Erlang and the BEAM virtual machine, chosen for its lightweight process model and built-in fault tolerance, each connected user could be represented by a cheap, isolated Erlang process without the memory and scheduling overhead a thread-per-connection model would impose at the same density. But Erlang's process model only pays off fully if the operating system underneath it can actually sustain the socket count and I/O throughput those processes need; the kernel tuning work was what let the application-level design realize its theoretical density rather than hitting an OS ceiling first.
 
 ## Fewer machines, less to operate
 
-The payoff of this approach showed up less in a single benchmark number and more in operational simplicity: with each server able to hold a very large number of concurrent connections, WhatsApp needed a strikingly small fleet relative to its user count, which in turn meant a strikingly small operations team could keep it running. Every layer of the stack — kernel, virtual machine, application — was tuned in service of that one organizational constraint, rather than each layer being optimized independently against its own local metric.
+The payoff of this approach showed up less in a single benchmark number and more in operational simplicity: with each server able to hold a very large number of concurrent connections, WhatsApp needed a strikingly small fleet relative to its user count, which in turn meant a strikingly small operations team could keep it running. Every layer of the stack (kernel, virtual machine, application) was tuned in service of that one organizational constraint, rather than each layer being optimized independently against its own local metric.
 
 ## What a mid-size team can steal from kernel tuning
 

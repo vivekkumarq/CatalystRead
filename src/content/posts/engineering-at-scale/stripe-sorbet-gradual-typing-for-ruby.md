@@ -12,15 +12,15 @@ tags:
   - Developer Tools
 ---
 
-Stripe's core API and much of its backend were built in Ruby, a language chosen partly for developer productivity in the company's early years. That same productivity-focused dynamism became a liability as the codebase and engineering team grew into the millions of lines and hundreds of engineers: Ruby's dynamic typing meant a lot of classes of bugs — calling a method that doesn't exist on an object, passing the wrong type of argument — were only caught at runtime, sometimes in production, rather than before code ever shipped. For a payments company, a runtime error in the wrong code path isn't a minor inconvenience.
+Stripe's core API and much of its backend were built in Ruby, a language chosen partly for developer productivity in the company's early years. That same productivity-focused dynamism became a liability as the codebase and engineering team grew into the millions of lines and hundreds of engineers: Ruby's dynamic typing meant a lot of classes of bugs (calling a method that doesn't exist on an object, passing the wrong type of argument) were only caught at runtime, sometimes in production, rather than before code ever shipped. For a payments company, a runtime error in the wrong code path isn't a minor inconvenience.
 
 ## Why a rewrite wasn't the answer
 
-The obvious alternative — rewrite the codebase in a statically typed language — wasn't realistic for a company with a large, continuously evolving Ruby codebase supporting a live business. A rewrite of that scale would take years, freeze feature velocity, and introduce enormous risk of its own, all to solve a problem that a well-designed tool could address without touching most of the existing code at all. Stripe's engineering team instead built Sorbet, a type checker for Ruby that let existing code keep running unchanged while gradually adding type annotations where they provided the most value.
+The obvious alternative (rewrite the codebase in a statically typed language) wasn't realistic for a company with a large, continuously evolving Ruby codebase supporting a live business. A rewrite of that scale would take years, freeze feature velocity, and introduce enormous risk of its own, all to solve a problem that a well-designed tool could address without touching most of the existing code at all. Stripe's engineering team instead built Sorbet, a type checker for Ruby that let existing code keep running unchanged while gradually adding type annotations where they provided the most value.
 
 ## Gradual typing as the adoption strategy
 
-Sorbet's central design choice was gradual typing: files and methods can be typed incrementally, at whatever level of strictness a team is ready for, rather than requiring the entire codebase to be fully typed before getting any benefit. A file could start completely untyped, move to a level where Sorbet checks it opportunistically, and eventually reach full strict typing, all without other, unrelated files needing to change at the same pace. This meant Stripe could start getting real value — catching a meaningful class of bugs at development time instead of runtime — from the parts of the codebase engineers chose to type first, typically the most critical or most bug-prone code, without blocking on a company-wide migration finishing first.
+Sorbet's central design choice was gradual typing: files and methods can be typed incrementally, at whatever level of strictness a team is ready for, rather than requiring the entire codebase to be fully typed before getting any benefit. A file could start completely untyped, move to a level where Sorbet checks it opportunistically, and eventually reach full strict typing, all without other, unrelated files needing to change at the same pace. This meant Stripe could start getting real value (catching a meaningful class of bugs at development time instead of runtime) from the parts of the codebase engineers chose to type first, typically the most critical or most bug-prone code, without blocking on a company-wide migration finishing first.
 
 ```ruby
 # typed: strict
@@ -42,7 +42,7 @@ The concrete failure mode is `T.untyped` at the kernel of charging, which makes 
 
 ## What you can borrow
 
-- When a language or platform limitation is causing real bugs, a rewrite is rarely the first thing worth reaching for — a tool that layers safety onto the existing codebase can deliver most of the benefit with a fraction of the risk and time.
+- When a language or platform limitation is causing real bugs, a rewrite is rarely the first thing worth reaching for. A tool that layers safety onto the existing codebase can deliver most of the benefit with a fraction of the risk and time.
 - Gradual, opt-in adoption lets teams get value from the highest-priority parts of a codebase immediately, instead of blocking any benefit on a full migration completing first.
-- Tooling that's slow enough to disrupt an engineer's flow gets bypassed in practice, however good it is in principle — invest in speed as a first-class requirement, not an afterthought.
-- Building an internal tool is worth open sourcing when your problem — dynamic language safety at scale, in this case — is shared widely enough that the maintenance cost gets spread across a broader community.
+- Tooling that's slow enough to disrupt an engineer's flow gets bypassed in practice, however good it is in principle: invest in speed as a first-class requirement, not an afterthought.
+- Building an internal tool is worth open sourcing when your problem (dynamic language safety at scale, in this case) is shared widely enough that the maintenance cost gets spread across a broader community.

@@ -47,7 +47,7 @@ You concat encoder map of size 64 with decoder map of size 62 after a valid conv
 
 ## 3D and anisotropic medical volumes
 
-A 2D U-Net on axial slices cannot use z-context; a 3D U-Net eats VRAM. Patch-based 3D with overlap is the usual compromise. Anisotropic spacing (thick slices) means a cubic kernel is the wrong physical prior — resample or use anisotropic kernels. Ronneberger et al. assumed reasonably isotropic 2D microscopy. If you ignore spacing, dice can look fine while clinical distances are off. Record voxel size in the dataset class, not in a comment.
+A 2D U-Net on axial slices cannot use z-context; a 3D U-Net eats VRAM. Patch-based 3D with overlap is the usual compromise. Anisotropic spacing (thick slices) means a cubic kernel is the wrong physical prior: resample or use anisotropic kernels. Ronneberger et al. assumed reasonably isotropic 2D microscopy. If you ignore spacing, dice can look fine while clinical distances are off. Record voxel size in the dataset class, not in a comment.
 
 
 Class weights belong next to the dice term. If a rare lesion is 0.1% of pixels, unweighted CE will look excellent. Report per-class dice on a held-out site (different scanner), not only a random slice split from one hospital.
@@ -58,4 +58,4 @@ Class weights belong next to the dice term. If a rare lesion is 0.1% of pixels, 
 - Keep a context halo at inference; tile with overlap on gigapixel inputs.
 - Augment aggressively when labels are scarce; the paper's deformations are a hint, not a museum piece.
 - Choose a loss that cares about the rare foreground.
-- Do not use a U-Net for a 20-way image *label* when a classifier is enough — it is a dense-prediction tool.
+- Do not use a U-Net for a 20-way image *label* when a classifier is enough. It is a dense-prediction tool.

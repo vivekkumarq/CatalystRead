@@ -1,7 +1,7 @@
 ---
 title: "XSS Prevention in Modern Frameworks"
 slug: "xss-prevention-modern-frameworks"
-description: "React, Vue, and Angular auto-escape by default, but every one of them has an escape hatch that reintroduces XSS — here's where those hatches hide."
+description: "React, Vue, and Angular auto-escape by default, but every one of them has an escape hatch that reintroduces XSS, here's where those hatches hide."
 publishedAt: "2024-09-09"
 updatedAt: "2026-09-16"
 category: "Security"
@@ -12,7 +12,7 @@ tags:
   - Frontend
 ---
 
-A lot of teams have quietly stopped thinking about cross-site scripting because their framework auto-escapes template output by default. That confidence is mostly earned — React, Vue, and Angular all treat interpolated strings as text, not markup, unless you explicitly ask them not to. The risk that remains isn't the framework failing at its job; it's the handful of APIs that exist specifically to opt out of that protection, used without anyone stopping to ask why.
+A lot of teams have quietly stopped thinking about cross-site scripting because their framework auto-escapes template output by default. That confidence is mostly earned: React, Vue, and Angular all treat interpolated strings as text, not markup, unless you explicitly ask them not to. The risk that remains isn't the framework failing at its job; it's the handful of APIs that exist specifically to opt out of that protection, used without anyone stopping to ask why.
 
 ## Where the escape hatches live
 
@@ -24,7 +24,7 @@ Every major framework ships an API for rendering raw HTML, and every one of them
 <div dangerouslySetInnerHTML={{ __html: comment.body }} />
 ```
 
-The pattern that gets teams in trouble isn't using these APIs for trusted, developer-authored content — it's reaching for them because a CMS or a markdown renderer returns HTML and it's the fastest way to display it. The moment that HTML includes anything derived from user input, upstream — a blog comment, a user's bio, a support ticket description — you have a stored XSS vector. Sanitize the string with a dedicated library like DOMPurify immediately before it hits the raw-HTML API, not somewhere upstream where a later refactor can silently drop the step.
+The pattern that gets teams in trouble isn't using these APIs for trusted, developer-authored content. It's reaching for them because a CMS or a markdown renderer returns HTML and it's the fastest way to display it. The moment that HTML includes anything derived from user input, upstream (a blog comment, a user's bio, a support ticket description) you have a stored XSS vector. Sanitize the string with a dedicated library like DOMPurify immediately before it hits the raw-HTML API, not somewhere upstream where a later refactor can silently drop the step.
 
 ## The vectors auto-escaping doesn't cover
 
@@ -47,7 +47,7 @@ Escaping and sanitization are the primary defense, but they rely on every develo
 Content-Security-Policy: script-src 'self'; object-src 'none'; base-uri 'self';
 ```
 
-Start with report-only mode, since a real application will have violations you don't expect — inline event handlers, third-party widgets, analytics snippets — and you want visibility into those before you start blocking traffic. Once the report queue is quiet, flip to enforcing mode. CSP won't catch everything, and it's not a substitute for sanitizing input, but it's the layer that survives the next time someone new to the codebase reaches for the raw-HTML escape hatch without knowing why it's dangerous.
+Start with report-only mode, since a real application will have violations you don't expect (inline event handlers, third-party widgets, analytics snippets) and you want visibility into those before you start blocking traffic. Once the report queue is quiet, flip to enforcing mode. CSP won't catch everything, and it's not a substitute for sanitizing input, but it's the layer that survives the next time someone new to the codebase reaches for the raw-HTML escape hatch without knowing why it's dangerous.
 
 ## A worked failure mode
 
@@ -57,5 +57,5 @@ React is used so XSS is "impossible," then `dangerouslySetInnerHTML` renders CMS
 
 A sanitizer is the wrong tool if you can use text content. Frameworks are the wrong excuse to skip CSP. Do not write HTML concatenations in 2026. Stay in default encoding; sanitize only with a policy you test.
 
-A second, quieter failure is operational: the idea is copied from a talk into a path that has no rollback, no owner, and no metric that would show the invariant breaking. For "XSS Prevention in Modern Frameworks", that usually means a Friday deploy with production as the first realistic test. Write down the user-visible symptom, the invariant, and the revert before you scale the pattern. If revert is a data rewrite, you do not have a revert—you have a project. Practice the failure in staging with production-sized data at least once, or you will practice it on customers.
+A second, quieter failure is operational: the idea is copied from a talk into a path that has no rollback, no owner, and no metric that would show the invariant breaking. For "XSS Prevention in Modern Frameworks", that usually means a Friday deploy with production as the first realistic test. Write down the user-visible symptom, the invariant, and the revert before you scale the pattern. If revert is a data rewrite, you do not have a revert. You have a project. Practice the failure in staging with production-sized data at least once, or you will practice it on customers.
 If a dry-run in staging with production-like volume does not reproduce the benefit, do not scale the idea on a hope and a dashboard. Ship the smaller version that you can revert in one deploy.

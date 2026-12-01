@@ -53,7 +53,7 @@ Log thought (redacted), action name, arguments, observation hash, and latency pe
 
 ## What you can borrow
 
-- Structure agent turns as thought, typed action, environment observation — never model-written observations.
+- Structure agent turns as thought, typed action, environment observation, never model-written observations.
 - Put a step budget and a parser in the host, not in the prompt.
 - Freeze or record tools for eval; live search is not a unit test.
 - Prefer schema tool calls in production; keep ReAct as the mental model.

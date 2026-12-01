@@ -23,7 +23,7 @@ GraalVM is several products in one installer: a JDK with the Graal JIT, Native I
 
 ## Polyglot is an embedding API
 
-`Context.newBuilder().allowAllAccess(false).build()` is the difference between a scripting feature and a remote code execution product. Guest code can be given `IO`, native access, or host object bindings. Each permission you enable is an attack surface. Treat untrusted guest scripts like you treat `eval` on a server — usually do not.
+`Context.newBuilder().allowAllAccess(false).build()` is the difference between a scripting feature and a remote code execution product. Guest code can be given `IO`, native access, or host object bindings. Each permission you enable is an attack surface. Treat untrusted guest scripts like you treat `eval` on a server, usually do not.
 
 ```java
 try (Context ctx = Context.newBuilder("js")

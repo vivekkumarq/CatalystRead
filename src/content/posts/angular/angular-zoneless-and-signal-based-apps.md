@@ -12,7 +12,7 @@ tags:
   - Performance
 ---
 
-Zone.js patched timers, promises, and DOM events so Angular could run change detection after *anything* async. That made demos easy and production profiles noisy: a third-party widget's `setInterval` could scan a large component tree. Zoneless mode drops the monkey-patch. Updates propagate because you used signals, `OnPush` + `markForCheck`, or an explicit notification — not because a zone microtask ran.
+Zone.js patched timers, promises, and DOM events so Angular could run change detection after *anything* async. That made demos easy and production profiles noisy: a third-party widget's `setInterval` could scan a large component tree. Zoneless mode drops the monkey-patch. Updates propagate because you used signals, `OnPush` + `markForCheck`, or an explicit notification, not because a zone microtask ran.
 
 ## What actually marks a view dirty
 
@@ -64,7 +64,7 @@ For an RxJS websocket, `toSignal(messages$, { initialValue: null })` is the brid
 
 ## Failure modes
 
-Third-party charts that update canvas from their own timers will look "fine" while Angular bindings next to them are stale — two clocks. Tests that `tick()` and assert DOM without `whenStable` flap. Mixing Default and OnPush parents can hide a zoneless miss until you promote the parent. `markForCheck` called from outside NgZone used to work because Zone patched the event; zoneless needs an Angular-aware notification.
+Third-party charts that update canvas from their own timers will look "fine" while Angular bindings next to them are stale: two clocks. Tests that `tick()` and assert DOM without `whenStable` flap. Mixing Default and OnPush parents can hide a zoneless miss until you promote the parent. `markForCheck` called from outside NgZone used to work because Zone patched the event; zoneless needs an Angular-aware notification.
 
 `effect()` that writes a signal unconditionally creates a loop. `untracked` exists for a reason.
 

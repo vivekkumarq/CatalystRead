@@ -1,7 +1,7 @@
 ---
 title: "The C4 Model: Four Zoom Levels Beats a 200-Box Visio"
 slug: "c4-model-architecture-diagrams"
-description: "Simon Brown's C4: Context, Container, Component, Code — what to draw for onboarding, and what to leave in the IDE."
+description: "Simon Brown's C4: Context, Container, Component, Code, what to draw for onboarding, and what to leave in the IDE."
 publishedAt: "2026-09-03"
 category: "Software Engineering"
 tags:
@@ -19,11 +19,11 @@ sources:
     url: "https://softwarearchitecturefordevelopers.com/"
 ---
 
-Architecture diagrams fail by mixing **zoom levels**: a box is a company, a JVM, and a class. **C4** (Simon Brown) fixes the zoom. **Level 1 Context**: your system and the people/systems around it. **Level 2 Container**: deployable/runnable units (SPA, API, database, queue). **Level 3 Component**: major modules inside one container. **Level 4 Code**: classes — usually skip this; the IDE is better.
+Architecture diagrams fail by mixing **zoom levels**: a box is a company, a JVM, and a class. **C4** (Simon Brown) fixes the zoom. **Level 1 Context**: your system and the people/systems around it. **Level 2 Container**: deployable/runnable units (SPA, API, database, queue). **Level 3 Component**: major modules inside one container. **Level 4 Code**: classes, usually skip this; the IDE is better.
 
 ## What a container is
 
-Not Docker-only. A container is a **process or store** you deploy or operate: a Spring Boot app, a mobile client, Redis, S3. Lines are **relationships with protocol and purpose** ("HTTPS/JSON, places orders"), not just arrows. C4-PlantUML and Structurizr generate diagrams from a model so the diagram does not rot independently — still a risk if nobody updates the model.
+Not Docker-only. A container is a **process or store** you deploy or operate: a Spring Boot app, a mobile client, Redis, S3. Lines are **relationships with protocol and purpose** ("HTTPS/JSON, places orders"), not just arrows. C4-PlantUML and Structurizr generate diagrams from a model so the diagram does not rot independently: still a risk if nobody updates the model.
 
 ```text
 Person Customer → [Web App] → [Orders API] → [(PostgreSQL)]

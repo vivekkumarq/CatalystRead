@@ -1,7 +1,7 @@
 ---
 title: "GitLab Shared Runners: Fair CI Capacity, and the Cache That Lies"
 slug: "gitlab-ci-shared-runners-and-caching"
-description: "How GitLab.com scaled CI with shared runners, isolation, and caching — and why a cache hit that skips a compile can still ship the wrong artifact."
+description: "How GitLab.com scaled CI with shared runners, isolation, and caching, and why a cache hit that skips a compile can still ship the wrong artifact."
 publishedAt: "2026-09-16"
 updatedAt: "2026-09-16"
 category: "GitLab"
@@ -35,7 +35,7 @@ Distributed caches on S3-compatible storage are how shared runners on ephemeral 
 
 ## Failure modes of shared CI
 
-The concrete failure is a cache key that does not include the compiler version or a base image digest, so a runner image rollout "does nothing" while binaries change. Another is jobs that `pull` cache, never `push`, because the job failed after the build but before the cache upload — every pipeline is cold. Mid-size steal: define cache policy (pull-push, push only on default branch), make keys complete, and never use cache as the promotion path.
+The concrete failure is a cache key that does not include the compiler version or a base image digest, so a runner image rollout "does nothing" while binaries change. Another is jobs that `pull` cache, never `push`, because the job failed after the build but before the cache upload. Every pipeline is cold. Mid-size steal: define cache policy (pull-push, push only on default branch), make keys complete, and never use cache as the promotion path.
 
 Operational gotcha: Docker-in-Docker on shared runners with a shared `/var/run/docker.sock` is not isolation. If you must build images, use a user namespace, Kaniko, BuildKit in a dedicated executor, or a separate trusted runner pool. Logs that print secrets from `set -x` in bash are a CI feature used as a credential scanner by attackers. Masked variables help only if you never encode them. Autoscaling that scales to zero is great until the cold start is longer than the job; keep a warm pool for the default image. If you run GitLab internally, do not give every group the same untagged shared runner with sudo. Tags and protected runners for protected branches exist so a fork MR cannot use the prod deploy token.
 

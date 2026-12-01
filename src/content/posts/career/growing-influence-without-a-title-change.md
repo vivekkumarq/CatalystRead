@@ -22,7 +22,7 @@ Write down the user of the work. "Platform team" is not a user. "Checkout on-cal
 
 ## Leave an artifact, not a meeting
 
-Meetings evaporate. A one-page diagnosis, a runbook, a reference implementation, a decision record — those get copied. Spend the last 20% of a project on making the artifact usable without you in the room: glossary, failure modes, how to extend it, how to tell it is broken.
+Meetings evaporate. A one-page diagnosis, a runbook, a reference implementation, a decision record. Those get copied. Spend the last 20% of a project on making the artifact usable without you in the room: glossary, failure modes, how to extend it, how to tell it is broken.
 
 Review other teams' designs when asked, and be specific. "Looks good" does not travel. "This retry will double traffic to billing on a 502; here is the budget" does.
 
@@ -58,7 +58,7 @@ The artifact is the note plus a tiny reference implementation of the key header,
 
 ## When not to push for influence
 
-When you are still ramping and do not yet know which problems are real. When the team is in a Sev-1. When “influence” would mean overriding a team that has a written decision you simply dislike — write a dissent, do not campaign in Slack. When the work only massages your promotion packet and does not change user or operator outcomes.
+When you are still ramping and do not yet know which problems are real. When the team is in a Sev-1. When “influence” would mean overriding a team that has a written decision you simply dislike: write a dissent, do not campaign in Slack. When the work only massages your promotion packet and does not change user or operator outcomes.
 
 ## Review checklist
 

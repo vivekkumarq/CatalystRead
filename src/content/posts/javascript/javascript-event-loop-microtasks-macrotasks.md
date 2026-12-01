@@ -22,7 +22,7 @@ JavaScript is single-threaded, so there's one call stack. When the stack empties
 - **Microtask queue**: promise `.then`/`.catch`/`.finally` callbacks, `queueMicrotask()`, and `async/await` continuations (an `await` is sugar for a `.then`).
 - **Macrotask queue**: `setTimeout`, `setInterval`, `setImmediate` (Node only), I/O callbacks, and UI events in the browser.
 
-The rule that actually matters: after every single macrotask finishes, the runtime drains the *entire* microtask queue — including any new microtasks scheduled while draining — before touching the next macrotask. Microtasks don't get one pass; they get exhausted.
+The rule that actually matters: after every single macrotask finishes, the runtime drains the *entire* microtask queue (including any new microtasks scheduled while draining) before touching the next macrotask. Microtasks don't get one pass; they get exhausted.
 
 ```javascript
 console.log('start');
@@ -82,9 +82,9 @@ Both functions run synchronously up to their first `await`, then queue their con
 
 ## Node vs the browser
 
-Node's loop has more phases than the browser (timers, pending callbacks, poll, check, close callbacks), and `process.nextTick()` runs even before the microtask queue on each phase transition — it has higher priority than promises. If you're debugging ordering issues in Node and only reasoning about promises vs `setTimeout`, you're missing a queue. `setImmediate` also behaves differently from `setTimeout(fn, 0)`: inside an I/O callback, `setImmediate` is guaranteed to run before any timer, which is the opposite of what intuition suggests from the name.
+Node's loop has more phases than the browser (timers, pending callbacks, poll, check, close callbacks), and `process.nextTick()` runs even before the microtask queue on each phase transition. It has higher priority than promises. If you're debugging ordering issues in Node and only reasoning about promises vs `setTimeout`, you're missing a queue. `setImmediate` also behaves differently from `setTimeout(fn, 0)`: inside an I/O callback, `setImmediate` is guaranteed to run before any timer, which is the opposite of what intuition suggests from the name.
 
-If you're chasing an ordering bug, the fastest way to build the right mental model is to actually log at every boundary — call stack, microtask drain, macrotask pickup — rather than guessing from the API names.
+If you're chasing an ordering bug, the fastest way to build the right mental model is to actually log at every boundary (call stack, microtask drain, macrotask pickup) rather than guessing from the API names.
 
 ## A worked failure mode
 
@@ -92,6 +92,6 @@ A `Promise.then` chain starves rendering because it never yields to macrotasks; 
 
 ## When this is the wrong tool
 
-Event-loop trivia is the wrong tool to fix a 200ms JSON parse—move it off the main thread. Do not `await` in a loop to "be nice" without measuring. Learn the loop to debug ordering, not to write puzzles.
+Event-loop trivia is the wrong tool to fix a 200ms JSON parse: move it off the main thread. Do not `await` in a loop to "be nice" without measuring. Learn the loop to debug ordering, not to write puzzles.
 
 Copy-paste from an internal success is still a failure mode. The last team had different traffic, a different datastore, and six months of scars. "The Event Loop, Microtasks, and Macrotasks, Explained Properly" should be adopted with the scars attached: the dashboard they wished they had, the migration they feared, the incident that made the rule. If those artifacts are missing, you are adopting a slide. Spend a day interviewing the last on-call before you spend a quarter implementing their diagram.

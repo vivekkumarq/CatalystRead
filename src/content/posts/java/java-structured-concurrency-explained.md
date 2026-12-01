@@ -41,7 +41,7 @@ Shutdown policies matter: wait for all, race for the first success, cancel on fi
 
 ## What it does not do
 
-It does not replace reactive streams for millions of in-flight events. It does not magically timeout; you still combine with `joinUntil` / deadline APIs as they stabilize in the JDK you actually run. It does not fix thread-locals that leak across virtual threads — use scoped values (the companion JEP) when you need request context.
+It does not replace reactive streams for millions of in-flight events. It does not magically timeout; you still combine with `joinUntil` / deadline APIs as they stabilize in the JDK you actually run. It does not fix thread-locals that leak across virtual threads: use scoped values (the companion JEP) when you need request context.
 
 Preview APIs move. Pin your language level and read the JEP for the JDK you ship, not a blog from two previews ago. The design center has been stable: treat threads like stack frames that can run in parallel, with the same discipline you already use for sockets in try-with-resources.
 
@@ -87,4 +87,4 @@ Sibling tasks are spawned with structured concurrency, but one task is an unboun
 
 Structured concurrency is the wrong tool for a background daemon that should outlive the request. It is not a magic speedup. Use it for concurrent request-scoped work with clear cancellation.
 
-A worked anti-pattern: the team ships the architecture, then staffs it like a toy. "Java Structured Concurrency: Threads as a Tree, Not a Bag of Futures" needs boring operations—backups, timeouts, ownership, and a budget for the tax the idea always charges (compaction, replay, dual writes, extra latency, extra types). Unstaffed taxes come due at 2am. Put the tax in the design doc's cost section. If leadership wants the benefit without the tax, the honest answer is a smaller idea, not a heroic on-call rotation.
+A worked anti-pattern: the team ships the architecture, then staffs it like a toy. "Java Structured Concurrency: Threads as a Tree, Not a Bag of Futures" needs boring operations, backups, timeouts, ownership, and a budget for the tax the idea always charges (compaction, replay, dual writes, extra latency, extra types). Unstaffed taxes come due at 2am. Put the tax in the design doc's cost section. If leadership wants the benefit without the tax, the honest answer is a smaller idea, not a heroic on-call rotation.

@@ -1,7 +1,7 @@
 ---
 title: "useEffect Pitfalls and What to Reach for Instead"
 slug: "react-useeffect-pitfalls-and-alternatives"
-description: "Most useEffect bugs come from using it as a general-purpose lifecycle hook. Here's how to tell when you actually need it — and when you don't."
+description: "Most useEffect bugs come from using it as a general-purpose lifecycle hook. Here's how to tell when you actually need it, and when you don't."
 publishedAt: "2026-01-22"
 updatedAt: "2026-09-16"
 category: "React"
@@ -12,7 +12,7 @@ tags:
   - Frontend Engineering
 ---
 
-`useEffect` is the hook that gets reached for by default and misused most often, largely because early React tutorials framed it as "the place code that isn't rendering goes." That framing is too broad. `useEffect` has one specific job: synchronizing your component with a system outside React — the DOM, a subscription, a network connection, browser storage. Most of the pitfalls come from using it for things that aren't synchronization at all.
+`useEffect` is the hook that gets reached for by default and misused most often, largely because early React tutorials framed it as "the place code that isn't rendering goes." That framing is too broad. `useEffect` has one specific job: synchronizing your component with a system outside React. The DOM, a subscription, a network connection, browser storage. Most of the pitfalls come from using it for things that aren't synchronization at all.
 
 ## Pitfall 1: Deriving State You Already Have
 
@@ -35,7 +35,7 @@ function ProductList({ products, filter }) {
 }
 ```
 
-The first version renders with stale `filtered` on every prop change, then re-renders a moment later with correct data — a visible flash on anything but trivial computations, and a class of bug where `filtered` and `products`/`filter` drift out of sync if some code path updates one but not the other. If the computation is genuinely expensive, wrap the *value*, not an effect, in `useMemo`.
+The first version renders with stale `filtered` on every prop change, then re-renders a moment later with correct data. A visible flash on anything but trivial computations, and a class of bug where `filtered` and `products`/`filter` drift out of sync if some code path updates one but not the other. If the computation is genuinely expensive, wrap the *value*, not an effect, in `useMemo`.
 
 ## Pitfall 2: Resetting State on Prop Change
 
@@ -55,7 +55,7 @@ function Comments({ postId }) {
 <Comments postId={postId} key={postId} />
 ```
 
-Changing the `key` tells React this is conceptually a different component instance, so all state resets automatically — no stale-comments flash, no manual reset call to remember.
+Changing the `key` tells React this is conceptually a different component instance, so all state resets automatically. No stale-comments flash, no manual reset call to remember.
 
 ## Pitfall 3: The Missing Cleanup, and the Race It Creates
 
@@ -98,11 +98,11 @@ function handleSubmit() {
 }
 ```
 
-If you know exactly which event caused a state change, respond to that event directly. Reserve effects for cases where you're reacting to a render, not an action — like syncing a signal from an external source into React state.
+If you know exactly which event caused a state change, respond to that event directly. Reserve effects for cases where you're reacting to a render, not an action, like syncing a signal from an external source into React state.
 
 ## When useEffect Is Genuinely the Right Tool
 
-Subscribing to an external store, setting up a WebSocket connection, manually mutating a non-React DOM node (a `<canvas>`, a third-party map widget), or synchronizing `document.title` with component state — these are cases where React's render output alone can't express the side effect, because it's happening outside React's model entirely:
+Subscribing to an external store, setting up a WebSocket connection, manually mutating a non-React DOM node (a `<canvas>`, a third-party map widget), or synchronizing `document.title` with component state. These are cases where React's render output alone can't express the side effect, because it's happening outside React's model entirely:
 
 ```typescript
 useEffect(() => {
@@ -120,6 +120,6 @@ An effect fetches on `[user]` but also writes to state that changes `user`, loop
 
 ## When this is the wrong tool
 
-`useEffect` is the wrong tool to compute a filtered list—use render. It is the wrong place for business logic that should be an event handler. Use effects for external systems, not for thinking.
+`useEffect` is the wrong tool to compute a filtered list: use render. It is the wrong place for business logic that should be an event handler. Use effects for external systems, not for thinking.
 
 The wrong-tool test is easier with a concrete customer. If a user can lose money, lose access, or see someone else's data when "useEffect Pitfalls and What to Reach for Instead" is slightly misapplied, do not let the pattern ride on defaults. Tighten the API, add an assertion in CI, and refuse silent fallbacks that look like success. Most production failures here are not exotic; they are a missing bound, a missing key, or a missing check that the original paper assumed a careful operator would have.

@@ -22,7 +22,7 @@ Every modern language model you've touched, from code completion tools to transl
 
 ## The problem with recurrent models
 
-RNNs and LSTMs process sequences token by token, carrying a hidden state forward. That's a sequential dependency — you cannot compute step 50 until step 49 finishes. On modern hardware, where you have thousands of parallel cores sitting idle, that's a bad trade. It also means information from early tokens has to survive dozens of hidden-state updates to influence a decision late in the sequence, and in practice it degrades.
+RNNs and LSTMs process sequences token by token, carrying a hidden state forward. That's a sequential dependency. You cannot compute step 50 until step 49 finishes. On modern hardware, where you have thousands of parallel cores sitting idle, that's a bad trade. It also means information from early tokens has to survive dozens of hidden-state updates to influence a decision late in the sequence, and in practice it degrades.
 
 Transformers solve both problems at once. Every token attends to every other token directly, in a single matrix multiplication, with no sequential bottleneck.
 
@@ -43,29 +43,29 @@ def self_attention(X, Wq, Wk, Wv):
     return weights @ V
 ```
 
-The scaling by `sqrt(d_k)` matters more than it looks — without it, dot products grow large as dimensionality increases, softmax saturates, and gradients vanish. This is one of those details that's easy to skip in a from-scratch implementation and then wonder why training stalls.
+The scaling by `sqrt(d_k)` matters more than it looks, without it, dot products grow large as dimensionality increases, softmax saturates, and gradients vanish. This is one of those details that's easy to skip in a from-scratch implementation and then wonder why training stalls.
 
 ## Why multiple heads instead of one
 
-A single attention head learns one notion of "relatedness." Multi-head attention runs several smaller attention operations in parallel, each with its own Q/K/V projections, then concatenates and linearly projects the results. In practice, different heads specialize — some track syntactic dependencies, others track coreference, others attend mostly to adjacent tokens. You get this specialization for free from gradient descent; nobody hand-assigns roles to heads.
+A single attention head learns one notion of "relatedness." Multi-head attention runs several smaller attention operations in parallel, each with its own Q/K/V projections, then concatenates and linearly projects the results. In practice, different heads specialize. Some track syntactic dependencies, others track coreference, others attend mostly to adjacent tokens. You get this specialization for free from gradient descent; nobody hand-assigns roles to heads.
 
 ## Positional encoding: attention has no sense of order
 
-Self-attention treats the input as a set, not a sequence — swap two tokens and the attention weights between all other pairs are unaffected. That's a problem for language, where order carries meaning. The fix is to inject position information directly into the embeddings, either via fixed sinusoidal functions or, more commonly in current architectures, learned or rotary positional embeddings (RoPE), which encode relative position by rotating query and key vectors as a function of their distance apart.
+Self-attention treats the input as a set, not a sequence: swap two tokens and the attention weights between all other pairs are unaffected. That's a problem for language, where order carries meaning. The fix is to inject position information directly into the embeddings, either via fixed sinusoidal functions or, more commonly in current architectures, learned or rotary positional embeddings (RoPE), which encode relative position by rotating query and key vectors as a function of their distance apart.
 
 ## What actually differs between encoder, decoder, and encoder-decoder stacks
 
 | Variant | Attention pattern | Typical use |
 |---|---|---|
-| Encoder-only (BERT-style) | Bidirectional — every token sees every other | Classification, embeddings |
-| Decoder-only (GPT-style) | Causal mask — token i only sees j <= i | Text generation |
+| Encoder-only (BERT-style) | Bidirectional. Every token sees every other | Classification, embeddings |
+| Decoder-only (GPT-style) | Causal mask: token i only sees j <= i | Text generation |
 | Encoder-decoder (T5-style) | Encoder bidirectional, decoder causal + cross-attention | Translation, summarization |
 
-The causal mask in decoder-only models is just an additive matrix of negative infinity above the diagonal, applied before the softmax — it costs almost nothing computationally but is the entire reason these models can be trained to predict the next token without seeing the future.
+The causal mask in decoder-only models is just an additive matrix of negative infinity above the diagonal, applied before the softmax. It costs almost nothing computationally but is the entire reason these models can be trained to predict the next token without seeing the future.
 
 ## Practical implications
 
-If you're fine-tuning rather than building from scratch, the two knobs that matter most day to day are context length (which scales attention cost quadratically, so doubling context roughly quadruples the attention FLOPs) and the number of layers versus heads per layer, which trades depth of reasoning against breadth of parallel relational tracking. Neither is free, and neither is "more is strictly better" — profile before you scale either one.
+If you're fine-tuning rather than building from scratch, the two knobs that matter most day to day are context length (which scales attention cost quadratically, so doubling context roughly quadruples the attention FLOPs) and the number of layers versus heads per layer, which trades depth of reasoning against breadth of parallel relational tracking. Neither is free, and neither is "more is strictly better": profile before you scale either one.
 
 The 2017 paper is short by modern standards and still worth reading end to end. The architecture table, the scaled-dot-product formula, and the argument against recurrence are the parts that aged; later papers (FlashAttention, RoPE, grouped-query attention, mixture-of-experts) are mostly about making that same core cheaper or longer-context, not replacing it.
 

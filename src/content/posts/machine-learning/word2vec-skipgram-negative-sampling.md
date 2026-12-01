@@ -21,7 +21,7 @@ sources:
     url: "https://arxiv.org/abs/1310.4546"
 ---
 
-Count-based co-occurrence matrices were already a thing. word2vec made the same linguistic bet — words in similar contexts have similar meaning — cheap enough to train on a news crawl overnight, and then showed that vector arithmetic sometimes captured analogies. That combination, not the existence of vectors, is why every later embedding model inherited the "map tokens to a space where nearby means related" product intuition.
+Count-based co-occurrence matrices were already a thing. word2vec made the same linguistic bet (words in similar contexts have similar meaning) cheap enough to train on a news crawl overnight, and then showed that vector arithmetic sometimes captured analogies. That combination, not the existence of vectors, is why every later embedding model inherited the "map tokens to a space where nearby means related" product intuition.
 
 ## Skip-gram versus CBOW
 

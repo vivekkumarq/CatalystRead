@@ -43,7 +43,7 @@ The paper is honest that graph skew exists: a celebrity vertex with millions of 
 
 ## What to steal if you are not Google in 2010
 
-If you run GraphX, Giraph, or a custom streaming graph, you are still in Pregel's family when you have: partitioned vertex state, message passing, and a barrier or an explicit async substitute. If you instead join edge tables in a warehouse every night, you are back in the MapReduce cost model Pregel was designed to escape — which is fine for graphs that fit in a few shuffle stages and terrible for 50-iteration PageRank.
+If you run GraphX, Giraph, or a custom streaming graph, you are still in Pregel's family when you have: partitioned vertex state, message passing, and a barrier or an explicit async substitute. If you instead join edge tables in a warehouse every night, you are back in the MapReduce cost model Pregel was designed to escape, which is fine for graphs that fit in a few shuffle stages and terrible for 50-iteration PageRank.
 
 Do not implement Pregel because a design interview mentioned it. Implement a vertex-centric loop when the working set is the graph itself and iteration count is high. Keep combiners in mind whenever you would otherwise send millions of additive updates. Budget for checkpoint I/O; a cluster that cannot snapshot between supersteps cannot recover, and "we'll just rerun" on a 4-hour job is how batch windows slip.
 

@@ -51,7 +51,7 @@ Where they do not: wrapping every DTO field. You will fight every library that e
 
 ## Runtime is still structural
 
-After compile, `UserId` is a string. `JSON.stringify`, Redis, and Postgres will not preserve the brand. Boundary modules — HTTP handlers, queue consumers — are where you parse and brand. Interior functions can assume the invariant.
+After compile, `UserId` is a string. `JSON.stringify`, Redis, and Postgres will not preserve the brand. Boundary modules (HTTP handlers, queue consumers) are where you parse and brand. Interior functions can assume the invariant.
 
 Libraries like `zod` can output branded types from a schema so the parse function is the only cast. That pairing (schema + brand) is stronger than brands alone, because invalid strings never enter the typed interior.
 
@@ -70,7 +70,7 @@ function asCents(n: number): Cents {
 
 A test that `transfer(userId, accountId, 10.5)` fails to compile is the payoff. At runtime, a Fastify preValidation hook runs `asAccountId` on params. Interior ledger code never sees raw strings.
 
-For secrets, `type Redacted = string & { readonly [SecretBrand]: "redacted" }` plus a `toLog(): string` that returns `***` prevents accidental interpolation in `console.log` if you only log via that helper — remember the brand itself will not stop `String(secret)`.
+For secrets, `type Redacted = string & { readonly [SecretBrand]: "redacted" }` plus a `toLog(): string` that returns `***` prevents accidental interpolation in `console.log` if you only log via that helper: remember the brand itself will not stop `String(secret)`.
 
 ## Failure modes
 
@@ -80,7 +80,7 @@ Over-branding (`FirstName`, `LastName`) makes every mapper a cast festival and p
 
 ## When this is the wrong tool
 
-If the values are already different TypeScript types (`number` vs `string`), you do not need a brand. Classes or private-constructor wrappers are better when you need runtime methods and prototype identity. Brands are the wrong tool for validating nested payloads — use a schema library, optionally with brand output. Do not brand IDs in a codebase that constantly concatenates SQL strings; fix the query layer. If a third-party SDK demands `string`, keep the brand inside your module and unwrap once at the SDK call, documented as a boundary.
+If the values are already different TypeScript types (`number` vs `string`), you do not need a brand. Classes or private-constructor wrappers are better when you need runtime methods and prototype identity. Brands are the wrong tool for validating nested payloads: use a schema library, optionally with brand output. Do not brand IDs in a codebase that constantly concatenates SQL strings; fix the query layer. If a third-party SDK demands `string`, keep the brand inside your module and unwrap once at the SDK call, documented as a boundary.
 
 ## Review checklist
 

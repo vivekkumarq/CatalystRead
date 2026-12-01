@@ -23,13 +23,13 @@ Booking.com's public engineering and design writing has long described a company
 
 ## Assignment is a product decision
 
-Users must be sticky in a bucket or the page flickers and the statistics rot. Booking's experiments often cut across web and app, logged-in and anonymous, and multiple properties of the same traveler. Identity stitching — cookie to account on login — can move someone across buckets if you are sloppy; that is a bias, not a detail. Hash on a stable id, and document what happens when the id appears.
+Users must be sticky in a bucket or the page flickers and the statistics rot. Booking's experiments often cut across web and app, logged-in and anonymous, and multiple properties of the same traveler. Identity stitching (cookie to account on login) can move someone across buckets if you are sloppy; that is a bias, not a detail. Hash on a stable id, and document what happens when the id appears.
 
 Orthogonal experiments collide. Too many tests on the same funnel interact. The platform needs overlapping experiment policies, mutually exclusive layers for things that cannot combine (two checkout button colors), and a catalog so teams can see they are about to test the same surface. Without that, "experimentation culture" is a pile of confounded p-values.
 
 ## Metrics that match travel
 
-A click is not a night booked. A booked night can cancel. Revenue metrics need windows and attribution. Peeking every hour and stopping when p < 0.05 is how you industrialize false positives; sequential testing or fixed horizons should be built into the tool, not left as a wiki reminder. Guardrail metrics — site error rate, search latency, refund rate — must be able to auto-pause a test. A winner that tanks mobile performance is not a winner.
+A click is not a night booked. A booked night can cancel. Revenue metrics need windows and attribution. Peeking every hour and stopping when p < 0.05 is how you industrialize false positives; sequential testing or fixed horizons should be built into the tool, not left as a wiki reminder. Guardrail metrics (site error rate, search latency, refund rate) must be able to auto-pause a test. A winner that tanks mobile performance is not a winner.
 
 Booking's famous volume of tests also produces a library of "this did nothing." That library is an asset if people can find it. Otherwise the company re-runs the same button experiment every two years.
 

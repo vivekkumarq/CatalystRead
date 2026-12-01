@@ -1,7 +1,7 @@
 ---
 title: "unknown vs any vs never: Picking the Right Escape Hatch"
 slug: "unknown-vs-any-vs-never-in-typescript"
-description: "any, unknown, and never look like the same category of weird type but do opposite jobs — here's when each one is actually the right choice."
+description: "any, unknown, and never look like the same category of weird type but do opposite jobs, here's when each one is actually the right choice."
 publishedAt: "2025-10-05"
 updatedAt: "2026-09-16"
 category: "TypeScript"
@@ -11,7 +11,7 @@ tags:
   - Error Handling
 ---
 
-`any`, `unknown`, and `never` get lumped together as "the weird TypeScript types," but they're not variations on a theme — they sit at opposite ends of the type system. `any` turns type checking off. `unknown` keeps it on but admits you don't yet know what you have. `never` says a value can't exist at all. Mixing them up doesn't just read badly, it removes safety you thought you had.
+`any`, `unknown`, and `never` get lumped together as "the weird TypeScript types," but they're not variations on a theme. They sit at opposite ends of the type system. `any` turns type checking off. `unknown` keeps it on but admits you don't yet know what you have. `never` says a value can't exist at all. Mixing them up doesn't just read badly, it removes safety you thought you had.
 
 ## any: the type system holding its own coat
 
@@ -50,7 +50,7 @@ function parseConfigSafely(json: string): string {
 }
 ```
 
-That's more code, and it should be — a `JSON.parse` result really is an unverified shape, and `unknown` forces you to prove what it is before you use it, ideally with a runtime validator rather than hand-rolled guards for anything beyond a couple fields.
+That's more code, and it should be. A `JSON.parse` result really is an unverified shape, and `unknown` forces you to prove what it is before you use it, ideally with a runtime validator rather than hand-rolled guards for anything beyond a couple fields.
 
 The other place `unknown` matters is `catch` blocks. Since TypeScript 4.4, catch variables can be typed `unknown` (and should be, via `useUnknownInCatchVariables`), because a thrown value in JavaScript can be literally anything, not just an `Error`:
 
@@ -68,7 +68,7 @@ try {
 
 ## never: the type with no values
 
-`never` isn't "no type specified" — it's "this can never happen." A function that always throws returns `never`, not `void`:
+`never` isn't "no type specified". It's "this can never happen." A function that always throws returns `never`, not `void`:
 
 ```typescript
 function fail(message: string): never {
@@ -97,7 +97,7 @@ If someone later adds `"success"` to the `Status` union and forgets to handle it
 
 ## Picking between them
 
-The practical rule: default to `unknown` at any boundary where data enters your program from outside its control — API responses, `JSON.parse`, `catch` blocks, `postMessage` payloads. Reach for `never` deliberately, mostly in exhaustiveness checks and to mark functions that don't return. And treat every `any` you write, or that you find already in the codebase, as a TODO: either narrow it to `unknown` and add the check, or replace it with the real type now that you know what the value actually is.
+The practical rule: default to `unknown` at any boundary where data enters your program from outside its control: API responses, `JSON.parse`, `catch` blocks, `postMessage` payloads. Reach for `never` deliberately, mostly in exhaustiveness checks and to mark functions that don't return. And treat every `any` you write, or that you find already in the codebase, as a TODO: either narrow it to `unknown` and add the check, or replace it with the real type now that you know what the value actually is.
 
 ## A worked failure mode
 

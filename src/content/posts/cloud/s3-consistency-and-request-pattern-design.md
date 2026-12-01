@@ -19,7 +19,7 @@ sources:
     url: "https://docs.aws.amazon.com/AmazonS3/latest/userguide/Welcome.html"
 ---
 
-For years, S3 tutorials opened with "eventual consistency on overwrite and delete." In 2020 AWS announced strong read-after-write consistency for new puts, overwrites, and deletes in all regions — a GET after a successful PUT of the same key should see that write. That change retired a class of "retry until the object appears" hacks. It did not retire key design, listing semantics, or the fact that your *application's* multi-key workflow is still not a transaction.
+For years, S3 tutorials opened with "eventual consistency on overwrite and delete." In 2020 AWS announced strong read-after-write consistency for new puts, overwrites, and deletes in all regions. A GET after a successful PUT of the same key should see that write. That change retired a class of "retry until the object appears" hacks. It did not retire key design, listing semantics, or the fact that your *application's* multi-key workflow is still not a transaction.
 
 ## What "strong" covers, and what it does not
 

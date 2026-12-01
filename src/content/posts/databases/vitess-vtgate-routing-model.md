@@ -38,7 +38,7 @@ SELECT * FROM orders WHERE status = 'OPEN';
 
 VTGate sessions pin you to shards involved in the transaction. A transaction that touches two shards becomes a **2PC** (when enabled) or is forbidden. Keep transactions single-shard. `LAST_INSERT_ID()`, connection state, and some MySQL session variables are emulated; ORM "smart" features that inspect `information_schema` per request will surprise you.
 
-Resharding is a Vitess feature: split/merge shards while serving. It depends on VReplication. It does not depend on the app changing hash functions mid-flight — that is the point of the routing layer. You still plan reshard windows and watch lag.
+Resharding is a Vitess feature: split/merge shards while serving. It depends on VReplication. It does not depend on the app changing hash functions mid-flight: that is the point of the routing layer. You still plan reshard windows and watch lag.
 
 ## Failure modes
 

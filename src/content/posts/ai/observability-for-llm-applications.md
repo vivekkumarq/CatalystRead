@@ -13,11 +13,11 @@ tags:
 trending: true
 ---
 
-Traditional application observability — latency, error rate, throughput — tells you almost nothing useful about an LLM application's actual health. A request can return 200 OK in 400ms with a confidently wrong or unhelpful answer, and none of your existing dashboards will show it. LLM observability needs a different set of signals layered on top of the standard ones.
+Traditional application observability (latency, error rate, throughput) tells you almost nothing useful about an LLM application's actual health. A request can return 200 OK in 400ms with a confidently wrong or unhelpful answer, and none of your existing dashboards will show it. LLM observability needs a different set of signals layered on top of the standard ones.
 
 ## Trace the full chain, not just the model call
 
-A single user-facing response in a RAG or agent system might involve a query rewrite, a retrieval call, a rerank step, and a generation call — sometimes several generation calls in a row. If you only log the final LLM call, you lose the ability to tell whether a bad answer came from bad retrieval, a bad rerank, or bad generation over good context. Structure traces so each step is a labeled span with its own inputs, outputs, and latency, nested under the overall request.
+A single user-facing response in a RAG or agent system might involve a query rewrite, a retrieval call, a rerank step, and a generation call, sometimes several generation calls in a row. If you only log the final LLM call, you lose the ability to tell whether a bad answer came from bad retrieval, a bad rerank, or bad generation over good context. Structure traces so each step is a labeled span with its own inputs, outputs, and latency, nested under the overall request.
 
 ```python
 with tracer.span("rag_request") as request_span:
@@ -51,11 +51,11 @@ A single "total tokens this month" number tells you your bill, not where it's go
 
 ## Feedback loops close the gap eval sets can't
 
-Offline evals catch known failure modes; they can't catch what you haven't thought to test for. Production feedback — explicit (thumbs up/down, corrections) and implicit (did the user rephrase and ask again immediately, did they abandon the conversation, did an agent action get manually reversed) — is the signal that surfaces failure modes your eval set doesn't cover yet. The loop that actually improves quality over time is: collect feedback, sample and review negative signals regularly, and feed confirmed failures back into the eval suite so the same regression can't ship silently again.
+Offline evals catch known failure modes; they can't catch what you haven't thought to test for. Production feedback: explicit (thumbs up/down, corrections) and implicit (did the user rephrase and ask again immediately, did they abandon the conversation, did an agent action get manually reversed), is the signal that surfaces failure modes your eval set doesn't cover yet. The loop that actually improves quality over time is: collect feedback, sample and review negative signals regularly, and feed confirmed failures back into the eval suite so the same regression can't ship silently again.
 
 ## What to actually alert on
 
-Alerting on p99 latency and 5xx rate is necessary but not sufficient. Add alerts for: a sudden drop in average response length (often signals truncated or degraded generation), a spike in retries or fallback-path usage, a spike in negative feedback rate over a rolling window, and — for agents — a spike in tasks hitting the max-tool-call ceiling, which usually means something upstream changed and the agent is thrashing. None of these show up in standard infrastructure monitoring, and all of them are cheap to compute once you're already logging structured traces.
+Alerting on p99 latency and 5xx rate is necessary but not sufficient. Add alerts for: a sudden drop in average response length (often signals truncated or degraded generation), a spike in retries or fallback-path usage, a spike in negative feedback rate over a rolling window, and, for agents, a spike in tasks hitting the max-tool-call ceiling, which usually means something upstream changed and the agent is thrashing. None of these show up in standard infrastructure monitoring, and all of them are cheap to compute once you're already logging structured traces.
 
 ## A worked failure mode
 

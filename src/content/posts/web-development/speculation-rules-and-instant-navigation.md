@@ -20,7 +20,7 @@ The fastest navigation is the one that already happened in the background. Specu
 
 ## Prefetch versus prerender
 
-Prefetch downloads the HTML (and depending on configuration, more). Prerender speculatively loads the page in a hidden navigational context, running JS. Prerender is faster when you guess right and expensive when you guess wrong — CPU, battery, and server QPS.
+Prefetch downloads the HTML (and depending on configuration, more). Prerender speculatively loads the page in a hidden navigational context, running JS. Prerender is faster when you guess right and expensive when you guess wrong: CPU, battery, and server QPS.
 
 ```html
 <script type="speculationrules">
@@ -47,7 +47,7 @@ Start with moderate prefetch of article-to-article links on a content site (this
 
 ## A worked path on a content site
 
-Ship prefetch first, with `eagerness: "moderate"` and an `href_matches` list that only covers canonical article URLs. Exclude query strings (`?utm_`, pagination, print views) or you will prefetch the same essay ten ways. After a week, look at three numbers: extra origin bandwidth, cache-hit rate on speculated HTML, and whether bounce or engagement moved. If bandwidth rose and bounce did not fall, the guesses are wrong — tighten the matcher before you prerender.
+Ship prefetch first, with `eagerness: "moderate"` and an `href_matches` list that only covers canonical article URLs. Exclude query strings (`?utm_`, pagination, print views) or you will prefetch the same essay ten ways. After a week, look at three numbers: extra origin bandwidth, cache-hit rate on speculated HTML, and whether bounce or engagement moved. If bandwidth rose and bounce did not fall, the guesses are wrong: tighten the matcher before you prerender.
 
 Promote a *named* list of next URLs to prerender: next chapter, “continue reading,” the logged-out homepage. Named lists are easier to reason about than a glob when a CMS editor adds `/articles/preview/*`. Keep prerender off for anything that runs a checkout, a paywall meter, or a personalization GET that writes a last-seen cookie.
 
@@ -88,4 +88,4 @@ Prerender is enabled for every link including logout and checkout; analytics dou
 
 Speculation rules are the wrong tool if the next page is personalized and expensive. Do not prerender the whole site on mobile data. Use them for likely, cheap, idempotent next views.
 
-A second, quieter failure is operational: the idea is copied from a talk into a path that has no rollback, no owner, and no metric that would show the invariant breaking. For "Speculation Rules: Prefetch and Prerender Without Wrecking Analytics", that usually means a Friday deploy with production as the first realistic test. Write down the user-visible symptom, the invariant, and the revert before you scale the pattern. If revert is a data rewrite, you do not have a revert—you have a project. Practice the failure in staging with production-sized data at least once, or you will practice it on customers.
+A second, quieter failure is operational: the idea is copied from a talk into a path that has no rollback, no owner, and no metric that would show the invariant breaking. For "Speculation Rules: Prefetch and Prerender Without Wrecking Analytics", that usually means a Friday deploy with production as the first realistic test. Write down the user-visible symptom, the invariant, and the revert before you scale the pattern. If revert is a data rewrite, you do not have a revert. You have a project. Practice the failure in staging with production-sized data at least once, or you will practice it on customers.

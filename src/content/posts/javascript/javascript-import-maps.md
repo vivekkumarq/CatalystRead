@@ -35,7 +35,7 @@ After the map, `import { h } from 'preact'` works in a classic ESM `type="module
 
 ## Scopes and integrity
 
-Maps support `scopes` so `/admin/` resolves `lib` differently. `integrity` metadata (where supported) pins hashes. A map is **inline or a single controlling map** — you cannot dump three maps and hope. It must be parsed before module scripts that need it.
+Maps support `scopes` so `/admin/` resolves `lib` differently. `integrity` metadata (where supported) pins hashes. A map is **inline or a single controlling map**: you cannot dump three maps and hope. It must be parsed before module scripts that need it.
 
 Relative URLs in the map are against the base URL. A CDN prefix typo 404s the whole graph. CORS on cross-origin modules still applies.
 

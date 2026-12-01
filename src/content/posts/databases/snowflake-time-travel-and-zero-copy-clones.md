@@ -1,7 +1,7 @@
 ---
 title: "Snowflake Time Travel and Zero-Copy Clones, for People Who Pay for Storage"
 slug: "snowflake-time-travel-and-zero-copy-clones"
-description: "How micro-partitions make undrop, time travel, and clone cheap at first — and why Fail-safe plus retained history still shows up on the bill."
+description: "How micro-partitions make undrop, time travel, and clone cheap at first, and why Fail-safe plus retained history still shows up on the bill."
 publishedAt: "2026-08-10"
 category: "Databases"
 tags:
@@ -22,7 +22,7 @@ Snowflake stores tables as immutable **micro-partitions**. A write creates new p
 
 ## Time Travel is retained metadata plus retained partitions
 
-For a configurable retention window (often 1 day standard, up to 90 on enterprise editions for some objects), Snowflake keeps the partitions that a table needed to reconstruct older versions. `UNDROP` is the same machinery. After Time Travel expires, **Fail-safe** (for Snowflake-managed storage) keeps a non-customer-readable recovery window that only Snowflake support can use — you still pay for it in the storage model, and you cannot query it as `AT`.
+For a configurable retention window (often 1 day standard, up to 90 on enterprise editions for some objects), Snowflake keeps the partitions that a table needed to reconstruct older versions. `UNDROP` is the same machinery. After Time Travel expires, **Fail-safe** (for Snowflake-managed storage) keeps a non-customer-readable recovery window that only Snowflake support can use. You still pay for it in the storage model, and you cannot query it as `AT`.
 
 ```sql
 SELECT * FROM orders AT (TIMESTAMP => '2026-08-10 12:00:00'::TIMESTAMP);
@@ -39,10 +39,10 @@ Transient and temporary tables have shorter or no Fail-safe; they exist to stop 
 
 ## Operational habits
 
-Set Time Travel high on gold tables you would page to restore. Set it low on raw dumps. Clone for CI and developer sandboxes, then drop clones. Monitor `TABLE_STORAGE_METRICS` (or account usage views) for `FAILSAFE_BYTES` and `TIME_TRAVEL_BYTES`, not just active bytes. A merge that rewrites every partition ages out old ones only after retention — a large `UPDATE` is a storage event.
+Set Time Travel high on gold tables you would page to restore. Set it low on raw dumps. Clone for CI and developer sandboxes, then drop clones. Monitor `TABLE_STORAGE_METRICS` (or account usage views) for `FAILSAFE_BYTES` and `TIME_TRAVEL_BYTES`, not just active bytes. A merge that rewrites every partition ages out old ones only after retention. A large `UPDATE` is a storage event.
 
 Cross-cloud and replication features have their own copy semantics; do not assume a clone in one account is a DR plan.
 
 Snowflake's documentation on cloning considerations is the honest page: unique keys, sequences, stages, and pipes do not all clone the way a junior engineer hopes. Read it before you script `CLONE DATABASE` as the onboarding flow.
 
-Time Travel is a gift of immutable partitions. Treat retention as a product decision with a budget owner, not as a default left at maximum because "storage is cheap" — in a warehouse, storage is a line item that grows with every rewrite you forgot to expire.
+Time Travel is a gift of immutable partitions. Treat retention as a product decision with a budget owner, not as a default left at maximum because "storage is cheap", in a warehouse, storage is a line item that grows with every rewrite you forgot to expire.

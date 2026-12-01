@@ -13,11 +13,11 @@ tags:
   - Data Modeling
 ---
 
-A query with three levels of nested subqueries is technically correct and practically unreadable — by the time you're three parentheses deep, tracking which alias refers to which intermediate result becomes a real cognitive tax, and every reviewer has to reconstruct the query's logic from the inside out. Common table expressions exist to name each step, so the query reads top to bottom in the order you actually reasoned about it.
+A query with three levels of nested subqueries is technically correct and practically unreadable, by the time you're three parentheses deep, tracking which alias refers to which intermediate result becomes a real cognitive tax, and every reviewer has to reconstruct the query's logic from the inside out. Common table expressions exist to name each step, so the query reads top to bottom in the order you actually reasoned about it.
 
 ## CTEs as readability, not magic
 
-A `WITH` clause doesn't do anything a subquery couldn't do — it names an intermediate result and lets you reference it, once or several times, in the main query. The value is entirely in structure and readability.
+A `WITH` clause doesn't do anything a subquery couldn't do. It names an intermediate result and lets you reference it, once or several times, in the main query. The value is entirely in structure and readability.
 
 ```sql
 WITH high_value_customers AS (
@@ -42,7 +42,7 @@ One caveat worth knowing per engine: older Postgres versions (before 12) treated
 
 ## Where CTEs stop being just readability: recursion
 
-`WITH RECURSIVE` is the actual feature that subqueries can't replace at all — it lets a query reference its own output, which is exactly what's needed for tree and graph traversal: org charts, category trees, bill-of-materials explosions, or a comment thread's reply structure.
+`WITH RECURSIVE` is the actual feature that subqueries can't replace at all. It lets a query reference its own output, which is exactly what's needed for tree and graph traversal: org charts, category trees, bill-of-materials explosions, or a comment thread's reply structure.
 
 ```sql
 WITH RECURSIVE org_chart AS (
@@ -67,7 +67,7 @@ The anchor query runs once to seed the result. The recursive term then runs repe
 
 ## Guarding against infinite recursion
 
-Real hierarchical data occasionally has cycles — a data entry error where an employee is accidentally set as their own manager's manager — and an unguarded recursive CTE on cyclic data will run forever (or until it hits Postgres's default statement timeout). Track the path explicitly and check for revisits:
+Real hierarchical data occasionally has cycles (a data entry error where an employee is accidentally set as their own manager's manager) and an unguarded recursive CTE on cyclic data will run forever (or until it hits Postgres's default statement timeout). Track the path explicitly and check for revisits:
 
 ```sql
 WITH RECURSIVE org_chart AS (
@@ -87,7 +87,7 @@ SELECT * FROM org_chart;
 
 ## When to reach for it versus an adjacency-list library call
 
-For shallow, occasional hierarchy queries, a recursive CTE run directly against the database is simpler and more consistent than fetching flat rows and reconstructing the tree in application code. For very deep or very frequently traversed hierarchies where performance matters more than simplicity, a materialized path or nested-set model (storing the ancestry directly on each row) trades write complexity for read speed — worth it only once profiling shows the recursive query is actually the bottleneck, not by default.
+For shallow, occasional hierarchy queries, a recursive CTE run directly against the database is simpler and more consistent than fetching flat rows and reconstructing the tree in application code. For very deep or very frequently traversed hierarchies where performance matters more than simplicity, a materialized path or nested-set model (storing the ancestry directly on each row) trades write complexity for read speed: worth it only once profiling shows the recursive query is actually the bottleneck, not by default.
 
 ## A worked failure mode
 

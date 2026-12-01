@@ -23,7 +23,7 @@ CockroachDB's pitch against a classic primary/replica RDBMS is geographic and op
 
 ## Ranges are little databases
 
-A table is split into ranges (on the order of 512 MiB by default, splitting and merging as they grow). Each range has replicas, typically three or five, and a Raft leader. The leaseholder — often the leader — serves reads that must be up to date. This is how you scale: add nodes, move replicas, split hot ranges. It is also how you get a hot range: a monotonically increasing key (timestamp-as-PK) that always appends to the last range, so one Raft group takes all writes.
+A table is split into ranges (on the order of 512 MiB by default, splitting and merging as they grow). Each range has replicas, typically three or five, and a Raft leader. The leaseholder, often the leader, serves reads that must be up to date. This is how you scale: add nodes, move replicas, split hot ranges. It is also how you get a hot range: a monotonically increasing key (timestamp-as-PK) that always appends to the last range, so one Raft group takes all writes.
 
 Multi-region tables add locality: regional by row, regional by table, global tables. A `REGIONAL BY ROW` table can keep a user's data near them. Global tables (think: small reference data) use a different replication pattern that is expensive if you pretend a huge table is global. Survival goals (`ZONE` vs `REGION`) change how many failures you can take and how many round trips a commit needs. These are not knobs to max out "for safety" without reading the latency bill.
 

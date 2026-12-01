@@ -36,7 +36,7 @@ type Distribute<T> = T extends string ? T : never;
 // Distribute<"a" | 1> is "a"
 ```
 
-Sometimes you do **not** want that — you want to test the union as a whole. Wrap the parameter:
+Sometimes you do **not** want that: you want to test the union as a whole. Wrap the parameter:
 
 ```typescript
 type IsUnionWhole<T> = [T] extends [string] ? true : false;
@@ -75,7 +75,7 @@ People wrap everything in `[T] extends [T]` cargo-cult style and then `Exclude` 
 
 ## When this is the wrong tool
 
-If the runtime value is right there, `typeof` and a named interface beat a 15-line infer chain. Codegen from OpenAPI is better than inferring fetch wrappers by hand. `infer` is the wrong tool to "parse" string template types of arbitrary URLs — you will freeze the checker. When a library exports the inner type, import it. Use infer at module boundaries where the wrapper is the only source of truth.
+If the runtime value is right there, `typeof` and a named interface beat a 15-line infer chain. Codegen from OpenAPI is better than inferring fetch wrappers by hand. `infer` is the wrong tool to "parse" string template types of arbitrary URLs. You will freeze the checker. When a library exports the inner type, import it. Use infer at module boundaries where the wrapper is the only source of truth.
 
 ## Review checklist
 

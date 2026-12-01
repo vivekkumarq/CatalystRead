@@ -1,7 +1,7 @@
 ---
 title: "Latency Budgets: Allocating Your 200ms"
 slug: "latency-budgets-allocating-your-200ms"
-description: "A 200ms response time target means nothing until it's broken down into a budget per component — otherwise every team assumes someone else owns it."
+description: "A 200ms response time target means nothing until it's broken down into a budget per component, otherwise every team assumes someone else owns it."
 publishedAt: "2025-06-28"
 updatedAt: "2026-09-16"
 category: "Performance"
@@ -36,17 +36,17 @@ Once this exists as a shared document rather than an implicit assumption, a comp
 
 ## Allocating the budget honestly
 
-The temptation when building a budget like this is to give every component a generous, comfortable number and end up with a total well over the actual target — which produces a document that feels rigorous but doesn't constrain anything. Work backward from the real target and be honest about which components have hard floors that can't be negotiated down. A database query against a large, actively-written table has a different realistic floor than a lookup against a small, cached reference table, and pretending otherwise just moves the shortfall onto whichever team has the least leverage to push back.
+The temptation when building a budget like this is to give every component a generous, comfortable number and end up with a total well over the actual target, which produces a document that feels rigorous but doesn't constrain anything. Work backward from the real target and be honest about which components have hard floors that can't be negotiated down. A database query against a large, actively-written table has a different realistic floor than a lookup against a small, cached reference table, and pretending otherwise just moves the shortfall onto whichever team has the least leverage to push back.
 
-Build in a small reserve, not just a sum of best-case estimates — five to ten percent unallocated for variance, so that ordinary jitter in one component doesn't blow the total budget every time.
+Build in a small reserve, not just a sum of best-case estimates: five to ten percent unallocated for variance, so that ordinary jitter in one component doesn't blow the total budget every time.
 
 ## Where budgets actually change decisions
 
 The real value of an explicit budget shows up during design conversations, not during incident response. A proposed downstream call that would add 60ms is easy to wave through when there's no visible constraint; it's a much more focused conversation when the enrichment call's line item is 40ms and the new call would blow it. The budget turns an abstract "let's keep things fast" value into a specific number someone has to either fit inside or explicitly renegotiate, with everyone able to see what else would need to shrink to make room.
 
-It also clarifies where optimization effort is worth spending. A component sitting comfortably under its allocated budget isn't a priority even if it could theoretically be made faster — the 60ms database query at its 60ms budget matters more than shaving 5ms off a component already running at 10ms against a 15ms allocation. Budgets redirect performance work toward the places actually constraining the total, instead of toward whichever component is easiest to profile or most recently touched.
+It also clarifies where optimization effort is worth spending. A component sitting comfortably under its allocated budget isn't a priority even if it could theoretically be made faster. The 60ms database query at its 60ms budget matters more than shaving 5ms off a component already running at 10ms against a 15ms allocation. Budgets redirect performance work toward the places actually constraining the total, instead of toward whichever component is easiest to profile or most recently touched.
 
-Revisit the allocation periodically rather than treating it as fixed forever — as traffic patterns, data volume, and architecture change, yesterday's realistic per-component floor can become unrealistic, and a budget nobody revisits eventually stops reflecting what's actually achievable.
+Revisit the allocation periodically rather than treating it as fixed forever, as traffic patterns, data volume, and architecture change, yesterday's realistic per-component floor can become unrealistic, and a budget nobody revisits eventually stops reflecting what's actually achievable.
 
 ## A worked failure mode
 

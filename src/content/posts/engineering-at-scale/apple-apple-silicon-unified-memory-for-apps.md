@@ -1,7 +1,7 @@
 ---
 title: "Unified Memory: What Apple Silicon Changed for App Performance"
 slug: "apple-apple-silicon-unified-memory-for-apps"
-description: "Apple Silicon puts CPU, GPU, and Neural Engine on one memory fabric so apps skip a class of copies — and pick up new rules for residency, bandwidth, and Metal."
+description: "Apple Silicon puts CPU, GPU, and Neural Engine on one memory fabric so apps skip a class of copies, and pick up new rules for residency, bandwidth, and Metal."
 publishedAt: "2026-10-28"
 updatedAt: "2026-10-28"
 category: "Apple"
@@ -23,7 +23,7 @@ Intel Macs had a CPU with its DRAM and a GPU with a framebuffer you copied into.
 
 ## Shared does not mean free
 
-Unified memory raises the ceiling and the confusion. A `MTLBuffer` in shared mode is CPU-writable and GPU-readable with coherence rules you must still respect (encode a blit or wait on a command buffer before the CPU reads GPU output). Treating shared buffers like malloc without synchronization is a race, not a simplification. Private GPU-only resources remain faster for purely GPU data because they can live in layouts the CPU never touches. Memoryless render targets on Apple GPUs exist because tile memory can hold a depth buffer that never lands in DRAM — a win that disappears if you "helpfully" copy it out.
+Unified memory raises the ceiling and the confusion. A `MTLBuffer` in shared mode is CPU-writable and GPU-readable with coherence rules you must still respect (encode a blit or wait on a command buffer before the CPU reads GPU output). Treating shared buffers like malloc without synchronization is a race, not a simplification. Private GPU-only resources remain faster for purely GPU data because they can live in layouts the CPU never touches. Memoryless render targets on Apple GPUs exist because tile memory can hold a depth buffer that never lands in DRAM. A win that disappears if you "helpfully" copy it out.
 
 Bandwidth is still finite. Unified does not mean infinite HBM. A 16 GB MacBook Air is sharing that pool among display compositor, browser tabs, and your model. Memory-mapping a huge file and expecting the GPU to page it kindly will jet-wash the working set. Apple's instruments (Metal System Trace, counters) are how you see whether you are bound on memory bandwidth vs. ALU.
 

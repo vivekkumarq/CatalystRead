@@ -40,15 +40,15 @@ const results = await Promise.all(
 );
 ```
 
-The batch function must return results in the same order as the input keys — that's the contract DataLoader relies on to map results back to the right caller. The per-request cache also means calling `.load(5)` twice within the same request returns the same promise instead of firing a second query, which matters when the same entity is referenced from multiple places in a response tree.
+The batch function must return results in the same order as the input keys. That's the contract DataLoader relies on to map results back to the right caller. The per-request cache also means calling `.load(5)` twice within the same request returns the same promise instead of firing a second query, which matters when the same entity is referenced from multiple places in a response tree.
 
 ## Batching beyond GraphQL
 
-The same idea applies outside GraphQL. REST APIs can expose batch endpoints (`POST /customers/batch` with a list of IDs) so clients avoid firing N sequential requests. Internal service-to-service calls benefit from the same treatment — a microservice that needs pricing for 50 SKUs should call a batch pricing endpoint once, not loop 50 times over the network.
+The same idea applies outside GraphQL. REST APIs can expose batch endpoints (`POST /customers/batch` with a list of IDs) so clients avoid firing N sequential requests. Internal service-to-service calls benefit from the same treatment. A microservice that needs pricing for 50 SKUs should call a batch pricing endpoint once, not loop 50 times over the network.
 
 ## When batching isn't the answer
 
-Batching adds a small amount of latency to the fastest individual request because it waits to collect a batch before firing. For latency-critical single-item lookups where batching opportunities are rare, that wait doesn't pay for itself. Batching also assumes the downstream system actually benefits from bulk requests — some legacy APIs or poorly indexed tables perform batch queries no better than N individual ones, in which case you've added complexity without gains.
+Batching adds a small amount of latency to the fastest individual request because it waits to collect a batch before firing. For latency-critical single-item lookups where batching opportunities are rare, that wait doesn't pay for itself. Batching also assumes the downstream system actually benefits from bulk requests. Some legacy APIs or poorly indexed tables perform batch queries no better than N individual ones, in which case you've added complexity without gains.
 
 The real signal that you need batching is a request pattern where the same expensive operation, keyed differently, executes many times within one logical request. Profile before adding a DataLoader layer everywhere; add it where the query counts actually spike with data volume, and measure the before-and-after query count, not just wall-clock time, since query count reduction is the leading indicator that the fix is actually working.
 

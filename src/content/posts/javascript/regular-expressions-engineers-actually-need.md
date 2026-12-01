@@ -1,7 +1,7 @@
 ---
 title: "The Regular Expressions Engineers Actually Need"
 slug: "regular-expressions-engineers-actually-need"
-description: "A practical tour of the regex features worth mastering — named groups, lookaround, sticky matching, Unicode properties — and when to reach for a parser instead."
+description: "A practical tour of the regex features worth mastering (named groups, lookaround, sticky matching, Unicode properties) and when to reach for a parser instead."
 publishedAt: "2025-12-14"
 updatedAt: "2026-09-16"
 category: "JavaScript"
@@ -12,7 +12,7 @@ tags:
   - Node.js
 ---
 
-Most engineers know just enough regex to write `/^\d+$/` and then start copy-pasting from Stack Overflow the moment things get harder. That's fine for simple validation, but a handful of features — named groups, lookaround, sticky matching, and Unicode property escapes — cover the vast majority of real-world text extraction and validation tasks, and they're worth actually learning instead of reassembling from memory every time.
+Most engineers know just enough regex to write `/^\d+$/` and then start copy-pasting from Stack Overflow the moment things get harder. That's fine for simple validation, but a handful of features (named groups, lookaround, sticky matching, and Unicode property escapes) cover the vast majority of real-world text extraction and validation tasks, and they're worth actually learning instead of reassembling from memory every time.
 
 ## Named capture groups make regex maintainable
 
@@ -46,7 +46,7 @@ const realErrors = text.match(/(?<!no )error/g);
 // ["error"] — only the first one
 ```
 
-Lookbehind support is universal in current engines, but if you're writing a library that has to run in genuinely ancient environments, check your target runtime first — it was the last of the four lookaround forms to land everywhere.
+Lookbehind support is universal in current engines, but if you're writing a library that has to run in genuinely ancient environments, check your target runtime first. It was the last of the four lookaround forms to land everywhere.
 
 ## The `g`/`y` flag and `lastIndex` gotcha
 
@@ -58,7 +58,7 @@ re.exec("abc123"); // matches "123", lastIndex now 6
 re.exec("abc123"); // starts searching from index 6, finds nothing — returns null unexpectedly
 ```
 
-The fix is either to avoid reusing a stateful global regex across calls, or to explicitly reset `re.lastIndex = 0` before each independent use. `matchAll` sidesteps this entirely — it returns an iterator and doesn't require you to manage state manually, so prefer it over manual `exec` loops when you just need every match.
+The fix is either to avoid reusing a stateful global regex across calls, or to explicitly reset `re.lastIndex = 0` before each independent use. `matchAll` sidesteps this entirely. It returns an iterator and doesn't require you to manage state manually, so prefer it over manual `exec` loops when you just need every match.
 
 ## Unicode property escapes for real-world text
 
@@ -73,7 +73,7 @@ isLetters("hello1");  // false
 
 ## When to stop using regex
 
-Regex is a poor tool for anything with nesting or recursive structure — matching balanced parentheses, parsing JSON, or extracting values from HTML. It's not that it's impossible for simple cases, it's that the pattern becomes unreadable and fragile faster than you'd expect. The rule of thumb: if you find yourself writing a regex to validate or extract from a format that has its own grammar (JSON, HTML, a config DSL), stop and use an actual parser or the format's official library. Regex is for flat, line-oriented, or token-level matching — not for structure.
+Regex is a poor tool for anything with nesting or recursive structure: matching balanced parentheses, parsing JSON, or extracting values from HTML. It's not that it's impossible for simple cases, it's that the pattern becomes unreadable and fragile faster than you'd expect. The rule of thumb: if you find yourself writing a regex to validate or extract from a format that has its own grammar (JSON, HTML, a config DSL), stop and use an actual parser or the format's official library. Regex is for flat, line-oriented, or token-level matching, not for structure.
 
 ## A worked failure mode
 
@@ -83,4 +83,4 @@ An email regex from a wiki is catastrophic backtracking on a long `a@a.a.a...` s
 
 Regex is the wrong tool for nested HTML, CSV with quotes, and email validation per RFC. Do not paste 20-year-old patterns. Use regex for simple tokens and bounded line patterns.
 
-A second, quieter failure is operational: the idea is copied from a talk into a path that has no rollback, no owner, and no metric that would show the invariant breaking. For "The Regular Expressions Engineers Actually Need", that usually means a Friday deploy with production as the first realistic test. Write down the user-visible symptom, the invariant, and the revert before you scale the pattern. If revert is a data rewrite, you do not have a revert—you have a project. Practice the failure in staging with production-sized data at least once, or you will practice it on customers.
+A second, quieter failure is operational: the idea is copied from a talk into a path that has no rollback, no owner, and no metric that would show the invariant breaking. For "The Regular Expressions Engineers Actually Need", that usually means a Friday deploy with production as the first realistic test. Write down the user-visible symptom, the invariant, and the revert before you scale the pattern. If revert is a data rewrite, you do not have a revert. You have a project. Practice the failure in staging with production-sized data at least once, or you will practice it on customers.

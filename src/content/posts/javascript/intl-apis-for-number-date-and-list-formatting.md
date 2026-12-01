@@ -1,7 +1,7 @@
 ---
 title: "Stop Hand-Rolling Formatters: The Intl APIs You're Underusing"
 slug: "intl-apis-for-number-date-and-list-formatting"
-description: "Intl.NumberFormat, RelativeTimeFormat, ListFormat, and Segmenter replace most hand-rolled formatting and i18n code — here's how to actually use them."
+description: "Intl.NumberFormat, RelativeTimeFormat, ListFormat, and Segmenter replace most hand-rolled formatting and i18n code, here's how to actually use them."
 publishedAt: "2026-02-08"
 updatedAt: "2026-09-16"
 category: "JavaScript"
@@ -12,11 +12,11 @@ tags:
   - Formatting
 ---
 
-Every codebase I've worked in has had at least one hand-rolled function for formatting currency, or a switch statement computing "2 days ago" from a timestamp, or a `join(", ")` call that produces "apples, bananas, cherries" instead of "apples, bananas, and cherries." All of this is built into the JavaScript runtime already, locale-aware and edge-case-tested, via the `Intl` namespace — and a surprising number of engineers have never used anything beyond `toLocaleDateString()`.
+Every codebase I've worked in has had at least one hand-rolled function for formatting currency, or a switch statement computing "2 days ago" from a timestamp, or a `join(", ")` call that produces "apples, bananas, cherries" instead of "apples, bananas, and cherries." All of this is built into the JavaScript runtime already, locale-aware and edge-case-tested, via the `Intl` namespace, and a surprising number of engineers have never used anything beyond `toLocaleDateString()`.
 
 ## Numbers, currency, and percentages
 
-`Intl.NumberFormat` handles currency symbols, thousands separators, and locale-specific decimal conventions correctly, which is harder than it looks — some locales use a comma as the decimal separator and a period for thousands, the reverse of US conventions.
+`Intl.NumberFormat` handles currency symbols, thousands separators, and locale-specific decimal conventions correctly, which is harder than it looks. Some locales use a comma as the decimal separator and a period for thousands, the reverse of US conventions.
 
 ```javascript
 const usd = new Intl.NumberFormat("en-US", {
@@ -34,7 +34,7 @@ const percent = new Intl.NumberFormat("en-US", { style: "percent" });
 percent.format(0.437); // "44%"
 ```
 
-The `notation: "compact"` option in particular replaces a common hand-rolled utility — the function that turns follower counts or large numbers into "1.5M" or "23K" — that gets reimplemented in nearly every dashboard codebase.
+The `notation: "compact"` option in particular replaces a common hand-rolled utility. The function that turns follower counts or large numbers into "1.5M" or "23K": that gets reimplemented in nearly every dashboard codebase.
 
 ## Relative time without manual math
 
@@ -47,7 +47,7 @@ rtf.format(1, "day");   // "tomorrow"
 rtf.format(0, "hour");  // "this hour"
 ```
 
-You still have to compute the numeric difference yourself — this API formats, it doesn't diff timestamps — but pairing it with a `Temporal.Duration` calculation removes essentially all the custom logic teams usually write for activity feeds and "last updated" labels.
+You still have to compute the numeric difference yourself (this API formats, it doesn't diff timestamps) but pairing it with a `Temporal.Duration` calculation removes essentially all the custom logic teams usually write for activity feeds and "last updated" labels.
 
 ## Lists and locale-aware sorting
 
@@ -63,7 +63,7 @@ lfOr.format(["red", "green", "blue"]);
 // "red, green, or blue"
 ```
 
-For sorting, `Intl.Collator` fixes the classic bug where `.sort()` on strings uses code-point order, which puts uppercase letters before lowercase and mishandles accented characters — so "Zebra" sorts before "apple," and "café" doesn't sort next to "cafe" the way users expect.
+For sorting, `Intl.Collator` fixes the classic bug where `.sort()` on strings uses code-point order, which puts uppercase letters before lowercase and mishandles accented characters, so "Zebra" sorts before "apple," and "café" doesn't sort next to "cafe" the way users expect.
 
 ```javascript
 const names = ["café", "apple", "Zebra", "banana"];
@@ -83,7 +83,7 @@ const words = [...segmenter.segment("The quick-brown fox jumps.")]
 // ["The", "quick", "brown", "fox", "jumps"]
 ```
 
-None of these require a dependency, a bundle size hit, or a translation file — they use the ICU data already shipped with the runtime. Before reaching for a formatting library, check whether `Intl` already does what you need; for the common cases, it usually does.
+None of these require a dependency, a bundle size hit, or a translation file. They use the ICU data already shipped with the runtime. Before reaching for a formatting library, check whether `Intl` already does what you need; for the common cases, it usually does.
 
 ## A worked example
 
@@ -99,7 +99,7 @@ Creating a formatter per table cell in a render loop.
 
 ## When this is the wrong tool
 
-Protocol timestamps should be ISO-8601, not `toLocaleString`. Do not use Intl to serialize JSON. Binary size: if you polyfill full ICU on a tiny embedded WebView, a custom formatter may be smaller. `Intl.Segmenter` is the wrong tool if you only need `split(' ')`. For rounding money, use integer cents plus a formatter — Intl is display, not a ledger.
+Protocol timestamps should be ISO-8601, not `toLocaleString`. Do not use Intl to serialize JSON. Binary size: if you polyfill full ICU on a tiny embedded WebView, a custom formatter may be smaller. `Intl.Segmenter` is the wrong tool if you only need `split(' ')`. For rounding money, use integer cents plus a formatter: Intl is display, not a ledger.
 
 ## A worked failure mode
 

@@ -29,7 +29,7 @@ Transcode is a real-time pipeline with a finite buffer. If transcode falls behin
 
 ## Fan-out, DVR, and chat on the side
 
-Once packaged, live segments behave like very hot VOD — except they must expire and they have a moving "live edge." Players request the edge; being too aggressive hits a 404 for a segment not yet public; being too conservative adds delay. DVR (seek in the current session) means you retain a window of segments, which is storage and CDN cache churn for every concurrent event.
+Once packaged, live segments behave like very hot VOD: except they must expire and they have a moving "live edge." Players request the edge; being too aggressive hits a 404 for a segment not yet public; being too conservative adds delay. DVR (seek in the current session) means you retain a window of segments, which is storage and CDN cache churn for every concurrent event.
 
 Chat, Super Chat, and moderation are separate low-latency systems that must stay loosely coupled to the video timeline. If chat is on time and video is 15 seconds behind, reactions feel wrong. If you block the video pipeline on chat fan-out, a chat storm takes down the picture. YouTube-scale live incidents often sit in that coupling.
 

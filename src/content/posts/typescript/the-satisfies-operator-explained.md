@@ -42,11 +42,11 @@ routes.home.path;      // "/" — literal key access works
 routes.settings.auth;  // boolean, and TypeScript still verified the shape
 ```
 
-If you typo a key name that isn't `path` or `auth`, or give `path` a number, `satisfies` still flags it — you get the same error you'd get from an annotation. The difference is purely about what type gets recorded for the variable afterward.
+If you typo a key name that isn't `path` or `auth`, or give `path` a number, `satisfies` still flags it. You get the same error you'd get from an annotation. The difference is purely about what type gets recorded for the variable afterward.
 
 ## satisfies vs as const
 
-`as const` locks a value down to its narrowest possible literal type but does zero structural checking. You can write `{ path: 123 }` and TypeScript won't complain, because `as const` isn't validating against any target type — it's just freezing what's there.
+`as const` locks a value down to its narrowest possible literal type but does zero structural checking. You can write `{ path: 123 }` and TypeScript won't complain, because `as const` isn't validating against any target type. It's just freezing what's there.
 
 ```typescript
 const badRoute = { path: 123 } as const; // compiles, but path should be a string
@@ -65,11 +65,11 @@ Here TypeScript confirms the object has exactly `primary` and `secondary` keys w
 
 ## Where it actually earns its keep
 
-The sweet spot is any object literal you both want validated and want to keep working with by its own precise shape afterward — config objects, permission maps, enum-like lookup tables, or default option objects passed into a function that also needs autocomplete on the individual keys.
+The sweet spot is any object literal you both want validated and want to keep working with by its own precise shape afterward: config objects, permission maps, enum-like lookup tables, or default option objects passed into a function that also needs autocomplete on the individual keys.
 
-It's not a replacement for interfaces on function parameters or return types — those still benefit from explicit annotations because callers need a stable contract, not the literal type of whatever you happened to write inline. Reach for `satisfies` specifically when the value is being defined and consumed in the same file or module, and the literal shape matters downstream. For anything crossing a module boundary, an exported type still does more work than an inferred one.
+It's not a replacement for interfaces on function parameters or return types. Those still benefit from explicit annotations because callers need a stable contract, not the literal type of whatever you happened to write inline. Reach for `satisfies` specifically when the value is being defined and consumed in the same file or module, and the literal shape matters downstream. For anything crossing a module boundary, an exported type still does more work than an inferred one.
 
-One caveat: `satisfies` doesn't excess-property-check the same way object literal assignment does in every case, so don't assume it catches every stray property the way assigning directly to an interface-typed variable would — test the specific pattern you're relying on before trusting it blindly.
+One caveat: `satisfies` doesn't excess-property-check the same way object literal assignment does in every case, so don't assume it catches every stray property the way assigning directly to an interface-typed variable would: test the specific pattern you're relying on before trusting it blindly.
 
 ## A worked example
 

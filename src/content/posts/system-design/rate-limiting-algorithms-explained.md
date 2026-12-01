@@ -12,7 +12,84 @@ tags:
   - Scalability
 ---
 
-Rate limiting looks like a solved problem until production traffic exposes which failure mode you actually chose. Every algorithm trades off memory, precision, and burst tolerance differently, and the wrong pick tends to surface only under load — usually during an incident, not a design review.
+Rate limiting looks like a solved problem until production traffic exposes which failure mode you actually chose. Every algorithm trades off memory, precision, and burst tolerance differently, and the wrong pick tends to surface only under load, usually during an incident, not a design review.
+
+```flow
+{
+ "title": "Token bucket: allow bursts, cap the average",
+ "metrics": [
+  "Tokens"
+ ],
+ "nodes": {
+  "c": "📱 Client@0,50",
+  "lim": "🚧 Limiter@45,50",
+  "api": "🖥️ API@95,50"
+ },
+ "steps": [
+  {
+   "t": "A bucket of tokens",
+   "s": "Each client has a bucket holding up to 10 tokens. It refills at 1 token a second.",
+   "add": "c lim api lim-api",
+   "m": {
+    "Tokens": "10"
+   }
+  },
+  {
+   "t": "Requests spend tokens",
+   "s": "Each request takes one token and goes through.",
+   "go": [
+    [
+     "c>lim: req"
+    ],
+    [
+     "lim>api: ok"
+    ]
+   ],
+   "m": {
+    "Tokens": "9"
+   }
+  },
+  {
+   "t": "A burst is fine",
+   "tag": "idea",
+   "s": "Ten quick requests drain the bucket, but all succeed. Short bursts are allowed.",
+   "go": [
+    [
+     "c>lim: 9 more"
+    ],
+    [
+     "lim>api: ok"
+    ]
+   ],
+   "m": {
+    "Tokens": "!0"
+   }
+  },
+  {
+   "t": "Empty bucket",
+   "tag": "problem",
+   "s": "The 11th request finds no token and gets **429 Too Many Requests** with a Retry-After header.",
+   "go": [
+    [
+     "c>lim: req"
+    ],
+    [
+     "lim>c!: 429"
+    ]
+   ]
+  },
+  {
+   "t": "Refill",
+   "tag": "result",
+   "s": "A second later there's one token again. Over time the client is held to 1 request a second on average.",
+   "m": {
+    "Tokens": "+1"
+   },
+   "k": "Bucket size sets the burst; refill rate sets the long-run limit."
+  }
+ ]
+}
+```
 
 ## Fixed Window Counters
 
@@ -28,11 +105,11 @@ def allow_request(key: str, limit: int, window_seconds: int) -> bool:
     return count <= limit
 ```
 
-It's cheap — one key, one increment — but it has a boundary problem: a client can burn its full limit in the last second of one window and the full limit again in the first second of the next, doubling the effective rate at the edge.
+It's cheap (one key, one increment) but it has a boundary problem: a client can burn its full limit in the last second of one window and the full limit again in the first second of the next, doubling the effective rate at the edge.
 
 ## Sliding Window Log and Sliding Window Counter
 
-A sliding window log stores a timestamp per request and counts entries within the trailing window. It's exact, but memory scales with request volume — untenable for a busy endpoint.
+A sliding window log stores a timestamp per request and counts entries within the trailing window. It's exact, but memory scales with request volume: untenable for a busy endpoint.
 
 The sliding window counter approximates it cheaply: weight the previous window's count by how much of it still overlaps the current window.
 
@@ -41,7 +118,7 @@ current_estimate = current_window_count
     + previous_window_count * (overlap_fraction)
 ```
 
-This removes the boundary spike almost entirely at the cost of one extra counter and a small approximation error — the right trade for almost every API gateway.
+This removes the boundary spike almost entirely at the cost of one extra counter and a small approximation error. The right trade for almost every API gateway.
 
 ## Token Bucket and Leaky Bucket
 
@@ -66,11 +143,11 @@ class TokenBucket:
         return False
 ```
 
-Leaky bucket instead queues requests and drains them at a fixed rate — no bursts at all, just smoothing. It fits downstream systems that genuinely cannot handle spikes, like a fixed-capacity worker pool, at the cost of added latency for queued requests.
+Leaky bucket instead queues requests and drains them at a fixed rate. No bursts at all, just smoothing. It fits downstream systems that genuinely cannot handle spikes, like a fixed-capacity worker pool, at the cost of added latency for queued requests.
 
 ## Where the Algorithm Actually Runs
 
-The algorithm matters less than where you enforce it once you're distributed. Per-instance counters are simple but let N instances each grant the full limit — a 10x overshoot behind ten pods. Centralizing in Redis with atomic `INCR`/Lua scripts fixes that but adds a network hop and a single point of contention.
+The algorithm matters less than where you enforce it once you're distributed. Per-instance counters are simple but let N instances each grant the full limit. A 10x overshoot behind ten pods. Centralizing in Redis with atomic `INCR`/Lua scripts fixes that but adds a network hop and a single point of contention.
 
 | Scope | Consistency | Cost |
 | ----- | ----------- | ---- |
@@ -82,7 +159,7 @@ A pragmatic middle ground: give each instance a local token bucket sized at limi
 
 ## Picking One
 
-Match the algorithm to the traffic shape you're actually defending against: fixed window for cheap, approximate protection where bursts don't matter; sliding window counter as the default for public APIs; token bucket when legitimate clients burst and you want to allow it gracefully; leaky bucket when the thing behind you truly cannot absorb spikes. The mistake isn't picking the "wrong" one — it's not naming which failure mode (overshoot, unfairness, added latency) you're willing to live with before traffic tells you.
+Match the algorithm to the traffic shape you're actually defending against: fixed window for cheap, approximate protection where bursts don't matter; sliding window counter as the default for public APIs; token bucket when legitimate clients burst and you want to allow it gracefully; leaky bucket when the thing behind you truly cannot absorb spikes. The mistake isn't picking the "wrong" one. It's not naming which failure mode (overshoot, unfairness, added latency) you're willing to live with before traffic tells you.
 
 ## A worked example
 

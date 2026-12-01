@@ -23,7 +23,7 @@ Etsy search is not a web crawler problem. The documents are listings the sellers
 
 ## Retrieval is still a pile of tokens
 
-Early and ongoing, Etsy leaned on inverted indexes — Solr and later Elasticsearch-shaped stacks in various generations — because buyers type "wool cat bed" and expect those words to matter. Query understanding has to deal with misspellings, materials, and the fact that sellers invent adjectives. Filters (price, location, ship-to) are not afterthoughts; they are predicates that must remain correct while the ranker shuffles the rest.
+Early and ongoing, Etsy leaned on inverted indexes (Solr and later Elasticsearch-shaped stacks in various generations) because buyers type "wool cat bed" and expect those words to matter. Query understanding has to deal with misspellings, materials, and the fact that sellers invent adjectives. Filters (price, location, ship-to) are not afterthoughts; they are predicates that must remain correct while the ranker shuffles the rest.
 
 Text alone is a spam magnet. Listing quality models look at photos, completeness, reviews, recency of shop activity, and policy violations. Those signals have to be cheap enough to compute at index time or fast enough at query time. A quality score that is a batch job from last week will miss the shop that just got suspended.
 

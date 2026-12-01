@@ -12,11 +12,11 @@ tags:
   - Frontend Engineering
 ---
 
-Every Angular app eventually reinvents the same three booleans: `loading`, `error`, and `data`, wired up by hand around an HTTP call inside a subscription. It works, but it's boilerplate you write dozens of times and it's easy to get the cleanup wrong — a stale subscription overwriting fresher data, or a loading flag that never flips back off after an error. `resource()` and `httpResource` fold that whole pattern into a signal-based primitive that tracks its own status.
+Every Angular app eventually reinvents the same three booleans: `loading`, `error`, and `data`, wired up by hand around an HTTP call inside a subscription. It works, but it's boilerplate you write dozens of times and it's easy to get the cleanup wrong. A stale subscription overwriting fresher data, or a loading flag that never flips back off after an error. `resource()` and `httpResource` fold that whole pattern into a signal-based primitive that tracks its own status.
 
 ## The resource() primitive
 
-`resource()` takes a reactive `params` function and a `loader` that returns a promise. Whenever the params signal changes, Angular cancels the in-flight request and kicks off a new one automatically — no manual `switchMap` required.
+`resource()` takes a reactive `params` function and a `loader` that returns a promise. Whenever the params signal changes, Angular cancels the in-flight request and kicks off a new one automatically. No manual `switchMap` required.
 
 ```typescript
 import { resource, signal } from '@angular/core';
@@ -39,7 +39,7 @@ The template reads `userResource.value()`, `userResource.isLoading()`, and `user
 
 ## httpResource for HttpClient users
 
-If your app already leans on `HttpClient` for interceptors — auth headers, retry logic, request logging — `httpResource` gives you the same reactive shape without dropping down to `fetch`.
+If your app already leans on `HttpClient` for interceptors: auth headers, retry logic, request logging — `httpResource` gives you the same reactive shape without dropping down to `fetch`.
 
 ```typescript
 import { httpResource } from '@angular/common/http';
@@ -74,7 +74,7 @@ async function saveName(name: string) {
 
 ## Where RxJS still wins
 
-Resources are built for request/response data tied to reactive parameters — they are not a replacement for RxJS operators like `debounceTime`, `merge`, or WebSocket streams. For a live ticking price feed or a debounced autocomplete that needs `switchMap` semantics with cancellation windows, keep the Observable and convert only at the template boundary with `toSignal`. Reach for `resource()` when the shape of the problem is "fetch this thing when these params change," and keep RxJS for genuinely event-driven streams — mixing the two idiomatically is far more maintainable than forcing everything through one abstraction.
+Resources are built for request/response data tied to reactive parameters. They are not a replacement for RxJS operators like `debounceTime`, `merge`, or WebSocket streams. For a live ticking price feed or a debounced autocomplete that needs `switchMap` semantics with cancellation windows, keep the Observable and convert only at the template boundary with `toSignal`. Reach for `resource()` when the shape of the problem is "fetch this thing when these params change," and keep RxJS for genuinely event-driven streams: mixing the two idiomatically is far more maintainable than forcing everything through one abstraction.
 
 ## A worked example
 

@@ -28,7 +28,7 @@ Office's web clients, and a generation of Microsoft properties after them, lived
 
 Gradual typing is a migration protocol. `allowJs`, JSDoc type comments, `any`, and `skipLibCheck` exist so a 2-million-line tree can compile on day one. Strictness flags — `strictNullChecks`, `noImplicitAny`, `strictFunctionTypes` — are then turned on per package when the local code is ready. That is the same playbook Stripe later used with Sorbet for Ruby: do not require a flag day. Microsoft's own usage inside VS Code, Azure portals, and Office web proved the compiler could survive framework-sized `.d.ts` graphs and still offer interactive checking in the editor via the language service.
 
-Structural typing, not nominal classes, was the concession to JavaScript's duck-typed culture. It makes some Java-style guarantees impossible and some JS interop trivial. The later evolution of the language — discriminated unions, `unknown`, template literal types — is Microsoft responding to bugs that Office-scale code actually hits: "stringly" event names, nullable DOM nodes, and JSON that is not the type you hoped.
+Structural typing, not nominal classes, was the concession to JavaScript's duck-typed culture. It makes some Java-style guarantees impossible and some JS interop trivial. The later evolution of the language: discriminated unions, `unknown`, template literal types, is Microsoft responding to bugs that Office-scale code actually hits: "stringly" event names, nullable DOM nodes, and JSON that is not the type you hoped.
 
 ## The cost of a type system that must not break emit
 

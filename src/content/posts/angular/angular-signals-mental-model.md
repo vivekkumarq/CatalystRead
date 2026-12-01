@@ -1,7 +1,7 @@
 ---
 title: "A Mental Model for Angular Signals"
 slug: "angular-signals-mental-model"
-description: "Signals are not just a new API — they change how change detection works. Here is the model that makes signal, computed, and effect click."
+description: "Signals are not just a new API. They change how change detection works. Here is the model that makes signal, computed, and effect click."
 publishedAt: "2026-08-18"
 updatedAt: "2026-09-16"
 category: "Angular"
@@ -34,20 +34,20 @@ const subtotal = computed(() =>
 );
 ```
 
-Calling `cart.set(...)` does not "run" anything. It marks `itemCount`, `subtotal`, and transitively `shipping` as *possibly dirty*. The recomputation happens lazily — only when someone reads them again, and only if their inputs actually changed. Unread computeds cost nothing.
+Calling `cart.set(...)` does not "run" anything. It marks `itemCount`, `subtotal`, and transitively `shipping` as *possibly dirty*. The recomputation happens lazily, only when someone reads them again, and only if their inputs actually changed. Unread computeds cost nothing.
 
 ## Computed Values Are Pull-Based
 
 This laziness is the property people miss. A `computed` is not a subscription that fires on every write; it is a memoized function that pulls fresh values on demand:
 
 - If nothing reads `shipping()`, it never recomputes.
-- If `cart` changes but `subtotal` produces the same number, `shipping` sees an unchanged input and skips recomputation entirely (signals use referential equality by default — configurable with `equal`).
+- If `cart` changes but `subtotal` produces the same number, `shipping` sees an unchanged input and skips recomputation entirely (signals use referential equality by default, configurable with `equal`).
 
 The result is glitch-free consistency: you can never observe `itemCount() === 3` while `subtotal()` still reflects two items.
 
 ## Effects Are the Escape Hatch, Not the Pattern
 
-An `effect` runs when its dependencies change — which makes it tempting to use for everything. Resist that. Effects are for synchronizing signals with the *outside world*: localStorage, analytics, the DOM, a chart library.
+An `effect` runs when its dependencies change, which makes it tempting to use for everything. Resist that. Effects are for synchronizing signals with the *outside world*: localStorage, analytics, the DOM, a chart library.
 
 ```typescript
 import { Component, effect, inject } from '@angular/core';
@@ -68,7 +68,7 @@ If you find yourself writing an effect that sets another signal, you almost alwa
 
 ## What This Means for Change Detection
 
-In a zoneless application the framework no longer guesses when to check your components — the signal graph tells it precisely. When a signal read by a template changes, that component (and only that component) is scheduled for refresh.
+In a zoneless application the framework no longer guesses when to check your components. The signal graph tells it precisely. When a signal read by a template changes, that component (and only that component) is scheduled for refresh.
 
 The practical consequences:
 
@@ -78,11 +78,11 @@ The practical consequences:
 
 ## Migrating Thinking, Not Just Code
 
-Coming from RxJS, the instinct is to translate: `BehaviorSubject` becomes `signal`, `map` becomes `computed`, `subscribe` becomes `effect`. The first two translations are good; the third is a smell. Most `subscribe` calls in components exist to copy stream values into fields for the template — with signals, the template reads the source directly and the copy disappears.
+Coming from RxJS, the instinct is to translate: `BehaviorSubject` becomes `signal`, `map` becomes `computed`, `subscribe` becomes `effect`. The first two translations are good; the third is a smell. Most `subscribe` calls in components exist to copy stream values into fields for the template, with signals, the template reads the source directly and the copy disappears.
 
 RxJS still owns the asynchronous domain: debounced searches, websockets, retries, cancellation. Signals own synchronous derived state. `toSignal` and `toObservable` bridge the two worlds cleanly at the boundary.
 
-Keep the graph in your head — values pulling from values, with effects only at the edges — and every signals API decision becomes predictable.
+Keep the graph in your head (values pulling from values, with effects only at the edges) and every signals API decision becomes predictable.
 
 ## A worked example
 

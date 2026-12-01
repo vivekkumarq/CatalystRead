@@ -12,17 +12,17 @@ tags:
   - Application Servers
 ---
 
-Most Java developers never think about class loading until something breaks in a way that doesn't make sense: a `ClassCastException` between two instances of what looks like the exact same class, or a `NoClassDefFoundError` for a class that's clearly on the classpath. Both symptoms trace back to the same mechanism — the class loader hierarchy — and understanding it turns these from mysteries into diagnosable problems.
+Most Java developers never think about class loading until something breaks in a way that doesn't make sense: a `ClassCastException` between two instances of what looks like the exact same class, or a `NoClassDefFoundError` for a class that's clearly on the classpath. Both symptoms trace back to the same mechanism, the class loader hierarchy, and understanding it turns these from mysteries into diagnosable problems.
 
 ## The Delegation Hierarchy
 
 By default, the JVM loads classes through a chain of loaders, each delegating upward before trying to load anything itself:
 
-- **Bootstrap class loader** — loads core JDK classes (`java.lang.*`, etc.), written in native code, has no parent.
-- **Platform class loader** — loads other JDK modules.
-- **Application (system) class loader** — loads classes from your application's classpath.
+- **Bootstrap class loader**: loads core JDK classes (`java.lang.*`, etc.), written in native code, has no parent.
+- **Platform class loader**: loads other JDK modules.
+- **Application (system) class loader**: loads classes from your application's classpath.
 
-When your code asks for a class, the application loader first delegates to its parent, which delegates to *its* parent, all the way up to bootstrap. Only if none of the ancestors can find the class does the original loader actually try to load it itself. This parent-first model exists specifically to stop application code from shadowing core JDK classes — you can't accidentally define your own `java.lang.String` and have it used instead of the real one, because bootstrap always gets first refusal.
+When your code asks for a class, the application loader first delegates to its parent, which delegates to *its* parent, all the way up to bootstrap. Only if none of the ancestors can find the class does the original loader actually try to load it itself. This parent-first model exists specifically to stop application code from shadowing core JDK classes. You can't accidentally define your own `java.lang.String` and have it used instead of the real one, because bootstrap always gets first refusal.
 
 ```java
 public class LoaderInspector {
@@ -46,11 +46,11 @@ Object widgetFromB = loaderB.loadClass("com.example.Widget").getDeclaredConstruc
 Widget w = (Widget) widgetFromA;
 ```
 
-This is exactly what happens in application servers and plugin systems that give each deployed application, or each plugin, its own class loader for isolation. It's a feature — it lets two web applications each bundle a different version of the same library without conflict — but it means passing objects between isolation boundaries needs to go through shared interfaces loaded by a common ancestor loader, never through the isolated implementation classes directly.
+This is exactly what happens in application servers and plugin systems that give each deployed application, or each plugin, its own class loader for isolation. It's a feature (it lets two web applications each bundle a different version of the same library without conflict) but it means passing objects between isolation boundaries needs to go through shared interfaces loaded by a common ancestor loader, never through the isolated implementation classes directly.
 
 ## Where Leaks Come From
 
-Metaspace, where class metadata lives, is reclaimed only when a class's defining loader becomes unreachable *and* every class it loaded becomes unreachable too. In practice this means: if anything outside a custom class loader's scope still holds a reference to one of its loaded classes — a `ThreadLocal` that was never cleared, a static field in a shared class, a thread that outlives the deployment — the entire class loader, and every class and byte of metadata it loaded, stays pinned in memory.
+Metaspace, where class metadata lives, is reclaimed only when a class's defining loader becomes unreachable *and* every class it loaded becomes unreachable too. In practice this means: if anything outside a custom class loader's scope still holds a reference to one of its loaded classes. A `ThreadLocal` that was never cleared, a static field in a shared class, a thread that outlives the deployment. The entire class loader, and every class and byte of metadata it loaded, stays pinned in memory.
 
 | Common leak source | Why it holds the loader alive |
 | --- | --- |
@@ -59,7 +59,7 @@ Metaspace, where class metadata lives, is reclaimed only when a class's defining
 | JDBC drivers registered but not deregistered | `DriverManager`'s static registry holds the driver instance |
 | Static caches in shared/parent-loaded classes | Cache entry references a class from the child loader |
 
-This is the classic "hot redeploy leaks metaspace" problem in application servers: every redeploy creates a new class loader, and if the old one can't be garbage collected because of one of the above, you accumulate loaders — and their entire class graphs — until `OutOfMemoryError: Metaspace`. A heap dump analyzer that can show retained class loaders (Eclipse MAT's "duplicate classes" and leak suspects reports are good starting points) is the fastest way to confirm this diagnosis.
+This is the classic "hot redeploy leaks metaspace" problem in application servers: every redeploy creates a new class loader, and if the old one can't be garbage collected because of one of the above, you accumulate loaders (and their entire class graphs) until `OutOfMemoryError: Metaspace`. A heap dump analyzer that can show retained class loaders (Eclipse MAT's "duplicate classes" and leak suspects reports are good starting points) is the fastest way to confirm this diagnosis.
 
 ## A worked failure mode
 
@@ -69,4 +69,4 @@ A plugin is loaded in a child classloader, then cached in a static map in the pa
 
 Deep classloader graphs are the wrong tool for a simple Spring Boot fat jar. OSGi-style systems are overkill for one team. Do not invent a plugin loader if a separate process would isolate better. Learn classloaders to debug `ClassNotFound` and leaks, not to design a new module system on Friday.
 
-A second, quieter failure is operational: the idea is copied from a talk into a path that has no rollback, no owner, and no metric that would show the invariant breaking. For "ClassLoaders Demystified", that usually means a Friday deploy with production as the first realistic test. Write down the user-visible symptom, the invariant, and the revert before you scale the pattern. If revert is a data rewrite, you do not have a revert—you have a project. Practice the failure in staging with production-sized data at least once, or you will practice it on customers.
+A second, quieter failure is operational: the idea is copied from a talk into a path that has no rollback, no owner, and no metric that would show the invariant breaking. For "ClassLoaders Demystified", that usually means a Friday deploy with production as the first realistic test. Write down the user-visible symptom, the invariant, and the revert before you scale the pattern. If revert is a data rewrite, you do not have a revert. You have a project. Practice the failure in staging with production-sized data at least once, or you will practice it on customers.

@@ -41,12 +41,12 @@ Exceptions need paths: a break-glass role in a security account, not a hole in e
 
 ## SCPs versus identity versus resource policies
 
-Effective permission is the **intersection** of identity policy, permission boundaries (if any), SCP, session policies, and resource policies. An S3 bucket policy can still allow a confusing deputy if you only thought in SCPs. SCPs do not apply to the management account the way people assume — know the exceptions. They do not constrain AWS service-linked roles uniformly; read the current docs.
+Effective permission is the **intersection** of identity policy, permission boundaries (if any), SCP, session policies, and resource policies. An S3 bucket policy can still allow a confusing deputy if you only thought in SCPs. SCPs do not apply to the management account the way people assume: know the exceptions. They do not constrain AWS service-linked roles uniformly; read the current docs.
 
-Account vending (Control Tower, AFT, or homemade) should attach SCPs at OU creation. Drift is a human attaching `AdministratorAccess` and believing SCP "regions" still hold — they do, unless the action is in an exempted prefix.
+Account vending (Control Tower, AFT, or homemade) should attach SCPs at OU creation. Drift is a human attaching `AdministratorAccess` and believing SCP "regions" still hold. They do, unless the action is in an exempted prefix.
 
 ## Org structure
 
-OUs by **environment and security posture** (prod, sandbox, security, suspended), not by every team name. Teams get accounts; OUs get policy. Moving an account between OUs changes its maximum permissions — treat it as a change-managed event.
+OUs by **environment and security posture** (prod, sandbox, security, suspended), not by every team name. Teams get accounts; OUs get policy. Moving an account between OUs changes its maximum permissions: treat it as a change-managed event.
 
 Read the SCP evaluation chapter until you can explain why a user with `AdministratorAccess` still cannot create a resource in `ap-south-1`. Then write the deny-region policy and a sandbox that proves it. Wikis do not evaluate on `CreateBucket`.

@@ -31,7 +31,7 @@ resource.pdsc (schema) --> generated server bindings
 
 ## Client-side load balancing and D2
 
-Rest.li wasn't just an API framework — it was paired with D2 (Dynamic Discovery), a client-side service discovery and load-balancing layer. Instead of routing every inter-service call through a central load balancer, D2 let clients discover healthy service instances directly and distribute requests themselves, using cluster membership tracked in ZooKeeper. This combination meant that adopting Rest.li for a new service got you a generated type-safe client, a standardized API shape, and load-balanced service discovery all at once, which made it the path of least resistance for new services rather than a compliance burden layered on top of easier alternatives.
+Rest.li wasn't just an API framework. It was paired with D2 (Dynamic Discovery), a client-side service discovery and load-balancing layer. Instead of routing every inter-service call through a central load balancer, D2 let clients discover healthy service instances directly and distribute requests themselves, using cluster membership tracked in ZooKeeper. This combination meant that adopting Rest.li for a new service got you a generated type-safe client, a standardized API shape, and load-balanced service discovery all at once, which made it the path of least resistance for new services rather than a compliance burden layered on top of easier alternatives.
 
 ## Hundreds of services speaking one dialect
 
@@ -45,7 +45,7 @@ The failure mode is standardizing the framework while leaving authorization, pag
 
 ## What you can borrow
 
-- Define your API's data model in a schema before writing implementation code — generated bindings save far more time than they cost to set up, especially past a handful of services.
+- Define your API's data model in a schema before writing implementation code: generated bindings save far more time than they cost to set up, especially past a handful of services.
 - Standardizing conventions (pagination, batch operations, error semantics) across services pays off nonlinearly as the number of services and callers grows.
 - Pairing an API framework with client-side service discovery removes an entire class of routing infrastructure you'd otherwise need to build separately.
-- Make the standardized path the easiest path — adoption follows convenience, not mandates.
+- Make the standardized path the easiest path: adoption follows convenience, not mandates.

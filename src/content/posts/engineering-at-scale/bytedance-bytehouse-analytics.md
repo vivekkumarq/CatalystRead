@@ -19,7 +19,7 @@ sources:
     url: "https://clickhouse.com/docs"
 ---
 
-ByteDance generates event volumes that make a conventional warehouse queue overnight. Interactive analytics — funnels, retention, experiment dashboards — wants seconds, not hours. ByteHouse is ByteDance's analytics product (internal lineage, then commercialized) built around the ClickHouse execution model: columnar storage, sparse indexes, and distributed queries over shards. The company-sized twist is multi-tenancy, ingestion from their event buses, and SQL tooling that analysts will actually use without each team standing up a wild ClickHouse cluster.
+ByteDance generates event volumes that make a conventional warehouse queue overnight. Interactive analytics (funnels, retention, experiment dashboards) wants seconds, not hours. ByteHouse is ByteDance's analytics product (internal lineage, then commercialized) built around the ClickHouse execution model: columnar storage, sparse indexes, and distributed queries over shards. The company-sized twist is multi-tenancy, ingestion from their event buses, and SQL tooling that analysts will actually use without each team standing up a wild ClickHouse cluster.
 
 ## Why ClickHouse-shaped at all
 

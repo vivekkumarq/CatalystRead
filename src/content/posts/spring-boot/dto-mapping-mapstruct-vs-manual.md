@@ -12,11 +12,11 @@ tags:
   - Backend Engineering
 ---
 
-Every layered Spring Boot application eventually needs to convert between entities and DTOs at the API boundary, and the debate over how to do it — a mapping library versus plain constructors and static methods — tends to generate more opinions than the actual decision deserves. Both approaches are legitimate; the right one depends mostly on how many fields you're mapping and how often the shapes on either side change independently.
+Every layered Spring Boot application eventually needs to convert between entities and DTOs at the API boundary, and the debate over how to do it (a mapping library versus plain constructors and static methods) tends to generate more opinions than the actual decision deserves. Both approaches are legitimate; the right one depends mostly on how many fields you're mapping and how often the shapes on either side change independently.
 
 ## Manual Mapping: No Magic, No Surprises
 
-A static factory method or a small mapper class with explicit field assignments is completely transparent — anyone reading it sees exactly what happens, with full IDE navigation and no generated code to reason about.
+A static factory method or a small mapper class with explicit field assignments is completely transparent: anyone reading it sees exactly what happens, with full IDE navigation and no generated code to reason about.
 
 ```java
 public class OrderMapper {
@@ -37,7 +37,7 @@ public class OrderMapper {
 }
 ```
 
-This scales fine up to maybe a dozen fields and a handful of DTOs. Past that, it starts costing real time: every new field on the entity needs a matching, manually remembered line in every mapper that touches it, and nothing fails at compile time if you forget one — a forgotten field just silently doesn't show up in the response, discovered by a QA engineer or a customer rather than the compiler.
+This scales fine up to maybe a dozen fields and a handful of DTOs. Past that, it starts costing real time: every new field on the entity needs a matching, manually remembered line in every mapper that touches it, and nothing fails at compile time if you forget one. A forgotten field just silently doesn't show up in the response, discovered by a QA engineer or a customer rather than the compiler.
 
 ## MapStruct: Compile-Time Generated, Not Reflection-Based
 
@@ -64,7 +64,7 @@ public interface OrderMapper {
 }
 ```
 
-`componentModel = "spring"` makes the generated implementation a Spring bean you can `@Autowired` like anything else. Fields with matching names map automatically with zero code; `@Mapping` handles the exceptions — renamed fields, nested paths, computed values. The genuine advantage over manual mapping is that MapStruct fails the *build* when a target field has no matching source and no explicit mapping (with `unmappedTargetPolicy = ReportingPolicy.ERROR`), which is the compile-time safety net manual mapping doesn't have.
+`componentModel = "spring"` makes the generated implementation a Spring bean you can `@Autowired` like anything else. Fields with matching names map automatically with zero code; `@Mapping` handles the exceptions: renamed fields, nested paths, computed values. The genuine advantage over manual mapping is that MapStruct fails the *build* when a target field has no matching source and no explicit mapping (with `unmappedTargetPolicy = ReportingPolicy.ERROR`), which is the compile-time safety net manual mapping doesn't have.
 
 ```java
 @Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.ERROR)
@@ -75,7 +75,7 @@ public interface CustomerMapper {
 
 ## Where Each One Actually Wins
 
-MapStruct earns its setup cost once you have several entities with a dozen-plus fields each, multiple DTO variants per entity (summary view, detail view, admin view), or a team large enough that "someone forgot to map a new field" is a recurring bug class rather than a hypothetical. The generated code is inspectable — it's a real `.java` file you can open in the `target/generated-sources` directory — so it doesn't cost you debuggability the way a reflection-based mapper does.
+MapStruct earns its setup cost once you have several entities with a dozen-plus fields each, multiple DTO variants per entity (summary view, detail view, admin view), or a team large enough that "someone forgot to map a new field" is a recurring bug class rather than a hypothetical. The generated code is inspectable. It's a real `.java` file you can open in the `target/generated-sources` directory, so it doesn't cost you debuggability the way a reflection-based mapper does.
 
 Manual mapping wins for small services, DTOs with real transformation logic that would fight the annotation-driven model anyway (conditional field inclusion based on user permissions, for instance), or when a team wants zero build-time tooling and total control over every line. Neither is wrong; the mistake is applying MapStruct reflexively to a three-field DTO, or sticking with manual mapping past the point where forgotten fields have shown up in production more than once.
 

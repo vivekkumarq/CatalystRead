@@ -12,11 +12,11 @@ tags:
   - Performance
 ---
 
-Cold starts get blamed for a lot of serverless performance complaints, but the fix people reach for first — bumping memory allocation — is often a band-aid over a deeper problem with runtime choice or package size. Understanding what actually happens during a cold start makes it obvious which mitigations are worth the effort and which just move the number slightly without addressing the cause.
+Cold starts get blamed for a lot of serverless performance complaints, but the fix people reach for first, bumping memory allocation, is often a band-aid over a deeper problem with runtime choice or package size. Understanding what actually happens during a cold start makes it obvious which mitigations are worth the effort and which just move the number slightly without addressing the cause.
 
 ## What's actually slow during a cold start
 
-A cold start has several phases: provisioning a new execution environment, downloading and initializing the runtime, loading your deployment package, and running any module-level initialization code before the handler even executes. For a large Node.js function pulling in a heavy dependency tree, that init phase — not the sandbox provisioning — is frequently the biggest contributor:
+A cold start has several phases: provisioning a new execution environment, downloading and initializing the runtime, loading your deployment package, and running any module-level initialization code before the handler even executes. For a large Node.js function pulling in a heavy dependency tree, that init phase, not the sandbox provisioning, is frequently the biggest contributor:
 
 ```javascript
 // This runs on every cold start, before the handler is invoked
@@ -33,7 +33,7 @@ Every import at the top of the file gets parsed and executed before the first re
 
 ## Runtime choice matters more than most tuning
 
-Interpreted, JIT-compiled runtimes like Node.js and Python generally cold-start faster than JVM-based runtimes like Java, where class loading and JIT warm-up add real overhead. Compiled languages with minimal runtime initialization — Go, Rust — tend to cold-start fastest of all because there's no separate runtime to bootstrap; the binary just starts executing.
+Interpreted, JIT-compiled runtimes like Node.js and Python generally cold-start faster than JVM-based runtimes like Java, where class loading and JIT warm-up add real overhead. Compiled languages with minimal runtime initialization (Go, Rust) tend to cold-start fastest of all because there's no separate runtime to bootstrap; the binary just starts executing.
 
 ```dockerfile
 # A minimal Go Lambda has almost nothing to initialize at cold start
@@ -42,7 +42,7 @@ COPY bootstrap /var/runtime/bootstrap
 CMD ["handler"]
 ```
 
-If a workload is genuinely latency-sensitive on the cold path — user-facing APIs invoked sporadically rather than steady background jobs — the runtime choice alone can be a bigger win than any amount of tuning within a slower runtime.
+If a workload is genuinely latency-sensitive on the cold path (user-facing APIs invoked sporadically rather than steady background jobs) the runtime choice alone can be a bigger win than any amount of tuning within a slower runtime.
 
 ## Reducing package size and lazy-loading dependencies
 
@@ -75,7 +75,7 @@ aws lambda put-provisioned-concurrency-config \
   --provisioned-concurrent-executions 5
 ```
 
-This isn't free — you pay for those environments whether or not they're handling traffic — so it's best reserved for functions with a known, sustained baseline of traffic where the cost is predictable, not for spiky or rarely-invoked functions where it would mean paying to keep capacity idle most of the time. For those, reducing package size and choosing a faster runtime usually delivers most of the benefit at zero ongoing cost.
+This isn't free (you pay for those environments whether or not they're handling traffic) so it's best reserved for functions with a known, sustained baseline of traffic where the cost is predictable, not for spiky or rarely-invoked functions where it would mean paying to keep capacity idle most of the time. For those, reducing package size and choosing a faster runtime usually delivers most of the benefit at zero ongoing cost.
 
 ## A worked example
 

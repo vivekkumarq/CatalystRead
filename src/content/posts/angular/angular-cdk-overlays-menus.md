@@ -53,11 +53,11 @@ export class MenuTriggerDirective {
 }
 ```
 
-The `withPositions` array is a fallback list, not a single choice — the CDK tries the first pair and falls through to the next if it would clip against the viewport. That's the flip behavior you'd otherwise have to compute by hand with `getBoundingClientRect`.
+The `withPositions` array is a fallback list, not a single choice. The CDK tries the first pair and falls through to the next if it would clip against the viewport. That's the flip behavior you'd otherwise have to compute by hand with `getBoundingClientRect`.
 
-## Don't reinvent menu semantics — use CdkMenu
+## Don't reinvent menu semantics: use CdkMenu
 
-For anything that behaves like an actual menu — arrow-key navigation, `Home`/`End`, type-ahead — skip building interaction logic on top of raw overlays and use `@angular/cdk/menu` directly:
+For anything that behaves like an actual menu: arrow-key navigation, `Home`/`End`, type-ahead: skip building interaction logic on top of raw overlays and use `@angular/cdk/menu` directly:
 
 ```html
 <button [cdkMenuTriggerFor]="fileMenu">File</button>
@@ -74,11 +74,11 @@ For anything that behaves like an actual menu — arrow-key navigation, `Home`/`
 
 ## Scroll strategies matter more than people expect
 
-The default `noop` scroll strategy leaves the overlay floating in place while the page scrolls underneath it, which looks broken for anything anchored to a trigger. `reposition()` recalculates position on scroll; `close()` dismisses the overlay entirely once the trigger scrolls out of view — the right choice for a context menu, since a menu detached from its anchor is just confusing. `block()` is for modals, where you want to prevent background scroll altogether.
+The default `noop` scroll strategy leaves the overlay floating in place while the page scrolls underneath it, which looks broken for anything anchored to a trigger. `reposition()` recalculates position on scroll; `close()` dismisses the overlay entirely once the trigger scrolls out of view. The right choice for a context menu, since a menu detached from its anchor is just confusing. `block()` is for modals, where you want to prevent background scroll altogether.
 
 ## Cleanup discipline
 
-`OverlayRef` instances aren't garbage collected just because the component holding a reference is destroyed — dispose of them explicitly in `ngOnDestroy`, or you'll accumulate detached overlay panes in the DOM every time a component with an open overlay gets torn down mid-session, which is a surprisingly common source of "ghost" click targets in long-running SPAs.
+`OverlayRef` instances aren't garbage collected just because the component holding a reference is destroyed: dispose of them explicitly in `ngOnDestroy`, or you'll accumulate detached overlay panes in the DOM every time a component with an open overlay gets torn down mid-session, which is a surprisingly common source of "ghost" click targets in long-running SPAs.
 
 ## A worked example
 
@@ -90,11 +90,11 @@ A test opens the overlay, clicks the second item, and asserts the overlay is det
 
 Multiple overlays without a stack: a dialog opens a menu that paints behind. Not disposing the overlay ref on destroy leaks the pane. Position strategy that only considers viewport, not a clipped `overflow: hidden` parent. Using `block` scroll strategy on a small dropdown and freezing the whole app. Missing CDK a11y module so menus are mouse-only.
 
-`OnPush` parent not marking for check when overlay data changes — the menu shows yesterday's items.
+`OnPush` parent not marking for check when overlay data changes. The menu shows yesterday's items.
 
 ## When this is the wrong tool
 
-Native `<select>` and `<dialog>` beat CDK for simple cases. Do not use overlays to implement tooltips that should be CSS `title` or a small popover. If you need pixel-identical design-system popovers across React and Angular, a headless spec plus each platform's primitive may be better than forcing CDK in a non-Angular island. CDK is the wrong tool for canvas context menus inside WebGL — use a DOM overlay positioned from pointer coords, still, but not a menu attached to a missing trigger element.
+Native `<select>` and `<dialog>` beat CDK for simple cases. Do not use overlays to implement tooltips that should be CSS `title` or a small popover. If you need pixel-identical design-system popovers across React and Angular, a headless spec plus each platform's primitive may be better than forcing CDK in a non-Angular island. CDK is the wrong tool for canvas context menus inside WebGL: use a DOM overlay positioned from pointer coords, still, but not a menu attached to a missing trigger element.
 
 ## A worked failure mode
 
@@ -102,4 +102,4 @@ A menu overlay is configured with `flexibleConnectedTo` but no `scrollStrategy`.
 
 A CDK overlay is the wrong tool for a simple inline disclosure; `<details>` or a class toggle is enough. Do not overlay every tooltip if a native `title` or a small popover component exists. Overlays are the wrong place to host a full routed app. Use them for floating UI that must survive clipping and scroll, not as a second layout system.
 
-A worked anti-pattern: the team ships the architecture, then staffs it like a toy. "Building Overlays and Menus with the Angular CDK" needs boring operations—backups, timeouts, ownership, and a budget for the tax the idea always charges (compaction, replay, dual writes, extra latency, extra types). Unstaffed taxes come due at 2am. Put the tax in the design doc's cost section. If leadership wants the benefit without the tax, the honest answer is a smaller idea, not a heroic on-call rotation.
+A worked anti-pattern: the team ships the architecture, then staffs it like a toy. "Building Overlays and Menus with the Angular CDK" needs boring operations: backups, timeouts, ownership, and a budget for the tax the idea always charges (compaction, replay, dual writes, extra latency, extra types). Unstaffed taxes come due at 2am. Put the tax in the design doc's cost section. If leadership wants the benefit without the tax, the honest answer is a smaller idea, not a heroic on-call rotation.

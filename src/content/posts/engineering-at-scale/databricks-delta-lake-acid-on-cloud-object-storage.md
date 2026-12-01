@@ -24,13 +24,13 @@ Cloud object stores are durable and cheap and they are not databases. They lack 
 
 ## The log is the table; Parquet is the payload
 
-A Delta table's `_delta_log` directory is small compared to data. Each commit lists add and remove actions for data files, plus metadata (schema, partition columns, protocol version). Optimistic concurrency: read the latest version, write new Parquet, attempt to commit `n+1`. If someone else committed first, retry — possibly after detecting that the files you read are no longer the whole truth. This is the same idea as Git's refs, applied to analytics files. Object storage's PUT-if-not-exists (or equivalent) becomes the compare-and-swap.
+A Delta table's `_delta_log` directory is small compared to data. Each commit lists add and remove actions for data files, plus metadata (schema, partition columns, protocol version). Optimistic concurrency: read the latest version, write new Parquet, attempt to commit `n+1`. If someone else committed first, retry: possibly after detecting that the files you read are no longer the whole truth. This is the same idea as Git's refs, applied to analytics files. Object storage's PUT-if-not-exists (or equivalent) becomes the compare-and-swap.
 
 Time travel is a free-ish consequence: old versions remain until vacuum removes unreferenced files. That is a retention and compliance feature and a cost footgun if you rewrite the same partitions forever without vacuum. Schema evolution and generated columns live in the log's metadata so readers do not infer schema by opening a thousand files (the old Hive-style tax).
 
 ## Streaming, compaction, and the small-file problem
 
-ACID on a lake does not remove the physics of objects. Streaming ingest that commits every second creates swarms of tiny files; query planners die and S3 rate limits follow. Delta's later features — auto-optimize, optimize/Z-order, compaction — exist because the transaction log made it *safe* to rewrite files without readers seeing a torn table. Without ACID, compaction was a weekend of holding jobs.
+ACID on a lake does not remove the physics of objects. Streaming ingest that commits every second creates swarms of tiny files; query planners die and S3 rate limits follow. Delta's later features (auto-optimize, optimize/Z-order, compaction) exist because the transaction log made it *safe* to rewrite files without readers seeing a torn table. Without ACID, compaction was a weekend of holding jobs.
 
 Concurrent writers still need discipline. Blind append-only streams scale. Two MERGE jobs targeting the same partition set will collide and retry, which can livelock if both keep rewriting the same keys. Isolation is snapshot isolation, not serializable for arbitrary predicates in all protocol versions; engineers who treat Delta like Postgres row-level locking will be surprised. Deletion vectors and liquid clustering in later protocol versions are performance evolutions of the same log-centric design.
 

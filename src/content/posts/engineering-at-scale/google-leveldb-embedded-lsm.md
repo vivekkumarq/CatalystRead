@@ -35,7 +35,7 @@ LevelDB assumed a relatively gentle compaction thread and a single writer mindse
 
 ## What broke when they scaled
 
-LevelDB's single-writer, gentle compaction model (Ghemawat and Dean's library, inheriting SSTable/LSM ideas from the Bigtable OSDI 2006 paper) stalls when many threads ingest at Facebook-scale write rates — hence RocksDB. Write amplification and space amplification are the LSM tax: too-aggressive compaction kills throughput; too-little compaction kills reads with a pile of L0 files. Embedded in Chrome or a Bitcoin node, that trade is local. Embedded on a network filesystem, you discover LevelDB never promised distributed locking.
+LevelDB's single-writer, gentle compaction model (Ghemawat and Dean's library, inheriting SSTable/LSM ideas from the Bigtable OSDI 2006 paper) stalls when many threads ingest at Facebook-scale write rates: hence RocksDB. Write amplification and space amplification are the LSM tax: too-aggressive compaction kills throughput; too-little compaction kills reads with a pile of L0 files. Embedded in Chrome or a Bitcoin node, that trade is local. Embedded on a network filesystem, you discover LevelDB never promised distributed locking.
 
 Process-crash safety depends on the log; a bug in fsync policy is data loss, not a "cache miss." Range tombstones and deletions that do not compact away create the "I deleted everything and disk is still full" incident. Forks added column families and stall-tuning because production workloads are not the LevelDB test suite.
 
@@ -51,7 +51,7 @@ Use SQLite if you need SQL and one file. Use LevelDB/RocksDB when you need an or
 
 When you cannot, you wanted SQLite (one-file SQL, different trade-offs) or a hosted store. Putting LevelDB on a network share is a way to discover that the library never promised distributed consensus.
 
-Read a slice of the LevelDB `doc/` implementation notes if you are about to tune RocksDB. The vocabulary — levels, tables, version set — is the same conversation Google's storage engineers were already having after Bigtable, just without the cluster.
+Read a slice of the LevelDB `doc/` implementation notes if you are about to tune RocksDB. The vocabulary (levels, tables, version set) is the same conversation Google's storage engineers were already having after Bigtable, just without the cluster.
 
 ## Compaction is the operator
 
@@ -71,7 +71,7 @@ MANIFEST / CURRENT files record which tables are live. Killing the process is fi
 
 ## When not to embed an LSM
 
-You need SQL, secondary indexes, and a well-understood backup story — SQLite or a hosted Postgres. You need multi-writer across hosts — not LevelDB. You need only a cache with TTL — an in-memory map or memcached. Chrome’s use of LevelDB is “embedded, single writer, local disk,” which is the original product.
+You need SQL, secondary indexes, and a well-understood backup story: SQLite or a hosted Postgres. You need multi-writer across hosts, not LevelDB. You need only a cache with TTL. An in-memory map or memcached. Chrome’s use of LevelDB is “embedded, single writer, local disk,” which is the original product.
 
 If you are choosing RocksDB because “Google used LSM,” read the compaction stats you will have to page on. The library is small; the operational surface is the background merge.
 

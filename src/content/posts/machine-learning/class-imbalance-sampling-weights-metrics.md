@@ -44,7 +44,7 @@ This has an advantage over resampling: it doesn't touch the data distribution at
 
 ## When resampling still helps
 
-**Random oversampling** duplicates minority-class examples; **random undersampling** drops majority-class examples. Both are simple and both have failure modes — oversampling can cause the model to overfit to the specific duplicated rows, and undersampling throws away potentially useful majority-class information, which matters more the smaller your dataset already is.
+**Random oversampling** duplicates minority-class examples; **random undersampling** drops majority-class examples. Both are simple and both have failure modes: oversampling can cause the model to overfit to the specific duplicated rows, and undersampling throws away potentially useful majority-class information, which matters more the smaller your dataset already is.
 
 **SMOTE** (Synthetic Minority Oversampling Technique) generates new synthetic minority examples by interpolating between existing minority examples and their nearest neighbors, rather than duplicating rows outright:
 
@@ -67,7 +67,7 @@ One rule that's easy to violate by accident: resampling must happen only on the 
 
 ## Don't forget the decision threshold
 
-Even a well-trained model on imbalanced data will underperform if you leave the classification threshold at the default 0.5. That threshold assumes the two classes are equally likely and equally costly to misclassify, which is rarely true for imbalanced problems. Tune the threshold against the precision/recall trade-off that matches the actual business cost of a false positive versus a false negative — for fraud, that's usually a much lower threshold than 0.5, because missing fraud is typically costlier than a false alarm that a human reviews.
+Even a well-trained model on imbalanced data will underperform if you leave the classification threshold at the default 0.5. That threshold assumes the two classes are equally likely and equally costly to misclassify, which is rarely true for imbalanced problems. Tune the threshold against the precision/recall trade-off that matches the actual business cost of a false positive versus a false negative, for fraud, that's usually a much lower threshold than 0.5, because missing fraud is typically costlier than a false alarm that a human reviews.
 
 ## A worked failure mode
 

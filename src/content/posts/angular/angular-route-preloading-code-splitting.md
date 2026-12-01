@@ -12,7 +12,7 @@ tags:
   - Code Splitting
 ---
 
-Lazy loading routes is the easy win — split each feature into its own chunk, load it on navigation, and your initial bundle shrinks dramatically. The harder problem is the gap it creates: the user clicks a link and now waits on a network request that didn't need to happen at that exact moment. Preloading strategies close that gap by fetching chunks ahead of navigation, during idle time the browser would otherwise waste.
+Lazy loading routes is the easy win: split each feature into its own chunk, load it on navigation, and your initial bundle shrinks dramatically. The harder problem is the gap it creates: the user clicks a link and now waits on a network request that didn't need to happen at that exact moment. Preloading strategies close that gap by fetching chunks ahead of navigation, during idle time the browser would otherwise waste.
 
 ## Lazy loading as the baseline
 
@@ -31,7 +31,7 @@ export const routes: Routes = [
 ];
 ```
 
-Each `loadComponent` or `loadChildren` target becomes its own chunk at build time. That's necessary but not sufficient — without a preloading strategy, every one of those chunks only starts downloading the instant the user navigates to it.
+Each `loadComponent` or `loadChildren` target becomes its own chunk at build time. That's necessary but not sufficient, without a preloading strategy, every one of those chunks only starts downloading the instant the user navigates to it.
 
 ## PreloadAllModules and its limits
 
@@ -41,7 +41,7 @@ The built-in `PreloadAllModules` strategy preloads every lazy route in the backg
 provideRouter(routes, withPreloading(PreloadAllModules));
 ```
 
-This is fine for small-to-medium apps where the total lazy payload is modest. It falls apart for large apps with dozens of feature modules, because you end up downloading code for routes the current user session will never visit — an admin panel preloaded for a user who's never seen the admin link, competing for bandwidth with the chunk they actually need next.
+This is fine for small-to-medium apps where the total lazy payload is modest. It falls apart for large apps with dozens of feature modules, because you end up downloading code for routes the current user session will never visit. An admin panel preloaded for a user who's never seen the admin link, competing for bandwidth with the chunk they actually need next.
 
 ## Custom strategies based on route data
 
@@ -64,7 +64,7 @@ export class SelectivePreloadStrategy implements PreloadingStrategy {
 }
 ```
 
-This gives product-level control: mark the two or three routes users hit most often as `preload: true`, and leave rare paths — settings, an admin section, a rarely used export flow — to load on demand.
+This gives product-level control: mark the two or three routes users hit most often as `preload: true`, and leave rare paths (settings, an admin section, a rarely used export flow) to load on demand.
 
 ## Going further: network-aware and idle-time preloading
 
@@ -84,7 +84,7 @@ preload(route: Route, load: () => Observable<unknown>): Observable<unknown> {
 
 ## Pairing with @defer for sub-route granularity
 
-Route-level splitting handles navigation boundaries, but a single route can still ship a heavy component that isn't needed on first paint — a chart library behind a tab, for instance. `@defer` blocks split further within a route, so the two mechanisms aren't competing; router preloading gets the next screen's shell ready, and `@defer` trims what's inside it until it's actually visible or interacted with.
+Route-level splitting handles navigation boundaries, but a single route can still ship a heavy component that isn't needed on first paint. A chart library behind a tab, for instance. `@defer` blocks split further within a route, so the two mechanisms aren't competing; router preloading gets the next screen's shell ready, and `@defer` trims what's inside it until it's actually visible or interacted with.
 
 ## A worked example
 
@@ -94,7 +94,7 @@ Route-level splitting handles navigation boundaries, but a single route can stil
 
 ## Failure modes
 
-PreloadAll on a 40-route app on mobile data. Circular lazy modules. Sharing a giant `SharedModule` that pulls all of admin into shop. Preloading before auth is known. Service workers caching the wrong chunk hashes after deploy — users get old preloads.
+PreloadAll on a 40-route app on mobile data. Circular lazy modules. Sharing a giant `SharedModule` that pulls all of admin into shop. Preloading before auth is known. Service workers caching the wrong chunk hashes after deploy: users get old preloads.
 
 `loadComponent` without a loading UI so navigation feels broken.
 
