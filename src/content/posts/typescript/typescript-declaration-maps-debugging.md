@@ -18,9 +18,11 @@ sources:
     url: "https://www.typescriptlang.org/tsconfig/#sourceMap"
 ---
 
-You publish `dist/index.js` and `dist/index.d.ts`. A consumer Go-to-Definition lands on a `.d.ts` full of types and no bodies. **`declarationMap`** emits `index.d.ts.map` pointing at your original `.ts` (or at the `.d.ts` sources you ship). Combined with `"types"` / `"exports"` in `package.json` and actually **including** `.ts` or maps in the npm tarball, the editor can jump into implementation. That is how a well-published library feels like it is in the monorepo.
+You publish `dist/index.js` and `dist/index.d.ts`. A user of your library clicks "Go to Definition" and lands in a `.d.ts` file full of types and no actual code. Not very helpful.
 
-## The flags
+The **`declarationMap`** option fixes that. It creates an `index.d.ts.map` file that points from the declaration file back to your original `.ts` source. Set up `"types"` and `"exports"` in `package.json`, and actually **ship** the `.ts` files or the maps in your npm package. Then the editor can jump straight into the real code. That's what makes a well-published library feel as if it's part of your own repo.
+
+## The settings
 
 ```json
 {
@@ -32,18 +34,32 @@ You publish `dist/index.js` and `dist/index.d.ts`. A consumer Go-to-Definition l
 }
 ```
 
-`sourceMap` is for **runtime** debugging of JS. `declarationMap` is for **type** navigation. You often want both. `inlineSources` bakes source into the map so you don't have to pack `.ts` files; it grows the package. The other option is `"files": ["dist", "src"]` with maps that use relative paths into `src`.
+- **`sourceMap`** is for debugging the JavaScript at **runtime**.
+- **`declarationMap`** is for jumping around the **types** in an editor.
 
-If maps point to `/Users/you/project/src`, you shipped a machine path. `tsc` uses relative paths when `rootDir` is set; verify the `.map` JSON before publish.
+You usually want both.
 
-## package.json exports
+There are two ways to make the source available:
 
-`exports` must not hide maps. Some setups list only `.js` and `.d.ts`. Editors still find sibling `.d.ts.map` if names match. Don't `files` omit `*.map`. `sideEffects` and bundlers: maps are not runtime.
+- **`inlineSources`** puts the source code inside the map files, so you don't have to ship the `.ts` files. It makes the package bigger.
+- **Ship the source**: use `"files": ["dist", "src"]` with maps that point into `src` using relative paths.
 
-Monorepos with project references: declaration maps should point to source in the same package, not to `../../packages/foo/src` that isn't in the tarball. Publish the package as a user would consume it; test in a throwaway app with "Go to Definition."
+Check the paths. If a map points to `/Users/you/project/src`, you've shipped a path from your own machine. `tsc` uses relative paths when `rootDir` is set, but open the `.map` JSON and check before you publish.
+
+## package.json and exports
+
+- Make sure your `exports` setup doesn't hide the maps. Some setups only list `.js` and `.d.ts` files. Editors will still find a `.d.ts.map` sitting next to its `.d.ts` if the names match.
+- Don't leave `*.map` out of the `files` list.
+- Maps don't affect runtime, so `sideEffects` and bundler settings don't need to change.
+
+**Monorepos with project references:** declaration maps should point to source inside the same package, not to `../../packages/foo/src`, which won't be in the published tarball. Publish the package the way a user would get it, then test it in a throwaway app using "Go to Definition".
 
 ## Privacy
 
-Inline sources in public npm is source disclosure. That is usually the point of OSS. For proprietary packages, maps may be internal-only.
+Shipping your source in the maps on public npm means your source is public. For open source, that's usually the point. For private packages, you may want to keep maps internal.
 
-Read the tsconfig pages for the two map flags. Then from a consumer repo, jump to a function. If you stop on a `.d.ts` without a "go to source," the map is missing, mis-pathed, or not published. Types without navigation are half a library DX.
+## Getting started
+
+Read the `tsconfig` reference pages for the two map options. Then, from a project that uses your library, jump to one of its functions. If you stop at a `.d.ts` file with no way to reach the source, the map is either missing, pointing to the wrong path, or not published.
+
+Types without navigation give users only half a good developer experience.

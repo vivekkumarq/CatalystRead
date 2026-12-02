@@ -12,11 +12,16 @@ tags:
   - Frontend Engineering
 ---
 
-For years, TypeScript gave you two bad options when you wanted to check that a value conformed to a type: annotate the variable and lose the precise literal types, or skip the annotation and lose the type checking. `satisfies`, added in TypeScript 4.9, closes that gap. It validates a value against a type without changing the type TypeScript infers for it.
+For years, TypeScript gave you two bad options when you wanted to check that a value matched a type:
+
+- **Add a type annotation**, and lose the exact, detailed types TypeScript would have worked out.
+- **Skip the annotation**, and lose the type check.
+
+The `satisfies` operator, added in TypeScript 4.9, closes that gap. It checks a value against a type *without* changing the type TypeScript infers for it.
 
 ## The problem it fixes
 
-Say you're building a routing config where each route has a `path` and a `component` loader. You want TypeScript to catch typos in the shape, but you also want to keep the literal keys so you can do `routes.home` with autocomplete instead of indexing with a string.
+Say you're writing a routing config, where each route has a `path` and an optional `auth` flag. You want TypeScript to catch mistakes in the shape. But you also want to keep the exact keys, so you can write `routes.home` with autocomplete instead of looking things up by any string.
 
 ```typescript
 type RouteConfig = Record<string, { path: string; auth?: boolean }>;
@@ -30,7 +35,9 @@ const routesAnnotated: RouteConfig = {
 // routesAnnotated.home  // error: string index signature only
 ```
 
-Because `routesAnnotated` is typed as `RouteConfig`, TypeScript widens every property to `{ path: string; auth?: boolean }` accessed via a string index. You lose `home` and `settings` as distinct, known keys. Switch to `satisfies` and the object keeps its own inferred shape while still being checked against `RouteConfig`.
+Because `routesAnnotated` is annotated as `RouteConfig`, TypeScript forgets the specific keys. It only knows "some string key maps to a route". You lose `home` and `settings` as known keys.
+
+Use `satisfies` instead, and the object keeps its own detailed type while still being checked against `RouteConfig`:
 
 ```typescript
 const routes = {
@@ -42,17 +49,17 @@ routes.home.path;      // "/" — literal key access works
 routes.settings.auth;  // boolean, and TypeScript still verified the shape
 ```
 
-If you typo a key name that isn't `path` or `auth`, or give `path` a number, `satisfies` still flags it. You get the same error you'd get from an annotation. The difference is purely about what type gets recorded for the variable afterward.
+If you misspell a property, or give `path` a number, `satisfies` still reports it, with the same error an annotation would give. The only difference is which type is remembered for the variable afterwards.
 
-## satisfies vs as const
+## satisfies versus as const
 
-`as const` locks a value down to its narrowest possible literal type but does zero structural checking. You can write `{ path: 123 }` and TypeScript won't complain, because `as const` isn't validating against any target type. It's just freezing what's there.
+`as const` locks a value down to its most exact literal type, but it doesn't check the structure at all. You can write `{ path: 123 }` and TypeScript won't complain, because `as const` isn't comparing against any target type. It just freezes what's there.
 
 ```typescript
 const badRoute = { path: 123 } as const; // compiles, but path should be a string
 ```
 
-`satisfies` and `as const` aren't mutually exclusive, either. Combine them when you want both a narrowed literal type and a structural check:
+You can use both together when you want exact literal types *and* a structure check:
 
 ```typescript
 const theme = {
@@ -61,28 +68,40 @@ const theme = {
 } as const satisfies Record<"primary" | "secondary", string>;
 ```
 
-Here TypeScript confirms the object has exactly `primary` and `secondary` keys with string values, and `as const` still gives you the literal string types for each, rather than widening them to `string`.
+Here TypeScript confirms the object has exactly the keys `primary` and `secondary` with string values. And `as const` still keeps each value's exact string, instead of widening it to plain `string`.
 
-## Where it actually earns its keep
+## Where it's most useful
 
-The sweet spot is any object literal you both want validated and want to keep working with by its own precise shape afterward: config objects, permission maps, enum-like lookup tables, or default option objects passed into a function that also needs autocomplete on the individual keys.
+The sweet spot is an object you want checked, *and* want to keep using with its exact shape afterwards:
 
-It's not a replacement for interfaces on function parameters or return types. Those still benefit from explicit annotations because callers need a stable contract, not the literal type of whatever you happened to write inline. Reach for `satisfies` specifically when the value is being defined and consumed in the same file or module, and the literal shape matters downstream. For anything crossing a module boundary, an exported type still does more work than an inferred one.
+- config objects,
+- permission maps,
+- lookup tables that work like enums,
+- default option objects that also need autocomplete on each key.
 
-One caveat: `satisfies` doesn't excess-property-check the same way object literal assignment does in every case, so don't assume it catches every stray property the way assigning directly to an interface-typed variable would: test the specific pattern you're relying on before trusting it blindly.
+It isn't a replacement for types on function parameters and return values. Those still benefit from explicit annotations, because callers need a stable contract, not the exact type of whatever you happened to write. Use `satisfies` when a value is defined and used in the same file or module, and its exact shape matters later on. For anything crossing a module boundary, an exported type still does more work than an inferred one.
 
-## A worked example
+One caveat: `satisfies` doesn't always check for extra, unexpected properties the way assigning directly to an annotated variable does. Test the exact pattern you're relying on before trusting it completely.
 
-`const palette = { primary: '#09f', danger: '#f30' } satisfies Record<string, `#${string}`>` keeps literal keys (`palette.primary`) while checking values. Contrast `as const satisfies` for a route table. `as Record<string, string>` would widen keys and lose autocomplete.
+## More examples
 
-A config object `satisfies PluginOptions` fails the build if a required field is missing, without widening inferred callback return types.
+- ``const palette = { primary: '#09f', danger: '#f30' } satisfies Record<string, `#${string}`>`` keeps the exact keys (`palette.primary` autocompletes) while checking every value looks like a hex color. Using `as Record<string, string>` instead would forget the keys and lose autocomplete.
+- `as const satisfies` works well for a route table.
+- A config object that `satisfies PluginOptions` fails the build if a required field is missing, without widening the inferred return types of its callbacks.
 
-## Failure modes
+## Common mistakes
 
-`satisfies` on a value that then gets a later mutation not rechecked. Thinking it exists at runtime. Combining with `as` that undoes the check. Using it instead of a function that validates env vars at boot. Forgetting that excess property checks still depend on how the object is declared.
+- Assuming a later change to the value is checked again. It isn't.
+- Thinking `satisfies` does anything at runtime. It doesn't.
+- Adding an `as` cast that undoes the check.
+- Using it instead of a function that validates environment variables when the app starts.
+- Forgetting that extra-property checks still depend on how the object is declared.
+- Confusing `satisfies never` puzzles in generic helpers.
 
-`satisfies never` puzzles in generic helpers.
+## When not to use it
 
-## When this is the wrong tool
-
-A typed function parameter already checks the argument. `satisfies` is noise on `const x: Foo = ...` when you want the annotation. Do not use it to "document" `any`. Runtime schema validation is required at trust boundaries. If you need the widened type, annotate explicitly. Enums and unions may be simpler for small sets.
+- A typed function parameter already checks the argument passed in.
+- If you actually want the wider, annotated type, just write the annotation.
+- Don't use it to "document" something that's really `any`.
+- At trust boundaries, you still need runtime schema validation.
+- For a small set of values, an enum or a union may be simpler.

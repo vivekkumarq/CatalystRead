@@ -12,11 +12,15 @@ tags:
   - Node.js
 ---
 
-Publishing a package with working JavaScript is the easy part. Publishing one where the types resolve correctly for every consumer: ESM, CJS, bundler, Node's native resolution, a monorepo with `paths` aliases: is where most libraries quietly fail their users. The failure mode is rarely a crash; it's TypeScript falling back to `any` somewhere and nobody noticing until a consumer files an issue.
+Publishing a package whose JavaScript works is the easy part. Publishing one whose types work for *every* user is where most libraries quietly fail. Your users might load it as ESM or CommonJS, through a bundler, with Node's own module resolution, or in a monorepo with `paths` aliases.
 
-## Hand-written vs generated .d.ts
+When it goes wrong, nothing crashes. TypeScript just falls back to `any` somewhere, and nobody notices until a user opens an issue.
 
-For a library with a public API surface you control tightly, generating declarations with `tsc --declaration` from your source is almost always the right call. It stays in sync automatically, and hand-maintained `.d.ts` files drift the moment someone changes a function signature without remembering to update the parallel file.
+Type information for JavaScript lives in **declaration files**, which end in `.d.ts`. They describe the types without containing any running code.
+
+## Write them by hand, or generate them?
+
+For a library with a public API you control closely, generate the declarations from your source with `tsc --declaration`. It's almost always the right call. Generated files stay in sync automatically. Hand-written `.d.ts` files drift the moment someone changes a function signature and forgets to update the matching file.
 
 ```typescript
 // tsconfig.json
@@ -29,9 +33,9 @@ For a library with a public API surface you control tightly, generating declarat
 }
 ```
 
-`declarationMap` is worth turning on specifically for library authors. It lets consumers' editors jump to your actual `.ts` source instead of the flattened `.d.ts`, which makes debugging your library from the outside dramatically less painful.
+Library authors should also turn on `declarationMap`. It lets your users' editors jump to your real `.ts` source instead of the flattened `.d.ts`, which makes debugging your library from the outside far less painful.
 
-Hand-written declarations still have a place: wrapping an untyped JS dependency, or writing ambient declarations for non-TypeScript assets your build pipeline handles.
+Hand-written declarations still have their place: adding types to an untyped JavaScript dependency, or describing non-TypeScript files that your build handles, like CSS modules and SVGs.
 
 ```typescript
 // css-modules.d.ts
@@ -49,7 +53,7 @@ declare module "*.svg" {
 
 ## Module augmentation
 
-When you need to extend a type from a library you don't own: adding a custom property to Express's `Request`, for instance, augment its module rather than redefining the whole thing:
+Sometimes you need to add to a type from a library you don't own, for example adding a `user` property to Express's `Request`. Don't redefine the whole thing. **Augment** the library's module instead:
 
 ```typescript
 import "express";
@@ -61,11 +65,13 @@ declare module "express" {
 }
 ```
 
-This merges into the existing `Request` interface rather than replacing it, so the rest of Express's typing stays intact. It has to live in a file that's actually included in your program's compilation. A stray `.d.ts` that nothing imports or that isn't covered by `include` in `tsconfig.json` will silently do nothing.
+This merges your addition into the existing `Request` interface instead of replacing it, so the rest of Express's types stay intact.
 
-## Getting exports and types right in package.json
+One catch: the file must actually be part of your compilation. A stray `.d.ts` file that nothing imports, and that isn't covered by `include` in `tsconfig.json`, silently does nothing.
 
-This is where most publishing mistakes happen. If your package supports both ESM and CJS, each condition in the `exports` map needs its own `types` entry, and it needs to come before the alternative for the same condition. The `types` condition is order-sensitive relative to `import`/`require`, so put it first:
+## Getting `exports` and types right in package.json
+
+This is where most publishing mistakes happen. If your package supports both ESM and CommonJS, each condition in the `exports` map needs its own `types` entry. And `types` must come **first**, before `import` and `require`, because the order matters:
 
 ```json
 {
@@ -83,25 +89,37 @@ This is where most publishing mistakes happen. If your package supports both ESM
 }
 ```
 
-Two common breakages to check for before publishing:
+Two common breakages to check before you publish:
 
-- **Missing `types` in the `exports` map entirely.** Older setups relied on the top-level `"types"` field in `package.json`, but that's ignored for subpaths and can be ignored by resolvers entirely once `exports` is present. If `exports` exists, every entry point needs its own `types` condition.
-- **Leaking overly narrow inferred types.** If you don't annotate a function's return type explicitly and TypeScript infers something like a private internal class instance, consumers can get a type they can't even name in their own code, or errors referencing a type they have no import path to. Explicitly annotate public API return types rather than trusting inference for anything crossing your package boundary: inference is great internally and risky at the edge you don't control.
+- **No `types` in the `exports` map at all.** Older setups used the top-level `"types"` field in `package.json`. But that field is ignored for subpaths, and resolvers may ignore it completely once `exports` exists. If you have an `exports` map, every entry point needs its own `types` condition.
+- **Leaking a type users can't name.** If you don't write a public function's return type yourself, TypeScript may infer something like an instance of a private internal class. Users then get a type they can't import, or errors about types they have no way to reference. Write explicit return types for everything in your public API. Inference is great inside your code, and risky at the boundary you don't control.
 
-Test the published output with `npm pack` and installing the tarball in a throwaway project before shipping — `npm link` and local monorepo resolution hide exports-map bugs that only surface once someone installs your package for real.
+Test the published output before shipping. Run `npm pack`, then install the resulting tarball in a throwaway project. `npm link` and local monorepo setups hide `exports` map bugs that only show up when someone installs your package for real.
 
-## A worked example
+## An example setup
 
-A library `package.json` has `"types": "./dist/index.d.ts"` and `"exports"` with `types` and `import` conditions. You ship `.d.ts` next to ESM. `typesVersions` only if you must support old TS. A sample consumer repo in CI does `npm pack` and compiles. You export types for public API only; internals stay unexported.
+- `package.json` has `"types": "./dist/index.d.ts"`, plus an `exports` map with `types` and `import` conditions.
+- The `.d.ts` files ship next to the ESM files.
+- `typesVersions` is used only if you must support old TypeScript versions.
+- CI has a sample consumer project that runs `npm pack` and compiles against the result.
+- Only the public API's types are exported. Internals stay private.
 
-For a dual CJS/ESM package, `exports` maps `.d.cts` / `.d.ts` correctly so `moduleResolution: bundler` works.
+For a package that ships both CJS and ESM, the `exports` map points at `.d.cts` and `.d.ts` files correctly, so `moduleResolution: bundler` works.
 
-## Failure modes
+## Common mistakes
 
-Publishing `src` types that import `.ts` paths. Missing `types` in exports so Node 20 resolution fails. `export =` in an ESM-only package. Version skew: types for v3 shipped with v4 runtime. Ambient `declare module` that overrides user modules. Generating `any` from `noImplicitAny` off in the library tsconfig.
+- Publishing type files that import `.ts` source paths.
+- No `types` in `exports`, so Node 20 resolution fails.
+- Using `export =` in an ESM-only package.
+- Version mismatch: types for v3 shipped alongside the v4 runtime.
+- A global `declare module` that overrides users' own modules.
+- Building the library with `noImplicitAny` off, so `any` leaks into the published types.
+- Forgetting to include the `.d.ts` files in the `files` list in `package.json`.
 
-Forgetting to include `.d.ts` in `files`.
+## When you don't need this
 
-## When this is the wrong tool
-
-Apps do not need published declarations. Do not hand-write `.d.ts` for your own TS source — `declaration: true` is the tool. DefinitelyTyped is for packages you do not own. Shipping types-only packages for a JSON API is weaker than generating from OpenAPI. If consumers are all in-repo, project references beat npm types.
+- Apps don't need to publish declarations.
+- Don't hand-write `.d.ts` files for your own TypeScript source. `declaration: true` is the tool for that.
+- DefinitelyTyped (`@types/...`) is for packages you don't own.
+- For a JSON API, generating types from an OpenAPI spec beats shipping a types-only package.
+- If all the users of your code are inside the same repo, TypeScript project references beat publishing types to npm.

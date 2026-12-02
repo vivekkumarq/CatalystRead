@@ -11,11 +11,17 @@ tags:
   - Error Handling
 ---
 
-`any`, `unknown`, and `never` get lumped together as "the weird TypeScript types," but they're not variations on a theme. They sit at opposite ends of the type system. `any` turns type checking off. `unknown` keeps it on but admits you don't yet know what you have. `never` says a value can't exist at all. Mixing them up doesn't just read badly, it removes safety you thought you had.
+`any`, `unknown` and `never` often get lumped together as "the weird TypeScript types". But they aren't variations on one idea. They sit at opposite ends of the type system:
 
-## any: the type system holding its own coat
+- **`any`** turns type checking off.
+- **`unknown`** keeps checking on, but admits you don't know yet what you have.
+- **`never`** says a value can't exist at all.
 
-`any` is assignable to and from everything, which means it silently defeats every check downstream of it:
+Mixing them up doesn't just read badly. It removes safety you thought you had.
+
+## any: type checking switched off
+
+`any` can be assigned to and from anything, so it quietly defeats every check after it:
 
 ```typescript
 function parseConfig(json: string) {
@@ -24,11 +30,13 @@ function parseConfig(json: string) {
 }
 ```
 
-The danger isn't the explicit `any` — that's at least visible in a code review. It's implicit `any`, which shows up whenever a function parameter or a `JSON.parse` result isn't given a type and `noImplicitAny` isn't catching it. Turn that flag on if it isn't already; it's the single highest-value strictness setting for stopping `any` from spreading through a codebase unnoticed.
+The real danger isn't an `any` you write yourself. At least that's visible in code review. It's the *implicit* `any` that appears whenever a function parameter or a `JSON.parse` result has no type and `noImplicitAny` isn't catching it.
 
-## unknown: the same job, minus the trust
+Turn that flag on if it isn't already. It's the single most valuable setting for stopping `any` from spreading through a codebase unnoticed.
 
-`unknown` accepts any value, same as `any`, but you can't do anything with it until you narrow it:
+## unknown: the same job, without the blind trust
+
+`unknown` accepts any value, just like `any`. But you can't *do* anything with it until you narrow it down and prove what it is:
 
 ```typescript
 function parseConfig(json: string): string {
@@ -50,9 +58,9 @@ function parseConfigSafely(json: string): string {
 }
 ```
 
-That's more code, and it should be. A `JSON.parse` result really is an unverified shape, and `unknown` forces you to prove what it is before you use it, ideally with a runtime validator rather than hand-rolled guards for anything beyond a couple fields.
+That's more code, and it should be. The result of `JSON.parse` really is an unchecked shape, and `unknown` makes you prove what it is before you use it. For anything more than a couple of fields, use a runtime validator instead of hand-written checks.
 
-The other place `unknown` matters is `catch` blocks. Since TypeScript 4.4, catch variables can be typed `unknown` (and should be, via `useUnknownInCatchVariables`), because a thrown value in JavaScript can be literally anything, not just an `Error`:
+The other place `unknown` matters is `catch` blocks. In JavaScript you can throw literally anything, not just an `Error`. Since TypeScript 4.4, catch variables can be typed as `unknown`, and they should be, using `useUnknownInCatchVariables`:
 
 ```typescript
 try {
@@ -68,7 +76,7 @@ try {
 
 ## never: the type with no values
 
-`never` isn't "no type specified". It's "this can never happen." A function that always throws returns `never`, not `void`:
+`never` doesn't mean "no type given". It means "this can never happen". A function that always throws returns `never`, not `void`:
 
 ```typescript
 function fail(message: string): never {
@@ -76,7 +84,7 @@ function fail(message: string): never {
 }
 ```
 
-The more common place `never` earns its keep is exhaustiveness checking in a switch statement over a union:
+The more common use of `never` is checking that a `switch` over a union handles every case:
 
 ```typescript
 type Status = "idle" | "loading" | "error";
@@ -93,18 +101,26 @@ function label(status: Status): string {
 }
 ```
 
-If someone later adds `"success"` to the `Status` union and forgets to handle it here, `status` in the default branch is no longer assignable to `never`, and the build fails at the exact call site that needs updating, instead of silently falling through to a default label at runtime.
+If someone later adds `"success"` to `Status` and forgets to handle it here, `status` in the default branch can no longer be assigned to `never`. The build fails at exactly the place that needs updating, instead of silently falling through to a default label at runtime.
 
-## Picking between them
+## Choosing between them
 
-The practical rule: default to `unknown` at any boundary where data enters your program from outside its control: API responses, `JSON.parse`, `catch` blocks, `postMessage` payloads. Reach for `never` deliberately, mostly in exhaustiveness checks and to mark functions that don't return. And treat every `any` you write, or that you find already in the codebase, as a TODO: either narrow it to `unknown` and add the check, or replace it with the real type now that you know what the value actually is.
+- **Use `unknown` by default** wherever data enters your program from outside your control: API responses, `JSON.parse`, `catch` blocks and `postMessage` data.
+- **Use `never` on purpose**, mostly for exhaustiveness checks and for functions that never return.
+- **Treat every `any` as a to-do.** Whether you wrote it or found it, either change it to `unknown` and add a check, or replace it with the real type now that you know what the value is.
 
-## A worked failure mode
+## A real way this goes wrong
 
-JSON.parse is typed as `any` and properties are read without guards; runtime is a string. `never` is asserted to silence exhaustiveness. `unknown` is immediately cast to a domain type. The failure is escape hatches as habits. Parse with a validator, use `never` for true exhaustiveness, and narrow `unknown`.
+- The `JSON.parse` result is typed as `any`, and properties are read without any checks. At runtime, the value turns out to be a string.
+- A value is cast to `never` just to silence an exhaustiveness error.
+- An `unknown` value is immediately cast to a domain type, with no check at all.
 
-## When this is the wrong tool
+The root problem is using escape hatches out of habit. Parse with a validator, use `never` only for real exhaustiveness, and actually narrow your `unknown` values.
 
-`any` is the wrong default. `unknown` is the wrong end state if you never narrow. `never` is the wrong annotation for a function that returns. Use `unknown` at boundaries, `never` for impossible, and keep `any` rare and named.
+## Quick rules
 
-Copy-paste from an internal success is still a failure mode. The last team had different traffic, a different datastore, and six months of scars. "unknown vs any vs never: Picking the Right Escape Hatch" should be adopted with the scars attached: the dashboard they wished they had, the migration they feared, the incident that made the rule. If those artifacts are missing, you are adopting a slide. Spend a day interviewing the last on-call before you spend a quarter implementing their diagram.
+- `any` is the wrong default.
+- `unknown` is the wrong place to stop if you never narrow it.
+- `never` is the wrong return type for a function that returns.
+
+Use `unknown` at the edges, `never` for the impossible, and keep `any` rare and clearly marked.

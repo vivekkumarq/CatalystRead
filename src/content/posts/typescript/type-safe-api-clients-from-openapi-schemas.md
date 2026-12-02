@@ -12,11 +12,13 @@ tags:
   - Type Safety
 ---
 
-Every team that hand-writes TypeScript interfaces for a backend API eventually hits the same failure: the backend adds a field, renames one, or makes something nullable, and the frontend interface silently goes stale. Nothing breaks at compile time because nothing connects the two. The fix isn't better discipline. It's removing the manual step entirely by generating types straight from the API's own schema.
+Every team that hand-writes TypeScript interfaces for a backend API eventually hits the same problem. The backend adds a field, renames one or makes one nullable, and the frontend interface quietly goes out of date. Nothing breaks at compile time, because nothing connects the two.
 
-## Codegen from the source of truth
+Better discipline won't fix this. Removing the manual step will. Generate the types straight from the API's own description.
 
-If your backend publishes an OpenAPI spec, tools like `openapi-typescript` turn it into a single `.d.ts` file describing every path, method, request body, and response shape, keyed by the literal route strings from the spec:
+## Generate types from the source of truth
+
+**OpenAPI** is a standard format for describing an HTTP API: every path, method, request and response. If your backend publishes an OpenAPI spec, a tool like `openapi-typescript` can turn it into a single `.d.ts` file. That file describes every path, request body and response shape, keyed by the exact route strings from the spec:
 
 ```typescript
 // generated: schema.d.ts (excerpt)
@@ -33,19 +35,22 @@ export interface paths {
 }
 ```
 
-Run this as part of CI whenever the spec changes, commit the generated file (or fetch it at build time), and the types are never more than one regeneration behind reality. This is meaningfully different from hand-maintained interfaces: there's no human step where drift can be introduced silently.
+Run the generator in CI whenever the spec changes. Commit the generated file, or fetch it at build time. Then your types are never more than one regeneration behind reality. That's very different from hand-written interfaces, because there's no human step where things can quietly drift.
 
-## Codegen vs runtime validation: they solve different problems
+## Generated types and runtime validation solve different problems
 
-Generated types tell TypeScript what the response *should* look like according to the contract. They don't verify what actually comes back over the wire. A backend bug, a stale deployed version, or a third-party API can still send something that doesn't match the schema, and generated types won't catch that at runtime.
+Generated types tell TypeScript what a response *should* look like according to the contract. They don't check what actually arrives over the network. A backend bug, an old version still deployed, or a third-party API can still send something that doesn't match, and generated types won't catch it at runtime.
 
-Runtime-validated clients built on something like `zod` solve a different problem: they parse and validate the actual response, and infer the TypeScript type from the validation schema so you get both. The tradeoff is you're maintaining the schema yourself (or generating a zod schema from OpenAPI too, which is more fragile) and paying a real parsing cost on every response.
+Clients built on runtime validation, with something like `zod`, solve a different problem. They parse and check the real response, and infer the TypeScript type from the validation schema, so you get both. The cost: you maintain the schema yourself (or generate a zod schema from OpenAPI too, which is more fragile), and you pay a parsing cost on every response.
 
-The pragmatic combination: use OpenAPI-generated types for internal, well-controlled services where you trust the contract, and add runtime validation specifically at boundaries where a mismatch would be dangerous, payment data, anything user-facing, or third-party APIs you don't control the deploy cadence of.
+A practical mix:
 
-## A typed fetch wrapper keyed off the generated types
+- Use OpenAPI-generated types for internal, well-controlled services where you trust the contract.
+- Add runtime validation at the boundaries where a mismatch would be dangerous: payment data, anything users see directly, and third-party APIs whose deploys you don't control.
 
-The generated `paths` type is a map you can key a wrapper function off of, so callers get autocomplete on valid routes and correct types on both the request and response without writing per-endpoint functions by hand:
+## A typed fetch wrapper built on the generated types
+
+The generated `paths` type is a map you can build a wrapper function around. Callers then get autocomplete on valid routes, and correct types for both request and response, without anyone writing a function per endpoint:
 
 ```typescript
 import type { paths } from "./schema";
@@ -68,15 +73,21 @@ const user = await apiGet("/users/{id}", { id: "42" });
 
 ## Breaking changes become compile errors
 
-The real payoff shows up months later, when the backend team renames a field or removes an endpoint. Regenerate the schema, run `tsc`, and every call site depending on the old shape fails to compile, in the IDE, before a PR, not in production after a customer reports it. That's the entire value proposition: moving an entire category of integration bug from runtime, where it's expensive and embarrassing, to compile time, where it's a five-minute fix with a stack trace pointing exactly at the problem.
+The real payoff comes months later, when the backend team renames a field or removes an endpoint. Regenerate the types and run `tsc`. Every place that depends on the old shape now fails to compile, in your editor, before a pull request, not in production after a customer reports it.
 
-## A worked failure mode
+That's the whole point: a whole category of integration bugs moves from runtime, where they're expensive and embarrassing, to compile time, where they're a five-minute fix with an error pointing exactly at the problem.
 
-A client is generated once and committed; the server adds a required field and the client still compiles because CI does not regen. `any` sneaks in via a poorly typed `additionalProperties`. Runtime still 400s. The failure is types without a pipeline. Generate in CI, fail on spec drift, and treat additionalProperties as unknown.
+## A real way this goes wrong
 
-## When this is the wrong tool
+- A client is generated once and committed. Then the server adds a required field, but CI never regenerates, so the client still compiles and the requests fail with 400 errors at runtime.
+- `any` sneaks in through a loosely typed `additionalProperties` in the spec.
 
-OpenAPI generation is the wrong tool for a one-endpoint internal call. It will not make an untyped backend typed. Do not edit generated files. Use it when the spec is the contract and CI owns the client.
+The root mistake is having types without a pipeline. Generate in CI, fail the build when the spec and the generated file disagree, and treat `additionalProperties` as `unknown`, not `any`.
 
-A worked anti-pattern: the team ships the architecture, then staffs it like a toy. "Building Type-Safe API Clients From OpenAPI Schemas" needs boring operations: backups, timeouts, ownership, and a budget for the tax the idea always charges (compaction, replay, dual writes, extra latency, extra types). Unstaffed taxes come due at 2am. Put the tax in the design doc's cost section. If leadership wants the benefit without the tax, the honest answer is a smaller idea, not a heroic on-call rotation.
-If a dry-run in staging with production-like volume does not reproduce the benefit, do not scale the idea on a hope and a dashboard. Ship the smaller version that you can revert in one deploy.
+## When not to bother
+
+- For a single internal endpoint, this is overkill.
+- It won't make an untyped backend typed. You need a real spec first.
+- Never edit generated files by hand.
+
+Use it when the spec is the contract and CI owns generating the client.

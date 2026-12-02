@@ -12,11 +12,13 @@ tags:
   - Safety
 ---
 
-TypeScript compares shapes, not names. Two aliases of `string` are the same type, so a function that wants a user id will happily take an order id. That is convenient until it is a production incident. Branded types (also called opaque types or nominal wrappers) reintroduce a distinction the compiler can see, without paying for a class instance at runtime.
+TypeScript compares types by their **shape**, not their **name**. If two type aliases are both `string`, TypeScript sees them as the same type. So a function that expects a user ID will happily accept an order ID. That's convenient, right up until it causes a production incident.
 
-## A brand that stays a string after compile
+**Branded types** (also called opaque types or nominal wrappers) bring back a difference the compiler can check, without creating a class instance at runtime. Think of a brand as an invisible label stuck on a string: at runtime it's still just a string, but the compiler can read the label.
 
-The usual pattern intersects a primitive with a unique object tag:
+## A brand that is still a string after compiling
+
+The usual pattern combines a primitive with a unique tag:
 
 ```typescript
 declare const UserIdBrand: unique symbol;
@@ -36,30 +38,33 @@ const order = "ord_123" as OrderId;
 // fetchUser(order) // error: OrderId is not assignable to UserId
 ```
 
-`unique symbol` matters. A shared string tag like `{ __brand: "id" }` collapses; two brands with the same property type start mixing again.
+The `unique symbol` matters. If you use a shared string tag like `{ __brand: "id" }`, two brands with the same property type become compatible again and start mixing.
 
-Validation belongs in the constructor (`asUserId`), not at every call site. The type is a promise that *someone* already checked the format. If you cast at the edge of a JSON parse without checking, you paid for theater.
+Put the validation in the constructor function (`asUserId`), not at every place the ID is used. The type is a promise that *someone* already checked the format. If you just cast at the edge of a JSON parse without checking anything, the brand is only for show.
 
-## Where brands earn their keep
+## Where brands are worth it
 
-- IDs of different entities
-- tokens that must not be logged (`SecretString`)
-- units (`Cents` vs `Dollars`) where mixing is a billing bug
-- sanitized HTML vs raw strings
+- IDs for different kinds of things, like users and orders.
+- Secrets that must never be logged (`SecretString`).
+- Units, like `Cents` versus `Dollars`, where mixing them up is a billing bug.
+- Sanitized HTML versus raw strings.
 
-Where they do not: wrapping every DTO field. You will fight every library that expects `string`, and you will `as` your way back to unsafety.
+Where they aren't: wrapping every field of every data object. You'll fight every library that expects a plain `string`, and end up casting your way back to unsafety.
 
-## Runtime is still structural
+## At runtime, it's still just a string
 
-After compile, `UserId` is a string. `JSON.stringify`, Redis, and Postgres will not preserve the brand. Boundary modules (HTTP handlers, queue consumers) are where you parse and brand. Interior functions can assume the invariant.
+After compiling, `UserId` is a plain string. `JSON.stringify`, Redis and Postgres won't keep the brand. So:
 
-Libraries like `zod` can output branded types from a schema so the parse function is the only cast. That pairing (schema + brand) is stronger than brands alone, because invalid strings never enter the typed interior.
+- **At the boundaries** (HTTP handlers, queue consumers), parse the raw value and brand it.
+- **Inside**, functions can trust that the check already happened.
 
-If a junior engineer cannot tell why two string aliases exist, the brand is doing product work: it encodes a domain distinction that reviews used to catch by luck.
+Libraries like `zod` can produce branded types straight from a schema, so the parse function is the only place a cast happens. A schema plus a brand is stronger than a brand alone, because invalid strings never get into the typed parts of your code.
 
-## A worked example
+If a junior engineer can't tell why there are two string aliases, the brand is doing real work. It captures a difference in your domain that code reviews used to catch only by luck.
 
-`transfer(from: AccountId, to: AccountId, amount: Cents)` should not accept a user id or a dollar float. Define `Cents` as a branded integer and parse at the HTTP edge:
+## Example
+
+`transfer(from: AccountId, to: AccountId, amount: Cents)` should never accept a user ID or a dollar amount with decimals. Define `Cents` as a branded whole number and parse it at the HTTP boundary:
 
 ```typescript
 function asCents(n: number): Cents {
@@ -68,31 +73,34 @@ function asCents(n: number): Cents {
 }
 ```
 
-A test that `transfer(userId, accountId, 10.5)` fails to compile is the payoff. At runtime, a Fastify preValidation hook runs `asAccountId` on params. Interior ledger code never sees raw strings.
+The payoff is a test showing that `transfer(userId, accountId, 10.5)` doesn't compile. At runtime, a Fastify `preValidation` hook runs `asAccountId` on the route parameters, so the ledger code inside never sees raw strings.
 
-For secrets, `type Redacted = string & { readonly [SecretBrand]: "redacted" }` plus a `toLog(): string` that returns `***` prevents accidental interpolation in `console.log` if you only log via that helper: remember the brand itself will not stop `String(secret)`.
+For secrets, you can define `type Redacted = string & { readonly [SecretBrand]: "redacted" }` plus a `toLog(): string` helper that returns `***`. That stops accidental leaks in `console.log`, as long as you only log through that helper. The brand itself won't stop someone calling `String(secret)`.
 
-## Failure modes
+## Common mistakes
 
-`as UserId` on unparsed JSON reintroduces the bug. Two packages each define `UserId` with their own `unique symbol`; they are incompatible, which is good, until someone adds a shared cast helper that uses `as any`. Generic `id: T` that accepts both brands because `T extends string` erases the distinction. `structuredClone` and `JSON.parse` return plain strings.
+- **Casting unparsed data.** Writing `as UserId` on a string straight from JSON or a URL brings the bug right back.
+- **Shared cast helpers.** Two packages each define their own `UserId` with their own `unique symbol`. They're incompatible, which is good, until someone adds a shared helper that uses `as any`.
+- **Generics that erase the brand.** A generic `id: T` where `T extends string` accepts both brands, losing the difference.
+- **Trusting brands after a round trip.** `structuredClone` and `JSON.parse` return plain strings. The brand is gone, but the code still trusts it.
+- **Branding everything.** Separate `FirstName` and `LastName` brands turn every mapping function into a pile of casts, and people stop trusting the compiler.
 
-Over-branding (`FirstName`, `LastName`) makes every mapper a cast festival and people stop trusting the compiler.
+The root mistake is a brand with no real constructor. Parse at the edge. Don't just assert.
 
-## When this is the wrong tool
+## When not to use brands
 
-If the values are already different TypeScript types (`number` vs `string`), you do not need a brand. Classes or private-constructor wrappers are better when you need runtime methods and prototype identity. Brands are the wrong tool for validating nested payloads: use a schema library, optionally with brand output. Do not brand IDs in a codebase that constantly concatenates SQL strings; fix the query layer. If a third-party SDK demands `string`, keep the brand inside your module and unwrap once at the SDK call, documented as a boundary.
+- If the values already have different types (`number` versus `string`), you don't need a brand.
+- If you need runtime methods or to check identity with `instanceof`, use a class or a wrapper with a private constructor.
+- To validate nested payloads, use a schema library, optionally one that outputs brands.
+- Don't brand IDs in a codebase that builds SQL by gluing strings together. Fix the query layer first.
+- If a third-party SDK needs a plain `string`, keep the brand inside your own module and unwrap it once, at the SDK call, with a comment marking it as a boundary.
+- If your whole app only has one kind of ID, there's nothing to mix up.
 
-## Review checklist
+Use brands to stop mixing up identifiers that people actually mix up, especially where a mix-up could cost money or expose someone else's data.
+
+## Checklist
 
 - Brands use `unique symbol`, not a shared `{ __brand: string }`.
-- Parse/construct at HTTP and queue edges; no `as Brand` on raw JSON.
-- Runtime checks live in the constructor; interior code trusts the type.
-- Brands are reserved for mix-ups that cost money or safety, not every DTO field.
-
-## A worked failure mode
-
-`UserId` and `OrderId` are branded then `as UserId` is used on a string from the URL without parsing. Brands are stripped by a generic `T` that was not preserved. JSON round-trips lose brands (expected) and the code still trusts them. The failure is a brand without a constructor. Parse at the edge; do not assert.
-
-Brands are the wrong tool if you have one id type in the whole app. They do not survive untyped JSON. Use them to stop mixing identifiers you actually mix up.
-
-The wrong-tool test is easier with a concrete customer. If a user can lose money, lose access, or see someone else's data when "Branded Types: Nominal Identity in a Structural Type System" is slightly misapplied, do not let the pattern ride on defaults. Tighten the API, add an assertion in CI, and refuse silent fallbacks that look like success. Most production failures here are not exotic; they are a missing bound, a missing key, or a missing check that the original paper assumed a careful operator would have.
+- Values are parsed and branded at HTTP and queue boundaries. No `as Brand` on raw JSON.
+- Runtime checks live in the constructor function. Code inside trusts the type.
+- Brands are kept for mix-ups that cost money or safety, not every data field.
