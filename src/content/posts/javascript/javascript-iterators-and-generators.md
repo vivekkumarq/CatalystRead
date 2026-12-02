@@ -13,11 +13,18 @@ tags:
   - Data Structures
 ---
 
-`for...of`, spread syntax, destructuring arrays, and `Array.from` all lean on the same underlying contract: the iterator protocol. Most engineers use it constantly without ever implementing it, which is fine until you need a custom object to behave like a native collection, at which point knowing the protocol is the difference between a clean five-line solution and fighting the language.
+`for...of`, the spread syntax (`...`), array destructuring and `Array.from` all rely on the same rule underneath: the **iterator protocol**.
 
-## The protocol itself
+Most engineers use it every day without ever writing one. That's fine until you need your own object to behave like a built-in collection. Then knowing the protocol is the difference between a clean five-line solution and fighting the language.
 
-An object is iterable if it has a method at `Symbol.iterator` that returns an iterator. An object with a `next()` method returning `{ value, done }`. That's the entire contract, nothing more.
+## The protocol
+
+There are only two parts:
+
+1. An object is **iterable** if it has a method at `Symbol.iterator` that returns an iterator.
+2. An **iterator** is an object with a `next()` method that returns `{ value, done }`.
+
+That's the whole contract.
 
 ```javascript
 const range = {
@@ -40,11 +47,13 @@ console.log([...range]); // [1, 2, 3, 4, 5]
 for (const n of range) console.log(n);
 ```
 
-Once an object implements this, it works with every language construct that consumes iterables — `for...of`, spread, `Array.from`, destructuring, without any of them knowing anything about `range` specifically. That's the whole point of a protocol over inheritance: consumers only need to agree on the shape.
+Once an object follows this rule, it works with everything that reads iterables: `for...of`, spread, `Array.from` and destructuring. None of them need to know anything about `range` itself. That's the benefit of a protocol over inheritance: both sides only need to agree on the shape.
 
-## Generators: the same protocol, written imperatively
+## Generators: the same protocol, written the easy way
 
-Writing the object above by hand means manually tracking state between calls, which gets unpleasant fast for anything more complex than a numeric range. Generator functions do that state tracking for you, each `yield` pauses execution and hands a value out, resuming exactly where it left off on the next `next()` call.
+Writing an iterator by hand means tracking your position between calls yourself. That gets painful fast for anything more complex than counting numbers.
+
+**Generator functions** (written `function*`) track it for you. Each `yield` pauses the function and hands out a value. The next call to `next()` resumes exactly where it left off.
 
 ```javascript
 function* range(from, to) {
@@ -56,11 +65,11 @@ function* range(from, to) {
 for (const n of range(1, 5)) console.log(n);
 ```
 
-A generator function is itself a `Symbol.iterator`-compatible factory: calling it returns an iterator, so any object can become iterable just by defining `[Symbol.iterator] = function* () { ... }` instead of hand-writing a `next()` method.
+Calling a generator function returns an iterator. So you can make any object iterable just by writing `[Symbol.iterator] = function* () { ... }`, instead of writing a `next()` method by hand.
 
-## Lazy sequences and infinite generators
+## Lazy and endless sequences
 
-Because a generator only computes the next value when asked, it can represent sequences that would be impossible to build eagerly:
+A generator only works out the next value when it's asked for one. That means it can represent sequences that would be impossible to build all at once:
 
 ```javascript
 function* naturalNumbers() {
@@ -79,11 +88,11 @@ function* take(iterable, count) {
 console.log([...take(naturalNumbers(), 5)]); // [1, 2, 3, 4, 5]
 ```
 
-`naturalNumbers()` never terminates on its own, but nothing is wasted computing values nobody asked for — `take` pulls exactly five and stops. This composability is the practical payoff: you can build pipelines of lazy transformations the same way you'd chain array methods, but without materializing intermediate arrays.
+`naturalNumbers()` never ends on its own. But no work is wasted on values nobody asked for: `take` pulls exactly five and stops. This is the practical payoff. You can build pipelines of lazy steps, like chaining array methods, without creating an array at every step.
 
-## Where this earns its keep in production code
+## Where it pays off in real code
 
-The most common real use I've shipped is paginated API consumption, where a generator hides the pagination entirely from the caller:
+The most common real use I've shipped is reading a paginated API, where a generator hides the pages from the caller completely:
 
 ```javascript
 async function* fetchAllPages(url) {
@@ -101,14 +110,23 @@ for await (const item of fetchAllPages('/api/orders')) {
 }
 ```
 
-`async function*` combines the generator protocol with promises — `for await...of` pulls one item at a time, fetching the next page only when the consumer asks for more. The caller never sees `nextUrl`, cursors, or page boundaries; they just iterate items. This is also how Node's streams and many database driver cursors are implemented internally, so understanding generators makes those APIs far less mysterious. Before `async/await` existed, this same pause-and-resume mechanism (`yield` combined with a driver function that fed results back via `.next(value)`) was how libraries like co simulated async functions: worth knowing if you ever run into that pattern in an older codebase.
+`async function*` combines generators with promises. `for await...of` pulls one item at a time, and only fetches the next page when the caller asks for more. The caller never sees `nextUrl`, cursors or page boundaries. They just loop over items.
 
-## A worked failure mode
+Node streams and many database cursors work this way inside, so understanding generators makes those APIs much less mysterious.
 
-A generator is used as an event bus; `throw` into it is forgotten and cleanup in `finally` never runs, leaving a socket open. An iterator is consumed twice; the second is empty. Infinite generators are spread into an array and OOM. The failure is protocol vs collection. One-shot iterators, explicit cleanup, and bounds.
+A bit of history: before `async/await` existed, libraries like `co` used this same pause-and-resume trick to imitate async functions. A driver function fed each result back in with `.next(value)`. Worth knowing if you meet that pattern in older code.
 
-## When this is the wrong tool
+## A real way this goes wrong
 
-Generators are the wrong tool for a simple array map. Do not hide control flow in `yield*` mazes. Use them for lazy sequences and cooperative parsers you can test.
+- A generator is used as an event bus. Nobody remembers to stop it properly, so the cleanup in its `finally` block never runs and a socket stays open.
+- An iterator is read twice. The second read gets nothing, because iterators can only be used once.
+- An endless generator is spread into an array, and the program runs out of memory.
 
-Treat the counterexample as part of the spec. Someone will apply "Iterators and Generators: The Machinery Behind for...of" to a problem that only looks similar at the noun level, same words, different constraints. Require a one-page fit check: scale, consistency, failure domains, and who is on call. If two of those are guesses, run a spike, not a rewrite. The expensive bugs are not the ones in the happy-path tutorial; they are the ones where the tutorial's silent assumptions were load-bearing.
+The root mistake is treating an iterator like a collection. Remember: iterators are one-shot, clean up explicitly, and always set a limit.
+
+## When not to use generators
+
+- For a simple transformation of an array, `.map` is clearer.
+- Don't hide your control flow in a maze of `yield*` calls.
+
+Use generators for lazy sequences and step-by-step parsers that you can test.

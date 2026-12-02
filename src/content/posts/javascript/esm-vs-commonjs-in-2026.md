@@ -12,11 +12,20 @@ tags:
   - Frontend Engineering
 ---
 
-The module wars are mostly over, but the battlefield left scars. Node has supported ESM natively for years now, most major frameworks default to it, and yet dual-package hazards, half-migrated dependency trees, and `require()` of ESM still show up in real incident reports. If you're starting a new package or app in 2026, the decision isn't "which format is better". It's "which format minimizes the number of ways your users can shoot themselves in the foot."
+JavaScript has two module systems:
 
-## The dual-package hazard hasn't gone away
+- **CommonJS (CJS)**: the older Node style, with `require()` and `module.exports`.
+- **ES modules (ESM)**: the modern standard, with `import` and `export`.
 
-When a package ships both a CJS and an ESM build, Node resolves them independently based on how the consumer imports it. If your library keeps module-level state (a cache, a singleton, a registry), a project that pulls in both entry points (directly and transitively through a different dependency) ends up with two disconnected copies of that state. This is still the single most common cause of "it works in isolation but not in my app" bug reports for library authors who ship dual builds.
+The fight between them is mostly over, but it left scars. Node has supported ESM natively for years and most major frameworks use it by default. Yet dual-package problems, half-migrated dependency trees and `require()` of ESM still turn up in real incident reports.
+
+If you're starting a new package or app in 2026, the question isn't "which format is better?" It's "which format gives my users the fewest ways to shoot themselves in the foot?"
+
+## The dual-package hazard is still here
+
+Some packages ship both a CJS build and an ESM build. Node picks one based on how the user imports it.
+
+The problem: if your library keeps state at module level (a cache, a singleton, a registry), and an app ends up loading *both* builds, it gets two separate copies of that state that don't know about each other. That can happen when the app imports one build directly and another dependency imports the other build. This is still the most common cause of "it works on its own but not in my app" bug reports for library authors who ship both.
 
 ```javascript
 // package.json for a dual-format library
@@ -34,11 +43,13 @@ When a package ships both a CJS and an ESM build, Node resolves them independent
 }
 ```
 
-If your library has no shared mutable state across the two builds, dual-publishing is safe. If it does, even something as innocuous as a `WeakMap` cache: pick one format and stop trying to please everyone.
+If your library has no shared mutable state, shipping both is safe. If it has any, even something as harmless-looking as a `WeakMap` cache, pick one format and stop trying to please everyone.
 
-## Interop still has sharp edges
+## Mixing the two still has sharp edges
 
-`require()` of an ES module works in current Node for synchronous, side-effect-free modules, but it fails outright the moment the module has top-level `await` or certain circular dependency shapes. Going the other direction — `import` of a CommonJS module from ESM, is more forgiving: Node synthesizes a default export and does its best with named exports via static analysis, but that analysis isn't perfect for dynamically assigned `module.exports` properties.
+**Calling `require()` on an ES module** works in current Node, but only for modules that are synchronous and have no side effects. It fails as soon as the module uses top-level `await`, or has certain kinds of circular dependencies.
+
+**Calling `import` on a CommonJS module** from ESM is more forgiving. Node creates a default export for you, and tries to work out the named exports by reading the code. That guesswork isn't perfect, especially when `module.exports` properties are added dynamically.
 
 ```javascript
 // Works: importing CJS from ESM
@@ -49,38 +60,46 @@ const { doThing } = pkg;
 import { doThing } from "legacy-cjs-package"; // may be undefined
 ```
 
-The safe default when consuming an older CJS dependency from ESM code is to import the default and destructure manually, rather than trusting named imports to resolve correctly.
+The safe default when using an old CJS package from ESM: import the default export and pull out what you need yourself. Don't rely on named imports resolving correctly.
 
 ## Bundlers still disagree with Node
 
-Webpack, esbuild, and Rollup each have their own interop shims for CJS/ESM boundaries, and they don't all match Node's runtime behavior exactly: particularly around `__esModule` interop flags and how a CJS module's `exports.default` gets treated. Code that behaves identically under `node` and under your bundler's dev server can diverge once it hits a build step with different interop settings. If you maintain a library, test it under at least Node's native loader and whatever bundler your primary consumers use: don't assume one implies the other.
+Webpack, esbuild and Rollup each have their own way of handling the boundary between CJS and ESM. They don't all match what Node does at runtime, especially around the `__esModule` flag and how a CJS module's `exports.default` is treated.
 
-## What to actually do for a new project
+So code that behaves the same under `node` and under your bundler's dev server can behave differently after a build step with different settings. If you maintain a library, test it with Node's own loader *and* with whatever bundler most of your users use. One working doesn't prove the other does.
 
-For a new app: use `"type": "module"` and don't look back. Nearly every actively maintained dependency has an ESM path in 2026, and the ergonomic wins (top-level await, static analysis for tree-shaking, no `__dirname` weirdness once you adopt `import.meta.url`) are worth it.
+## What to do for a new project
 
-For a new library aimed at broad consumption: publish ESM-only unless you have concrete evidence a meaningful slice of your users are stuck on old CJS-only tooling. Dual-publishing is a maintenance tax and a hazard-generator; only pay it when you've measured the demand, not preemptively.
+**A new app:** use `"type": "module"` and don't look back. Almost every actively maintained dependency supports ESM in 2026. You get top-level `await`, better tree-shaking (removing unused code), and no more `__dirname` confusion once you use `import.meta.url`.
 
-## A worked example
+**A new library for wide use:** publish ESM only, unless you have real evidence that a meaningful share of your users are stuck on old CJS-only tools. Shipping both formats is ongoing maintenance and a source of bugs. Only do it once you've measured the demand, not just in case.
 
-A library `"type": "module"` with `exports` for `import` and a thin CJS wrapper only if you must. Node `require(esm)` may work in new Node; you still test both. An app is ESM-only: `node --experimental-strip-types` or a bundler. You set `"moduleResolution": "bundler"` in TS for the app and `"Node16"` for the library.
+## An example setup
 
-CI runs `node --input-type=module` on a smoke import.
+- The library uses `"type": "module"` and an `exports` map for `import`. Add a thin CJS wrapper only if you really must.
+- Newer Node versions may let you `require()` ESM, but test both ways anyway.
+- The app is ESM-only, run with `node --experimental-strip-types` or a bundler.
+- In TypeScript, use `"moduleResolution": "bundler"` for the app and `"Node16"` for the library.
+- CI runs a quick test import with `node --input-type=module`.
 
-## Failure modes
+## Common mistakes
 
-Dual packages that fake ESM with `esm.mjs` importing CJS that then imports ESM (cycle). `__dirname` in ESM without `import.meta.filename`. Default import interop (`mod.default`). TypeScript `esModuleInterop` masking runtime failure. `exports` missing `require` condition. Jest configs stuck on CJS.
+- Dual packages that fake ESM with an `esm.mjs` file that imports CJS, which then imports ESM again, creating a cycle.
+- Using `__dirname` in ESM instead of `import.meta.filename`.
+- Confusion over default imports, where you end up needing `mod.default`.
+- TypeScript's `esModuleInterop` hiding a problem that only fails at runtime.
+- An `exports` map with no `require` condition.
+- Jest configs stuck on CJS. A package marked `"type": "module"` whose tests run in CJS Jest without a transform will throw when it hits `require` of ESM.
+- Shipping `"type": "module"` with `.js` files that still use `require`.
+- A broken `exports` map, so bundlers load the CJS file in the browser while Node loads a different file, splitting a singleton in two.
 
-Shipping `"type": "module"` with `.js` files that use `require`.
+The fix is to get the `exports` map right, have one module graph per environment, test both, and avoid dual packages unless you truly need them.
 
-## When this is the wrong tool
+## When not to bother
 
-A 50-line CLI already in CJS does not need a conversion project. Do not rewrite Next.js internals. Bundled browser apps already flatten modules. The dual-package problem is for Node libraries. Avoid "universal" packages that use `eval` to detect the system. If all consumers are bundlers, ship ESM only.
-
-## A worked failure mode
-
-A package is `"type": "module"` but tests run in CJS Jest without transform; `require` of ESM throws. Dual publishing with a broken `exports` map means bundlers resolve CJS in the browser and Node resolves a different file, splitting the singleton. The failure is the `exports` contract. One graph per environment, test both, and avoid dual packages unless you must.
-
-Dual ESM/CJS is the wrong tool for an app you fully control: pick ESM. Do not keep CJS for fashion if your runtime is ESM-only. Use CJS only at edges you cannot yet leave.
-
-A worked anti-pattern: the team ships the architecture, then staffs it like a toy. "ESM vs CommonJS in 2026: What Actually Matters Now" needs boring operations, backups, timeouts, ownership, and a budget for the tax the idea always charges (compaction, replay, dual writes, extra latency, extra types). Unstaffed taxes come due at 2am. Put the tax in the design doc's cost section. If leadership wants the benefit without the tax, the honest answer is a smaller idea, not a heroic on-call rotation.
+- A 50-line CLI already written in CJS doesn't need a conversion project.
+- Don't try to rewrite the internals of a framework like Next.js.
+- Bundled browser apps already flatten modules, so the dual-package problem is mostly about Node libraries.
+- Avoid "universal" packages that use `eval` to detect which module system they're in.
+- If all your users use bundlers, ship ESM only.
+- If you fully control the app, pick ESM. Keep CJS only at the edges you can't leave yet.

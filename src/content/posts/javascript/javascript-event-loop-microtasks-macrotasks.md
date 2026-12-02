@@ -13,16 +13,16 @@ tags:
   - Performance
 ---
 
-Most explanations of the event loop stop at "microtasks run before macrotasks," which is true but not useful enough to predict what your code will actually do. The interesting part is what counts as a microtask, what counts as a macrotask, and how the two queues interact across a single tick. Get that wrong and you'll misdiagnose real bugs as "flaky async" when they're completely deterministic.
+Most explanations of the event loop stop at "microtasks run before macrotasks." That's true, but it isn't enough to predict what your code will actually do. The useful part is knowing what counts as a microtask, what counts as a macrotask, and how the two queues take turns. Get that wrong and you'll call real bugs "flaky async" when they're completely predictable.
 
-## The three queues that matter
+## The queues that matter
 
-JavaScript is single-threaded, so there's one call stack. When the stack empties, the runtime pulls work from two separate queues, not one:
+JavaScript runs on a single thread, so there's one call stack: the list of functions currently running. When the stack is empty, the runtime takes the next job from one of two separate queues:
 
-- **Microtask queue**: promise `.then`/`.catch`/`.finally` callbacks, `queueMicrotask()`, and `async/await` continuations (an `await` is sugar for a `.then`).
+- **Microtask queue**: promise `.then`, `.catch` and `.finally` callbacks, `queueMicrotask()`, and the code after an `await`. (An `await` is really just a `.then` in disguise.)
 - **Macrotask queue**: `setTimeout`, `setInterval`, `setImmediate` (Node only), I/O callbacks, and UI events in the browser.
 
-The rule that actually matters: after every single macrotask finishes, the runtime drains the *entire* microtask queue (including any new microtasks scheduled while draining) before touching the next macrotask. Microtasks don't get one pass; they get exhausted.
+The rule that matters: after *every* macrotask finishes, the runtime empties the *whole* microtask queue before it picks up the next macrotask. That includes any new microtasks added while it's emptying it. Microtasks don't get one turn each. They keep running until there are none left.
 
 ```javascript
 console.log('start');
@@ -38,11 +38,11 @@ console.log('end');
 // start, end, microtask 1, microtask 2, timeout
 ```
 
-Two `.then` calls chained back to back still both run before the `setTimeout`, even though it was scheduled with a 0ms delay. The microtask queue doesn't yield to the macrotask queue until it's empty.
+Both chained `.then` calls run before the `setTimeout`, even though the timeout was set to 0 ms. The microtask queue doesn't give way to the macrotask queue until it's empty.
 
-## Where this actually bites you
+## Where this bites you
 
-The failure mode I see most often is accidental starvation: a recursive or chained microtask that keeps re-scheduling itself never lets the macrotask queue run, which means rendering, timers, and I/O callbacks all stall.
+The problem I see most is accidental **starvation**. A microtask that keeps scheduling another microtask never lets the macrotask queue run. So rendering, timers and I/O callbacks all stall.
 
 ```javascript
 function loop() {
@@ -54,11 +54,11 @@ loop();
 // even though the JS "thinks" it's doing nothing wrong.
 ```
 
-I've seen this exact pattern show up disguised as a retry-with-backoff written using `await Promise.resolve()` instead of `await new Promise(r => setTimeout(r, delay))` — someone wanted a "yield" and grabbed the wrong primitive. A microtask yield doesn't give the browser a chance to paint or the event loop a chance to service timers; only a macrotask does.
+I've seen this disguised as a retry-with-backoff that used `await Promise.resolve()` instead of `await new Promise(r => setTimeout(r, delay))`. Someone wanted to "yield" and picked the wrong tool. A microtask doesn't give the browser a chance to paint, or the event loop a chance to run timers. Only a macrotask does.
 
-## async/await doesn't change the ordering, it just hides it
+## async/await hides the order, it doesn't change it
 
-`await` schedules the rest of the function as a microtask continuation, so an `async` function's post-await code runs at the same priority as a `.then` callback. This means interleaving async functions with plain promise chains can produce ordering that looks wrong until you trace it queue by queue:
+`await` schedules the rest of the function as a microtask. So the code after an `await` runs at the same priority as a `.then` callback. Mixing async functions with plain promise chains can produce an order that looks wrong until you trace it queue by queue:
 
 ```javascript
 async function a() {
@@ -78,20 +78,28 @@ b();
 // a start, b start, a end, b end
 ```
 
-Both functions run synchronously up to their first `await`, then queue their continuations as microtasks in the order they hit that `await` — not in the order the functions were called relative to each other's completion.
+Both functions run straight through until their first `await`. Then each queues the rest of its body as a microtask, in the order they reached their `await`.
 
-## Node vs the browser
+## Node versus the browser
 
-Node's loop has more phases than the browser (timers, pending callbacks, poll, check, close callbacks), and `process.nextTick()` runs even before the microtask queue on each phase transition. It has higher priority than promises. If you're debugging ordering issues in Node and only reasoning about promises vs `setTimeout`, you're missing a queue. `setImmediate` also behaves differently from `setTimeout(fn, 0)`: inside an I/O callback, `setImmediate` is guaranteed to run before any timer, which is the opposite of what intuition suggests from the name.
+Node's event loop has more phases than the browser's: timers, pending callbacks, poll, check and close callbacks.
 
-If you're chasing an ordering bug, the fastest way to build the right mental model is to actually log at every boundary (call stack, microtask drain, macrotask pickup) rather than guessing from the API names.
+- **`process.nextTick()`** runs even before the microtask queue at each phase change. It has higher priority than promises. If you're debugging order in Node and only thinking about promises versus `setTimeout`, you're missing a queue.
+- **`setImmediate`** isn't the same as `setTimeout(fn, 0)`. Inside an I/O callback, `setImmediate` always runs before any timer. That's the opposite of what the name suggests.
 
-## A worked failure mode
+When chasing an ordering bug, the fastest way to get the right picture is to log at every boundary (the call stack, the microtask drain, each macrotask) instead of guessing from the API names.
 
-A `Promise.then` chain starves rendering because it never yields to macrotasks; a progress bar freezes. `setTimeout(0)` is used as a fairness hack and still batches wrong. An unhandled rejection from a microtask crashes a test runner later. The failure is assuming async means yield. Insert real yields for long work (`scheduler.yield` or chunking) and know that promises run before paint.
+## A real way this goes wrong
 
-## When this is the wrong tool
+- A long `Promise.then` chain never gives way to macrotasks, so rendering stops and a progress bar freezes.
+- Someone uses `setTimeout(0)` as a fairness hack, and things still run in the wrong batches.
+- An unhandled rejection from a microtask crashes the test runner later, somewhere unrelated.
 
-Event-loop trivia is the wrong tool to fix a 200ms JSON parse: move it off the main thread. Do not `await` in a loop to "be nice" without measuring. Learn the loop to debug ordering, not to write puzzles.
+The root mistake is assuming "async" means "gives way to other work". It doesn't. For long work, insert real yields (`scheduler.yield` or splitting the work into chunks), and remember that promises run before the browser paints.
 
-Copy-paste from an internal success is still a failure mode. The last team had different traffic, a different datastore, and six months of scars. "The Event Loop, Microtasks, and Macrotasks, Explained Properly" should be adopted with the scars attached: the dashboard they wished they had, the migration they feared, the incident that made the rule. If those artifacts are missing, you are adopting a slide. Spend a day interviewing the last on-call before you spend a quarter implementing their diagram.
+## When this knowledge won't help
+
+- Event loop details won't fix a 200 ms JSON parse. Move that work off the main thread.
+- Don't sprinkle `await` inside a loop "to be nice" without measuring.
+
+Learn the event loop to debug ordering problems, not to write puzzles.

@@ -13,11 +13,22 @@ tags:
   - Node.js
 ---
 
-Four combinators, four very different failure semantics, and I still regularly see `Promise.all` used in places where a single failed request shouldn't take down an entire page. Picking the right one isn't about memorizing the API. It's about being honest with yourself about what "partial failure" means for the specific batch of work you're running.
+JavaScript has four functions for combining several promises into one. Each one handles failure very differently. I still often see `Promise.all` used where one failed request shouldn't bring down a whole page.
 
-## Promise.all: all-or-nothing
+Choosing the right one isn't about memorizing the API. It's about being honest about what "partial failure" means for the work you're doing.
 
-`Promise.all` resolves when every promise resolves, and rejects the instant any one of them rejects. The others keep running in the background, but you no longer get their results. This is correct when the operations are genuinely dependent: you can't render a dashboard with three of four required data sources.
+| Combinator | Resolves when | Rejects when |
+|---|---|---|
+| `Promise.all` | all succeed | any one fails |
+| `Promise.allSettled` | all have finished, either way | never |
+| `Promise.race` | the first one finishes, if it succeeded | the first one finishes, if it failed |
+| `Promise.any` | the first one succeeds | all of them fail |
+
+## Promise.all: all or nothing
+
+`Promise.all` resolves when every promise succeeds. It rejects the moment any one of them fails. The others keep running in the background, but you no longer get their results.
+
+That's right when the operations truly depend on each other. You can't show a dashboard with only three of its four required data sources.
 
 ```javascript
 async function loadDashboard(userId) {
@@ -30,11 +41,11 @@ async function loadDashboard(userId) {
 }
 ```
 
-If `fetchBilling` throws, the whole function throws, and the caller decides what "dashboard failed to load" looks like. That's the right behavior when all three are required to render anything meaningful.
+If `fetchBilling` throws, the whole function throws, and the caller decides what "the dashboard failed to load" looks like. That's correct when all three are needed to show anything useful.
 
-## Promise.allSettled: best-effort aggregation
+## Promise.allSettled: get whatever worked
 
-When failure of one item shouldn't sink the rest, `allSettled` is the combinator, not a hand-rolled `.catch` on each promise. It never rejects. Every entry resolves to `{ status: 'fulfilled', value }` or `{ status: 'rejected', reason }`.
+When one failure shouldn't sink the rest, use `allSettled`. Don't hand-write a `.catch` on each promise. It never rejects. Each result is either `{ status: 'fulfilled', value }` or `{ status: 'rejected', reason }`.
 
 ```javascript
 async function refreshAllFeeds(feedUrls) {
@@ -52,11 +63,13 @@ async function refreshAllFeeds(feedUrls) {
 }
 ```
 
-This is the right shape for anything like "sync 40 integrations, show whichever ones worked." Reaching for `Promise.all` with a try/catch around the whole thing instead just throws away which specific item failed. You get an error, not a report.
+This is the right shape for "sync 40 integrations and show whichever ones worked." If you use `Promise.all` with one try/catch around everything instead, you lose track of which item failed. You get an error, not a report.
 
-## Promise.race: first to settle wins, good or bad
+## Promise.race: first to finish wins, good or bad
 
-`race` resolves or rejects as soon as any input promise settles, in either direction. That "either direction" part is the part people forget. A race between a fetch and a timeout will reject if the fetch itself throws faster than the timeout fires, which is usually fine, but it means `race` is not automatically a clean timeout wrapper unless you handle both branches.
+`race` settles as soon as *any* promise settles, whether it succeeded or failed. People forget the "or failed" part.
+
+A race between a fetch and a timeout rejects if the fetch fails before the timeout fires. That's usually fine, but it means `race` isn't automatically a clean timeout wrapper unless you handle both outcomes.
 
 ```javascript
 function withTimeout(promise, ms) {
@@ -69,11 +82,11 @@ function withTimeout(promise, ms) {
 const data = await withTimeout(fetchLargeReport(), 5000);
 ```
 
-One caveat worth knowing: the losing promise doesn't get cancelled. `fetchLargeReport()` keeps running even after the timeout wins the race, so if it eventually rejects and nothing is listening, you'll get an unhandled rejection warning. Attach a no-op `.catch` on the original promise if you don't want that noise.
+One catch: the losing promise isn't cancelled. `fetchLargeReport()` keeps running even after the timeout wins. If it later fails and nothing is listening, you get an "unhandled rejection" warning. Attach an empty `.catch` to the original promise if you don't want that noise. Better still, use an `AbortController` so the request actually stops.
 
-## Promise.any: first success wins, failures are noise until they all fail
+## Promise.any: first success wins
 
-`any` is the mirror image of `race` restricted to the success case. It resolves with the first fulfilled promise and only rejects if *every* promise rejects, bundling all the reasons into an `AggregateError`.
+`any` is like `race`, but only cares about success. It resolves with the first promise that succeeds. It only rejects if *every* promise fails, and then it bundles all the reasons into an `AggregateError`.
 
 ```javascript
 async function fetchFromFastestMirror(urls) {
@@ -86,18 +99,24 @@ async function fetchFromFastestMirror(urls) {
 }
 ```
 
-This is the combinator for redundancy: multiple CDNs serving the same asset, multiple regions serving the same API, retry racing across replicas. Nobody cares that two of five mirrors were down if the third one answered.
+This is the one for redundancy: several CDNs serving the same file, several regions serving the same API, or racing a retry across replicas. Nobody cares that two of five mirrors were down if the third one answered.
 
-## The mistake that shows up most
+## The most common mistake
 
-The recurring bug across all four is treating `Promise.all` as the default and only reaching for `allSettled` after a postmortem. If you're fanning out to more than two independent operations, ask explicitly whether one failure should void the others: that answer tells you which combinator you actually need, before you write the code.
+The bug that keeps coming back is using `Promise.all` by default, and only switching to `allSettled` after a postmortem. Whenever you run more than two independent operations at once, ask: should one failure cancel the others? The answer tells you which combinator you need, before you write the code.
 
-## A worked failure mode
+## A real way this goes wrong
 
-`Promise.all` on five independent APIs fails the page if one ads pixel 500s. `race` is used for timeout but the loser keeps running and mutating state. `any` hides the first success from a flaky server that returned an empty body. The failure is the wrong combinator. Use `allSettled` for independent side displays, abort the losers on timeout, and define success.
+- `Promise.all` over five independent APIs takes down the whole page when one ad-tracking pixel returns a 500.
+- `race` is used as a timeout, but the losing request keeps running and changes state after the user has moved on.
+- `any` accepts the first "success" from a flaky server that actually returned an empty body.
 
-## When this is the wrong tool
+The root mistake is picking the wrong combinator. Use `allSettled` for independent parts of the page, cancel the losers on timeout, and define clearly what counts as success.
 
-`all` is the wrong tool for optional widgets. `race` is the wrong timeout if you cannot cancel. Combinators are not a substitute for a real scheduler. Pick the failure policy first.
+## When these aren't enough
 
-When this pattern is stretched past its assumptions, the first outage looks like a mysterious performance cliff instead of a design limit. "Promise.all, allSettled, race, and any: Picking the Right Combinator" fails that way when traffic mix, data shape, or team skill does not match the blog that sold the approach. Keep a kill switch: feature flag, smaller blast radius, or an older path that still works. Measure the thing the idea claims to improve, not a vanity graph. If you cannot name a workload where you would refuse to use it, you have not finished the design.
+- `all` is the wrong choice for optional widgets.
+- `race` makes a poor timeout if you can't cancel the loser.
+- None of these replace a real job scheduler.
+
+Decide on your failure policy first, then pick the combinator.

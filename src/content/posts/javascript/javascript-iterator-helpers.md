@@ -18,29 +18,45 @@ sources:
     url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Iterator"
 ---
 
-Arrays have `.map` that allocates. **Iterators** (the objects behind `for…of`) were pull-based and clumsy to compose. **Iterator helpers** (TC39, shipping in modern engines) add `.map`, `.filter`, `.take`, `.drop`, `.flatMap`, `.reduce`, `.toArray`, `.forEach`, `.some`, `.every`, `.find` on **`Iterator.prototype`**. They are **lazy**: `iter.map(f).take(3)` only pulls three values. You do not pay for the rest of an infinite generator.
+Arrays have `.map`, but it builds a whole new array every time. **Iterators**, the objects that power `for…of`, hand out values one at a time when asked. That's useful, but they used to be awkward to chain together.
 
-## Not a replacement for Array.prototype
+**Iterator helpers** fix that. They're a newer JavaScript feature, now shipping in modern engines, that adds these methods to every iterator (on `Iterator.prototype`):
+
+`.map`, `.filter`, `.take`, `.drop`, `.flatMap`, `.reduce`, `.toArray`, `.forEach`, `.some`, `.every` and `.find`.
+
+The key point is that they're **lazy**. `iter.map(f).take(3)` only asks for three values. It never touches the rest, even if the source is an endless generator.
+
+## Not a replacement for array methods
 
 ```js
 function* nums() { for (let i = 0; ; i++) yield i; }
 const firstEvens = nums().filter(n => n % 2 === 0).take(5).toArray();
 ```
 
-`nums()` is infinite; `.toArray()` without `.take` is a hang. Helpers return **iterator wrappers**, not arrays, until you terminate. Spreading `[...helper]` is also eager.
+`nums()` never ends. Calling `.toArray()` without a `.take` first would hang forever.
 
-`Iterator.from(array)` or `array.values()` gets you an iterator from an array when you want laziness. Don't convert huge arrays to iterators just to `.map` if you needed a new array anyway — `Array.prototype.map` is fine.
+Helpers return **iterators**, not arrays, until you finish with something like `.toArray()`. Spreading with `[...helper]` also reads everything at once.
 
-There's an existing article on iterators and generators. This one is specifically the **helpers** API.
+To get an iterator from an array, use `Iterator.from(array)` or `array.values()`. But don't turn a big array into an iterator just to `.map` it if you wanted a new array anyway. `Array.prototype.map` is fine for that.
 
-## Prototype and libraries
+There's a separate article on iterators and generators. This one is just about the **helper methods**.
 
-Methods live on `Iterator.prototype`. Ordinary objects that are iterable via `Symbol.iterator` but are not iterators don't have `.take` unless you `Iterator.from`. User iterators that inherit correctly get helpers for free.
+## Which objects get the helpers
 
-Generators return generator objects, which are iterators; helpers should work. Closing: breaking a `for` of a mapped iterator should propagate `return()` for cleanup. If you wrap iterators by hand, implement `return`.
+The methods live on `Iterator.prototype`. So:
+
+- Objects that are *iterable* (they have `Symbol.iterator`) but aren't iterators themselves don't get `.take`. Wrap them with `Iterator.from` first.
+- Your own iterators get the helpers for free if they inherit from `Iterator.prototype` properly.
+- Generators return generator objects, which are iterators, so the helpers just work.
+
+**Cleanup:** if you `break` out of a `for` loop over a mapped iterator, the helpers pass the `return()` call through to the source, so it can clean up. If you write iterator wrappers by hand, implement `return` too.
 
 ## Support
 
-Check baseline: older browsers need a polyfill (`core-js` or a ponyfill). TypeScript types landed as the lib DOM/ES versions caught up; you may need a newer `lib`.
+Check your browser support baseline. Older browsers need a polyfill, from `core-js` or a ponyfill. TypeScript types arrived as the ES and DOM `lib` versions caught up, so you may need a newer `lib` setting.
 
-Read the proposal's examples and MDN's `Iterator` page. Then replace a `for` loop that pushed into an array only to `.slice(0, 5)` with `.take(5).toArray()`. Laziness is the feature. The method names are bait to use them like lodash on infinite streams: remember to terminate.
+## Getting started
+
+Read the examples in the proposal and MDN's `Iterator` page. Then find a `for` loop that pushes into an array only to `.slice(0, 5)` at the end, and replace it with `.take(5).toArray()`.
+
+Laziness is the whole point. The familiar method names tempt you to use them like lodash on an endless stream, so always remember to stop the sequence.
