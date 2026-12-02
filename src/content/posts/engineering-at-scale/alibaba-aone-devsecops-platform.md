@@ -19,29 +19,66 @@ sources:
     url: "https://developer.aliyun.com"
 ---
 
-A company with thousands of applications will grow thousands of build scripts if nobody offers a better default. Alibaba's Aone (and its public-cloud relative Yunxiao) is the internal platform story: application metadata, pipelines, environments, change tickets, and security scanning as a product used by business units that would not otherwise agree on tools. The engineering insight is not a particular YAML schema. It is that delivery at Alibaba scale is a compliance and coordination problem as much as a compile problem.
+A company with thousands of applications will end up with thousands of build scripts, unless someone offers a better default.
+
+**Aone** (and its public-cloud relative, Yunxiao) is Alibaba's internal platform for that. It treats these as one product, used by business units that would never otherwise agree on tools:
+
+- application metadata,
+- pipelines,
+- environments,
+- change tickets,
+- security scanning.
+
+The insight isn't any particular YAML schema. It's that, at Alibaba's scale, delivering software is as much a **compliance and coordination** problem as a compile problem.
 
 ## The application is the unit, not the Git repo
 
-Aone-style platforms treat an app as a registered entity with owners, dependency information, deploy targets, and a change process. That registry is how you answer "what runs in production" without a wiki. Pipelines hook to that metadata: a build knows the language stack, the artifact repo, and which approval is required for prod. Security scanners (dependency, secrets, SAST) become gates because they are in the only path to production, not because every team installed the same linter.
+Platforms like Aone treat each app as a **registered entity**, with:
 
-Change management in a company that size includes windows, batching, and rollback templates. Aone is where those policies can be enforced without a human reading every email. Feature-complete platforms risk becoming the bottleneck; the alternative is shadow CI that bypasses the scanners. The product has to be faster than the bypass.
+- owners,
+- dependency information,
+- deploy targets,
+- a change process.
+
+That registry is how you answer "what's running in production?" without a wiki.
+
+Pipelines hook into that metadata. A build knows the language stack, the artifact repository, and which approval production needs.
+
+Security scanners (for dependencies, secrets and source code) become real **gates**, because they sit on the *only* path to production. Not because every team happened to install the same linter.
+
+At this size, change management includes deploy windows, batching and rollback templates. Aone is where those policies can be enforced without a person reading every email.
+
+The risk is that a feature-complete platform becomes the bottleneck. The alternative is shadow CI that skips the scanners. **The platform has to be faster than the bypass.**
 
 ## Supply chain and inner source
 
-Internal package registries, base images, and signed artifacts belong on the same platform. Otherwise "we scanned it" refers to a laptop. Alibaba's scale of Java and other ecosystems makes dependency confusion and outdated internals a continuous incident. Aone's job includes making the blessed path the easy path: golden images, allowed base layers, and a ticket when you need an exception.
+Internal package registries, base images and signed artifacts belong on the same platform. Otherwise "we scanned it" might just mean someone's laptop.
 
-Multi-region deploy and canary are platform features so every team does not write a different 1% rollout. The traffic-shifting details may live in their service mesh or Tengine layer; the change record should still live in Aone.
+At Alibaba's scale, across Java and other ecosystems, dependency confusion and outdated internal packages are a constant incident. Part of Aone's job is making the approved path the easy path:
 
-## Failure modes of a mandatory DevSecOps cloud
+- golden images,
+- a list of allowed base layers,
+- a ticket when you need an exception.
 
-The concrete failure is a queue of pipelines waiting on a central cluster while Double 11 approaches, so teams run unsigned binaries from a desktop. Mid-size steal: capacity for the platform itself as a production system, and an emergency path that is still audited.
+Multi-region deploys and canaries are platform features too, so every team doesn't write its own 1% rollout. The traffic-shifting details may live in the service mesh or Tengine layer. The change record should still live in Aone.
 
-Operational gotcha: gates that take 40 minutes for a one-line config change. People will split apps into tiny repos to dodge the platform, which is worse. Fast-path pipelines for low-risk changes, with the same identity and logging. Another is a security scanner with a 90% false-positive rate; developers learn to click waive. Tune or you have theater. Application registries that are stale (owners who left) mean the page never reaches a human. Sync with HR and on-call. If you build an Aone, integrate with the actual runtime (K8s, ECS, their internal equivalents) rather than stopping at "build succeeded." A green build of an artifact that never deploys is a report, not DevOps. Measure time-to-prod and bypass rate. Bypass rate is the real adoption metric.
+## How a mandatory DevSecOps platform goes wrong
 
-## What you can borrow
+**The platform becomes the bottleneck at the worst moment.** Pipelines queue on a central cluster as Double 11 approaches, and teams start running unsigned binaries from their desktops. The fix: plan capacity for the platform as a production system itself, and keep an emergency path that's still audited.
 
-- Register applications as first-class objects with owners and deploy targets, then hang CI on that.
-- Put security gates on the blessed path, and make that path faster than a laptop deploy.
-- Offer a fast, still-audited pipeline for low-risk changes so people do not fragment repos.
-- Treat the DevOps platform as production: capacity, SLOs, and a measured bypass rate.
+**Gates that take 40 minutes for a one-line config change.** People will split their apps into tiny repos to dodge the platform, which is worse. Offer fast-path pipelines for low-risk changes, with the same identity and logging.
+
+**A security scanner with a 90% false-positive rate.** Developers learn to click "waive". Tune it, or you have security theatre.
+
+**A stale application registry.** If owners have left, an alert never reaches a person. Sync the registry with HR and on-call data.
+
+If you build your own Aone, integrate with the real runtime (Kubernetes, ECS, or internal equivalents), instead of stopping at "build succeeded". A green build of an artifact that never deploys is a report, not DevOps.
+
+Measure time-to-production and the **bypass rate**. The bypass rate is the real adoption metric.
+
+## What to take away
+
+- Register applications as first-class objects, with owners and deploy targets, then hang CI off that registry.
+- Put security gates on the approved path, and make that path faster than deploying from a laptop.
+- Offer a fast, still-audited pipeline for low-risk changes, so people don't fragment their repos.
+- Treat the DevOps platform as production: capacity planning, service levels, and a measured bypass rate.

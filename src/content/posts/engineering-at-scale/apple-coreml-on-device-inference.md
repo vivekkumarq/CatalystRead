@@ -19,28 +19,67 @@ sources:
     url: "https://apple.github.io/coremltools/"
 ---
 
-A camera shutter cannot wait on a WAN round trip. Apple's on-device features (scene classification, on-device dictation pieces, image subject lifting, keyboard next-word) run through Core ML: a model package (`.mlmodel` / `.mlpackage`) compiled for the device, executed by a runtime that assigns operators to CPU, GPU (Metal), or the Neural Engine (ANE). `coremltools` converts from PyTorch or ONNX, with quantization and op-mapping as the actual work. The product bet is latency, privacy (pixels stay on device), and offline function. The engineering bet is that a converted graph will match training numerics closely enough that QA will not reject the feature.
+A camera shutter can't wait for a round trip across the internet.
+
+Apple's on-device features (scene classification, parts of on-device dictation, lifting a subject out of a photo, next-word prediction on the keyboard) all run through **Core ML**.
+
+- A model package (`.mlmodel` or `.mlpackage`) is **compiled for the device**.
+- A runtime executes it, assigning each operation to the **CPU**, the **GPU** (through Metal) or the **Neural Engine (ANE)**.
+- `coremltools` converts models from PyTorch or ONNX. The real work is quantization and mapping operations.
+
+The product bet is latency, privacy (pixels stay on the device) and working offline.
+
+The engineering bet is that a converted model will produce numbers close enough to the original training that QA won't reject the feature.
 
 ## Conversion is the product
 
-Not every PyTorch op has an ANE kernel. Conversion either decomposes the op, falls back to CPU (slow, battery-heavy), or fails. Teams that train with exotic activations learn this at the Core ML compile step, which is the wrong time. The discipline is a *supported-op allowlist* in training, plus a golden-image test: same input tensor, bounded numeric drift vs. Python. Quantization (FP16, INT8, later palettization) is required to fit models in RAM and to use ANE efficiently; it is also where accuracy dies if the calibration set is wrong.
+**Not every PyTorch operation has a Neural Engine kernel.** During conversion, an unsupported operation is either broken down into smaller ones, falls back to the CPU (slow and battery-hungry), or fails.
 
-Model size is an App Store tax. A 200 MB vision model in the binary affects download conversion. Apple provides background download and on-demand resources patterns; Core ML models can be compiled at install or on first launch (`MLModel.compileModel`). First-launch compile stalls users if you do it on the main thread. Cache compiled models in the app container.
+Teams that train with exotic activation functions find this out at the Core ML compile step, which is the wrong time.
 
-## Scheduling silicon and not melting the phone
+The discipline:
 
-The runtime's compute-unit hints (`cpuOnly`, `cpuAndGPU`, `all`) are not cosmetics. ANE is great for steady CNN-like graphs and can be worse or unavailable for some control-flow-heavy models. GPU contends with UI rendering. Thermal and battery throttling change performance mid-session; a demo on a plugged-in iPhone 15 Pro does not predict a warm iPhone in a pocket. Profile with Instruments (Core ML and ANE instruments) on the *minimum* device you claim to support.
+- keep an **allowlist of supported operations** during training,
+- run a **golden-image test**: the same input tensor, with a bounded numeric difference from the Python output.
 
-Privacy is a process: if you log images for debugging, you have a cloud pipeline you claimed not to need. On-device also means you cannot hot-patch a bad model without an app update or a downloaded model with its own signing story. Apple's ML model deployment has to think about signing and rollback like any other asset.
+**Quantization** (FP16, INT8, and later palettization) is needed to fit models in memory and to use the Neural Engine efficiently. It's also where accuracy dies, if the calibration set is wrong.
 
-The steal is the split of product features into "must be on device" vs. "can be server." For the former, constrain training ops, test conversion in CI, budget size and thermals, and never block the UI thread on compile or first inference.
+**Model size is an App Store tax.** A 200 MB vision model in the app binary hurts download conversion.
 
-Input preprocessing must match training. A vision model that trained on a specific crop and color space will look "Core ML is inaccurate" if the camera buffer is a different format. Keep the preprocessing graph inside the model package when you can, so iOS and Python cannot drift. When you cannot, share one documented tensor layout and fail closed if the buffer size is wrong.
+Apple provides background download and on-demand resource patterns. Core ML models can be compiled at install time, or on first launch (`MLModel.compileModel`).
 
-## What you can borrow
+Compiling on first launch, on the main thread, freezes the app for users. Cache the compiled model in the app's container.
 
-- Train within the operator set your on-device runtime actually accelerates.
-- Golden-test converted and quantized models against the training framework on a fixed batch.
-- Compile and load models off the main thread; cache the compiled artifact.
-- Profile on the slowest supported device, under thermal load, not only on the marketing SKU.
-- Sign and version downloaded models; on-device does not mean unpatchable without a plan.
+## Scheduling the silicon, without melting the phone
+
+The runtime's compute-unit hints (`cpuOnly`, `cpuAndGPU`, `all`) aren't cosmetic.
+
+- The **Neural Engine** is great for steady, CNN-like graphs, and can be worse, or unavailable, for models with a lot of control flow.
+- The **GPU** competes with UI rendering.
+
+**Thermal and battery throttling change performance mid-session.** A demo on a plugged-in iPhone 15 Pro doesn't predict a warm iPhone in a pocket.
+
+Profile with Instruments (the Core ML and Neural Engine instruments) on the **slowest** device you claim to support.
+
+**Privacy is a process.** If you log images for debugging, you've built the cloud pipeline you said you didn't need.
+
+**On-device also means you can't hot-patch a bad model** without an app update, or a downloaded model with its own signing story. Model deployment needs to think about signing and rollback, like any other asset.
+
+The idea worth borrowing is splitting product features into **"must run on the device"** and **"can run on a server"**. For the on-device ones:
+
+- constrain the operations used in training,
+- test conversion in CI,
+- budget for size and heat,
+- never block the UI thread on compiling or the first inference.
+
+**Preprocessing must match training.** A vision model trained on a particular crop and colour space will look like "Core ML is inaccurate" if the camera buffer arrives in a different format.
+
+Keep the preprocessing inside the model package where you can, so iOS and Python can't drift apart. Where you can't, share one documented tensor layout, and fail closed if the buffer size is wrong.
+
+## What to take away
+
+- Train within the set of operations your on-device runtime actually accelerates.
+- Golden-test converted and quantized models against the training framework, on a fixed batch.
+- Compile and load models off the main thread, and cache the compiled result.
+- Profile on the slowest supported device, under thermal load, not just the flagship model in the ads.
+- Sign and version downloaded models. On-device doesn't mean it can't be patched, but you need a plan.

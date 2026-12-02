@@ -13,37 +13,86 @@ tags:
 trending: true
 ---
 
-Discord stores something close to the full history of every message ever sent across every server on the platform, a dataset that grew from billions to trillions of rows over the years. That data originally lived in MongoDB, and Discord's engineering blog documented an earlier migration from MongoDB to Cassandra as message volume outgrew what their initial setup could handle. Cassandra served them well for years, but at Discord's later scale, it started showing a specific, recurring kind of pain: latency spikes caused by JVM garbage collection pauses, heavy compaction overhead, and the general operational burden of running and tuning a very large Cassandra fleet.
+Discord stores something close to the **full history of every message** ever sent on every server on the platform. That dataset grew from billions to trillions of rows over the years.
+
+- The data first lived in **MongoDB**.
+- Discord's engineering blog documented an earlier move from MongoDB to **Cassandra**, as message volume outgrew that first setup.
+
+Cassandra served them well for years. But at Discord's later scale, it showed a specific, recurring kind of pain:
+
+- **latency spikes** from JVM garbage-collection pauses,
+- **heavy compaction** overhead,
+- the general burden of running and tuning a very large Cassandra fleet.
 
 ## Evaluating ScyllaDB
 
-Discord's engineers evaluated ScyllaDB, a database designed to be wire-compatible with Cassandra's API but built from scratch in C++ with a shard-per-core architecture. Because it isn't built on the JVM, ScyllaDB doesn't have garbage collection pauses to contend with at all, and its shard-per-core design is built to extract much more predictable performance out of modern multi-core hardware. For Discord, the appeal wasn't just raw throughput. It was tail latency predictability and getting more useful work out of fewer, better-utilized nodes.
+Discord's engineers evaluated **ScyllaDB**: a database that speaks Cassandra's API, but is built from scratch in **C++**, with a **shard-per-core** architecture.
+
+- It doesn't run on the JVM, so it has **no garbage-collection pauses** at all.
+- Its shard-per-core design gets much more predictable performance out of modern multi-core hardware.
+
+For Discord, the appeal wasn't just raw throughput. It was **predictable tail latency**, and getting more useful work out of fewer, better-used nodes.
 
 ## A deliberately slow, careful cutover
 
-Given that message data is about as critical as data gets for a messaging product, Discord didn't attempt a big-bang switch. Their engineering blog described a gradual, dual-write migration: writes went to both Cassandra and ScyllaDB simultaneously, results were validated for consistency between the two systems, the full historical backlog of trillions of existing messages was migrated in the background, and reads were cut over incrementally (table by table and cluster by cluster) rather than flipping the whole system at once. The payoff they reported was substantial: meaningfully fewer database nodes required to serve the same workload, and much smoother, more predictable p99 latency after the cutover completed.
+Message data is about as critical as data gets for a messaging product. So Discord didn't attempt a big-bang switch.
 
-## Rust for the same underlying reason
+Their blog described a gradual, **dual-write** migration:
 
-Separately, Discord has written extensively about rewriting specific high-throughput services in Rust instead of Go. The most cited example is their Read States service, which tracks per-user read and unread status for every channel a user is in. A service with an extremely high write volume relative to most of Discord's other backend components. The original Go implementation suffered periodic latency spikes traceable to Go's garbage collector running under sustained load. Rewriting the service in Rust, which has no garbage collector and instead uses compile-time-enforced memory management, eliminated that entire class of latency spike. Discord reported consistent, significant improvements in both latency and memory usage after the rewrite.
+1. Writes went to **both** Cassandra and ScyllaDB.
+2. Results were **compared** for consistency between the two.
+3. The full backlog of **trillions** of historical messages was migrated in the background.
+4. Reads were cut over **incrementally**, table by table and cluster by cluster, instead of flipping everything at once.
 
-The common thread across both the ScyllaDB and Rust decisions is notable: Discord kept running into the same underlying problem (garbage collector pause tails, whether from the JVM inside Cassandra or Go's runtime inside application services) and eventually treated it as a pattern to solve structurally with GC-less technology, rather than patching each incident as it came up.
+The reported payoff was substantial: meaningfully **fewer database nodes** for the same workload, and much smoother, more predictable 99th-percentile latency afterwards.
 
-## What broke when they scaled
+## Rust, for the same underlying reason
 
-Cassandra at Discord's later message volume was not "bad Cassandra." It was JVM GC, compaction storms, and a node count that made every rolling restart a week-long ceremony. Wide partitions (hot channels) and repair/compaction fighting live writes show up as p99 spikes users feel as "Discord is slow" even when averages look fine. ScyllaDB's shard-per-core design and lack of a stop-the-world collector targeted that tail. Wire compatibility meant Discord could keep CQL and the channel-partitioned model from the Mongo era. The expensive part was data movement, not a new query language.
+Separately, Discord has written a lot about rewriting particular high-throughput services from **Go** into **Rust**.
 
-Dual-write is easy to describe and hard to operate. Every disagreement between Cassandra and Scylla during validation is either a bug or a legitimate concurrency window. Trillions of rows imply a backfill that must checkpoint, throttle, and not starve live traffic. Discord's public migration notes emphasize incremental read cutover because a wrong read path is a missing chat history.
+The most cited example is the **Read States** service. It tracks each user's read and unread status for every channel they're in, so it has an extremely high write volume compared with most of Discord's backend.
 
-Rust on Read States was the same tail-latency story in userspace: Go GC under cache churn. The rewrite did not require abandoning Elixir at the gateway; it required admitting that one runtime's pause model does not fit every service.
+The Go version suffered periodic latency spikes, traced to Go's garbage collector running under sustained load.
 
-## A smaller-team version of the same idea
+Rust has **no garbage collector**. Memory management is enforced at compile time. Rewriting the service in Rust removed that whole class of latency spike. Discord reported consistent, significant improvements in both latency and memory use.
 
-If a JVM database's p99 is your incident class, tune GC and compaction first, then consider a compatible engine (Scylla) before a new data model. Dual-write a *table*, not the company. For app services, profile before rewriting in Rust; many Go services are fine until the heap is huge and allocation-heavy. Prefer dropping GC from the hottest cache, not from the CRUD API.
+**The common thread** is worth noticing. Discord kept hitting the same underlying problem: **pause tails from garbage collectors**, whether the JVM's inside Cassandra or Go's runtime inside application services.
 
-## What you can borrow
+Eventually they treated it as a pattern to solve **structurally**, with technology that has no GC, instead of patching each incident as it came up.
 
-- When the same class of problem (like GC-driven latency spikes) keeps recurring across different tools and services, treat it as a structural pattern worth solving deliberately, not a series of unrelated incidents.
-- Migrate critical stateful systems with dual writes and gradual, reversible cutover (table by table if necessary) rather than a single high-risk switchover.
-- Choose technology based on your actual tail-latency requirements (p99, p999), not just average throughput numbers, especially for anything on a hot, high-volume write path.
-- A rewrite in a different language is a legitimate fix when the root cause is the runtime itself (like garbage collection behavior), not just the code running on top of it.
+## What broke as they scaled
+
+**It wasn't "bad Cassandra".** At Discord's later message volume, the problems were JVM GC pauses, compaction storms, and a node count that made every rolling restart a week-long ceremony.
+
+Wide partitions (hot channels), plus repair and compaction fighting live writes, show up as 99th-percentile spikes. Users feel them as "Discord is slow", even when averages look fine.
+
+ScyllaDB's shard-per-core design, and its lack of stop-the-world collection, targeted exactly that tail.
+
+**Wire compatibility helped.** Discord could keep CQL, and the channel-partitioned data model from the Mongo era. The expensive part was **moving the data**, not learning a new query language.
+
+**Dual-write is easy to describe, and hard to operate.**
+
+- Every disagreement between Cassandra and Scylla during validation is either a bug, or a legitimate concurrency window.
+- Trillions of rows mean a backfill that must checkpoint, throttle, and never starve live traffic.
+
+Discord's notes stress incremental read cutover, because a wrong read path shows up as missing chat history.
+
+**Rust on Read States was the same tail-latency story**, just in application code: Go's GC struggling under cache churn.
+
+The rewrite didn't mean abandoning Elixir at the gateway. It meant admitting that one runtime's pause behaviour doesn't fit every service.
+
+## The same idea for a smaller team
+
+- If a JVM database's 99th-percentile latency is your recurring incident, **tune GC and compaction first**.
+- Then consider a compatible engine (like Scylla), before a whole new data model.
+- Dual-write **one table**, not the whole company.
+- For application services, **profile before rewriting in Rust**. Many Go services are fine until the heap is huge and allocation-heavy.
+
+Remove GC from the hottest cache, not from the CRUD API.
+
+## What to take away
+
+- When the same class of problem (like GC-driven latency spikes) keeps recurring across different tools, treat it as a structural pattern worth solving deliberately, not a series of unrelated incidents.
+- Migrate critical stateful systems with dual writes and a gradual, reversible cutover (table by table if needed), not one high-risk switch.
+- Choose technology by your real tail-latency needs (99th and 99.9th percentile), not just average throughput, especially on a hot, high-volume write path.
+- Rewriting in another language is a legitimate fix when the root cause is the runtime itself (like its garbage collector), not just the code on top.

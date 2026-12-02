@@ -19,29 +19,77 @@ sources:
     url: "https://www.codeascraft.com/blog"
 ---
 
-A marketplace feed looks like a social network until you count the fanout. Etsy buyers follow shops, searches, and people. Shops list, relist, go on sale, and post about a new print. If you write every event into every follower's inbox at listing time, a popular shop becomes a write amplification incident. If you compute the feed only at read time by scanning everyone you follow, a user who follows thousands of shops waits on a scatter-gather that cannot make a mobile homepage. Etsy's feed engineering (discussed in various Code as Craft eras alongside the rest of their PHP/MySQL/queue stack) is the same push-versus-pull problem Twitter made famous, with marketplace-shaped events.
+A marketplace feed looks like a social network, until you count the **fan-out**.
 
-## Events are not tweets
+Etsy buyers follow shops, searches and people. Shops list items, relist them, run sales, and post about a new print.
 
-A listing being created, a favorite, a sale ending, a shop announcement: they have different urgency and different spam profiles. Collapsing "shop listed 40 variants of the same mug" into one story is a product requirement, not a storage optimization. The feed also has to respect privacy and policy: a suspended shop should vanish, not linger in a materialized inbox until a TTL.
+There are two naive approaches, and both fail:
 
-Etsy had the usual ingredients: a write-ahead of events, workers, Redis or memcached for hot timelines, and MySQL for durability in earlier designs. The interesting choice is which follows are push (materialize into inboxes) and which are pull (read-time join). High-follower shops are pull or hybrid; tiny shops can push. That heuristic is how you survive a celebrity shop without building a completely different product.
+- **Push**: write every event into every follower's inbox when it happens. A popular shop then becomes a write-amplification incident.
+- **Pull**: compute the feed only when it's read, by scanning everyone the user follows. A user following thousands of shops waits on a scatter-gather that can't possibly feed a mobile homepage in time.
 
-## Caching a homepage that is never the same twice
+Etsy's feed engineering (discussed in various eras of its Code as Craft blog, alongside its PHP, MySQL and queue stack) is the same **push-versus-pull** problem Twitter made famous, with marketplace-shaped events.
 
-The logged-in homepage is a feed plus recommendations plus ads plus email-driven returns. Caching the whole page is wrong. Caching per-user feed segments with a short TTL is the game. Invalidation when you follow a new shop should not require rebuilding the world; it can splice. When a shop you follow lists, the push path updates inboxes that exist, and the pull path will see it on the next merge.
+## Events aren't tweets
 
-Backfill is the silent killer. A user who has not opened the app in a month should not trigger a million-event replay. Bound the lookback. Drop or compact old stories. Activity feeds are not compliance ledgers.
+A new listing, a favourite, a sale ending, a shop announcement: these have **different urgency**, and **different spam profiles**.
 
-## Failure modes of marketplace fanout
+Collapsing "this shop listed 40 variants of the same mug" into **one story** is a product requirement, not just a storage optimization.
 
-The concrete failure is a worker pool that falls behind on a holiday listing burst, so feeds go quiet while the rest of the site is on fire in the other direction. Users think "Etsy is down" because their homepage is stale. Mid-size steal: separate feed workers from checkout workers, shed load by skipping low-priority story types, and show a freshness watermark.
+The feed also has to respect **privacy and policy**. A suspended shop should vanish immediately, not linger in a materialized inbox until a TTL expires.
 
-Operational gotcha: push fanout that includes email and push notifications on the same path as the in-app inbox will page people for noise and then get you marked as spam. Different channels, different thresholds. Duplicate stories from retries without idempotent event IDs will make a shop look manic. Dedup keys belong in the inbox write. Graph storage for follow edges needs its own scaling plan; putting follows in the same table as listings is how a follow storm locks commerce. If you pull at read time, budget tail latency for the slowest shop's recent events. A timeout that omits the one shop the user actually cares about is a ranking bug. Test celebrity shops in staging with realistic follower counts, not 50 fake users. Unfollow and block must be fast paths: leaving a story in a materialized inbox after a block is a trust incident.
+Etsy had the usual ingredients:
 
-## What you can borrow
+- a write-ahead log of events,
+- workers,
+- Redis or memcached for hot timelines,
+- MySQL for durability, in earlier designs.
 
-- Hybrid fanout: push to small audiences, pull or hybrid for celebrities, based on follower count.
-- Collapse and rate-limit story types so a bulk listing is one row, not forty.
-- Bound lookback and compact; feeds are not archives.
-- Isolate feed processing from money paths, and give the UI a freshness signal when you shed.
+The interesting choice is **which follows are push, and which are pull**:
+
+- **High-follower shops** use pull, or a hybrid.
+- **Small shops** can push.
+
+That heuristic is how you survive a celebrity shop without building a completely different product.
+
+## Caching a homepage that's never the same twice
+
+The logged-in homepage is a feed, plus recommendations, plus ads, plus returns driven by email. Caching the **whole page** is wrong.
+
+The game is caching **per-user feed segments**, with a short TTL.
+
+- **Following a new shop** shouldn't mean rebuilding the world. The new shop can be spliced in.
+- **When a followed shop lists something**, the push path updates the inboxes that exist, and the pull path picks it up on the next merge.
+
+**Backfill is the silent killer.** A user who hasn't opened the app for a month shouldn't trigger a replay of a million events.
+
+Bound the lookback. Drop or compact old stories. Activity feeds aren't compliance ledgers.
+
+## How marketplace fan-out goes wrong
+
+**Workers fall behind.** The worker pool falls behind during a holiday burst of listings. Feeds go quiet while the rest of the site is on fire in the other direction. Users decide "Etsy is down", because their homepage is stale.
+
+The fix:
+
+- separate feed workers from checkout workers,
+- shed load by skipping low-priority story types,
+- show a **freshness watermark** in the UI.
+
+**Notifications on the same path.** If email and push notifications share the same fan-out path as the in-app inbox, you'll page people with noise, and get marked as spam. Different channels need different thresholds.
+
+**Duplicate stories from retries.** Retries without idempotent event IDs make a shop look manic. Put dedupe keys on the inbox write.
+
+**Follows stored with listings.** Follow edges need their own scaling plan. Storing follows in the same table as listings is how a follow storm locks up commerce.
+
+**Pull-path timeouts.** If you pull at read time, budget tail latency for the slowest shop's recent events. A timeout that drops the one shop the user actually cares about is a ranking bug.
+
+**Unrealistic celebrity tests.** Test celebrity shops in staging with realistic follower counts, not 50 fake users.
+
+**Slow unfollow and block.** Unfollow and block must be fast paths. A story still sitting in a materialized inbox after a block is a trust incident.
+
+## What to take away
+
+- Use hybrid fan-out: push to small audiences, and pull (or hybrid) for celebrities, based on follower count.
+- Collapse and rate-limit story types, so a bulk listing becomes one row, not forty.
+- Bound the lookback, and compact. Feeds aren't archives.
+- Keep feed processing away from money paths, and give the UI a freshness signal when you shed load.

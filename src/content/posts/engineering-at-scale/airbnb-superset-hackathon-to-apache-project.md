@@ -19,36 +19,82 @@ sources:
     url: "https://medium.com/airbnb-engineering"
 ---
 
-Airbnb's data team had a familiar problem: dashboards were being built one-off, in whatever tool an individual analyst preferred, with no shared way for someone else to explore the same data without writing new SQL from scratch. Licensed BI tools existed, but they were often expensive to scale across a growing company, slow to extend, or a poor fit for the kind of ad hoc, exploratory slicing and dicing that data scientists actually wanted to do. The tool that eventually solved this for Airbnb started, notably, as a weekend hackathon project rather than a planned platform investment.
+Airbnb's data team had a familiar problem. Dashboards were built one at a time, in whatever tool each analyst preferred. Nobody else had a shared way to explore the same data without writing new SQL from scratch.
 
-## A hackathon project with a clear itch to scratch
+Licensed BI tools existed, but they were often:
 
-The project, built by Airbnb engineer Maxime Beauchemin (who also created Apache Airflow) began under the name Panoramix, aimed at letting anyone at the company explore data visually without needing to write SQL for every question. The core idea was a drag-and-drop interface backed by a semantic layer: define a dataset once, with its metrics and dimensions, and let users build charts and slice data against it interactively rather than hand-writing a new query for every variation of a question. That combination (fast exploration plus a reusable semantic layer) is what separated it from a simple SQL notebook.
+- expensive to roll out across a growing company,
+- slow to extend,
+- a poor fit for the ad hoc, exploratory slicing data scientists actually wanted to do.
+
+The tool that eventually solved this for Airbnb started, notably, as a **weekend hackathon project**, not a planned platform investment.
+
+## A hackathon project with a clear itch
+
+The project was built by Airbnb engineer Maxime Beauchemin (who also created Apache Airflow). It began under the name **Panoramix**, with one aim: let anyone at the company explore data visually, without writing SQL for every question.
+
+The core idea was a **drag-and-drop interface** backed by a **semantic layer**:
+
+- Define a dataset once, with its metrics and dimensions.
+- Let users build charts and slice the data interactively.
+- No more hand-writing a new query for every variation of a question.
+
+That combination (fast exploration, plus a reusable semantic layer) is what set it apart from a simple SQL notebook.
 
 ## Renamed twice, adopted widely
 
-The project was renamed Caravel after a trademark conflict with the original name, and later renamed again to Superset. Internally at Airbnb it kept growing in scope: support for a wide range of SQL-speaking databases through SQLAlchemy, a large library of chart types, role-based access control, and caching layers to keep dashboards responsive even as query volume grew. What made it stand out from many internal tools was that the problem it solved (self-service data exploration and dashboarding for a large SQL-literate but not necessarily engineering-heavy user base) was common to essentially every data-driven company, not unique to Airbnb's domain.
+The project was renamed **Caravel** after a trademark conflict, then renamed again to **Superset**.
 
-## From internal tool to Apache Software Foundation project
+Inside Airbnb it kept growing:
 
-Airbnb open sourced Superset and it entered the Apache Incubator in 2017, eventually graduating to a top-level Apache Software Foundation project in 2021. That governance shift mattered in practice: instead of a single company's roadmap and priorities determining the tool's direction, a broader community of contributors and committers (from companies well beyond Airbnb) took ownership of its evolution, review process, and release cadence. This is the same open source trajectory Airbnb's Airflow took a few years earlier, and it reflects a recurring pattern in Airbnb's data infrastructure: internal tools built to solve a real, unglamorous operational problem tend to generalize well precisely because the underlying problem (scheduling pipelines, exploring data, visualizing metrics) isn't specific to any one company's business.
+- support for a wide range of SQL databases, through SQLAlchemy,
+- a large library of chart types,
+- role-based access control,
+- caching to keep dashboards responsive as query volume grew.
 
-## What broke when they scaled
+What made it stand out from most internal tools was that its problem was common to almost every data-driven company, not specific to Airbnb: self-service exploration and dashboards for a large group of people who know SQL but aren't necessarily engineers.
 
-A BI tool that can run arbitrary SQL against the warehouse will, at company scale, become a denial-of-service engine aimed at your most expensive cluster. Dashboards refresh on open; twenty people opening the same "company pulse" chart is twenty identical heavy queries unless you cache by query fingerprint and honor a cache timeout that product owners understand. Airbnb's evolution of Superset (and every serious deployment since) had to add async query execution, result caching, and limits so an exploratory GROUP BY on a fact table could not crowd out ETL.
+## From internal tool to Apache project
 
-The semantic layer also decays. Metrics defined in the tool drift from metrics defined in the warehouse or in Minerva-style systems. Chart builders save SQL that hard-codes a join "just this once." Role-based access that is coarse (viewer vs admin) is insufficient once datasets include PII or financials; row-level rules and database impersonation become mandatory, and they are easy to get wrong when the SQLAlchemy dialect layer sits between the user and five warehouse types.
+Airbnb open-sourced Superset. It entered the Apache Incubator in 2017, and became a top-level Apache Software Foundation project in 2021.
 
-Open-sourcing changed the failure mode from "Airbnb's fork" to "Apache governance plus a thousand deployments." That is a feature for longevity and a cost for focus: connectors, chart types, and security patches now serve airlines, banks, and startups, not only a marketplace.
+That change in governance mattered. Instead of one company's roadmap deciding the tool's direction, a wider community of contributors and committers, from companies well beyond Airbnb, took over its evolution, review process and release schedule.
 
-## A smaller-team version of the same idea
+Airflow had followed the same path a few years earlier. It reflects a recurring pattern in Airbnb's data infrastructure: internal tools built to solve a real, unglamorous operational problem tend to generalize well, because the problem itself (scheduling pipelines, exploring data, visualizing metrics) isn't specific to any one business.
 
-Give analysts one place to save charts against *named* datasets, not a zoo of CSV exports. Cache the five dashboards leadership actually opens. Put warehouse query tags and a statement timeout on the service account. If you already have metric definitions elsewhere, do not let the BI tool become a second, conflicting dictionary: connect it to those definitions or accept that exploration stays exploratory. Graduate to Apache Superset or a vendor when you need RBAC, a chart library, and a community more than a notebook gallery.
+## What broke as they scaled
 
-## What you can borrow
+**A BI tool that runs arbitrary SQL becomes a denial-of-service attack on your most expensive cluster.**
 
-- A tool built to scratch a real, specific internal itch (not designed top-down as a platform) is often a better foundation than something architected in the abstract, because every early feature is grounded in an actual use case.
-- A semantic layer that decouples "what a metric means" from "how to visualize it" lets non-engineers explore data safely without regenerating the same governance problems ad hoc SQL creates.
-- If your internal tool solves a genuinely common problem, consider whether open sourcing it is a lower-cost way to get a broader contributor base than growing your own team to build every feature yourselves.
-- Expect a name to need to change; trademark conflicts are common enough for popular open source projects that it's worth not getting attached to the first name you pick.
-- Self-service tooling only reduces bottlenecks if it's actually faster than the workaround (SQL scripts or a licensed BI seat) so invest in making the common case fast before adding breadth of features.
+Dashboards refresh when opened. Twenty people opening the same "company pulse" chart means twenty identical heavy queries, unless you cache by query fingerprint, with a cache timeout product owners understand.
+
+Airbnb's version of Superset (and every serious deployment since) had to add:
+
+- asynchronous query execution,
+- result caching,
+- limits, so an exploratory GROUP BY on a huge fact table couldn't crowd out ETL jobs.
+
+**The semantic layer decays.**
+
+- Metrics defined in the BI tool drift away from metrics defined in the warehouse, or in Minerva-style systems.
+- Chart builders save SQL that hard-codes a join "just this once".
+- Coarse roles (viewer versus admin) aren't enough once datasets contain personal or financial data. Row-level rules and database impersonation become mandatory, and they're easy to get wrong when a SQLAlchemy dialect layer sits between the user and five kinds of warehouse.
+
+**Open-sourcing changed the failure mode**, from "Airbnb's fork" to "Apache governance plus a thousand deployments". That's good for longevity, and costly for focus: connectors, chart types and security patches now serve airlines, banks and startups, not just a marketplace.
+
+## The same idea for a smaller team
+
+- Give analysts one place to save charts against **named datasets**, not a zoo of CSV exports.
+- Cache the five dashboards leadership actually opens.
+- Put warehouse query tags and a statement timeout on the tool's service account.
+- If your metric definitions already live somewhere else, don't let the BI tool become a second, conflicting dictionary. Connect it to those definitions, or accept that exploration stays exploratory.
+
+Move to Apache Superset or a vendor when you need access control, a chart library and a community more than a gallery of notebooks.
+
+## What to take away
+
+- A tool built to scratch a real, specific internal itch is often a better foundation than one designed top-down as a platform, because every early feature comes from an actual use case.
+- A semantic layer that separates "what a metric means" from "how to chart it" lets non-engineers explore data safely, without recreating the governance problems of ad hoc SQL.
+- If your internal tool solves a genuinely common problem, open-sourcing it may be a cheaper way to get contributors than growing your own team to build every feature.
+- Expect to rename it. Trademark conflicts are common for popular open-source projects, so don't get attached to the first name.
+- Self-service tools only remove bottlenecks if they're faster than the workaround (SQL scripts, or a licensed BI seat). Make the common case fast before adding breadth.

@@ -19,29 +19,65 @@ sources:
     url: "https://clickhouse.com/docs/en/architecture/cluster-deployment"
 ---
 
-A single ClickHouse node is already a column scanner. A cluster is a set of shards (each often a replica pair) plus the Distributed table engine that knows how to insert to a shard and how to run a `SELECT` as a DAG of remote reads. The coordinator parses SQL, rewrites it, ships subqueries, and merges. This is why `GROUP BY` at planetary scale works, and why a JOIN of two huge tables without a plan can concentrate a petabyte on one node and die.
+A single ClickHouse node is already a fast column scanner. A **cluster** adds two things:
 
-## Sharding key vs random
+- a set of **shards** (each often a pair of replicas),
+- the **Distributed** table engine, which knows how to insert into a shard, and how to run a `SELECT` as a graph of remote reads.
 
-Inserts into a Distributed table can be random (load spread, painful for local JOINs) or by a sharding key (users from the same id land together). Analytics that always filter by tenant want tenant-aligned shards. Analytics that scan everything want even bytes. You cannot have both perfectly. Replicas inside a shard give HA and extra read capacity; they are not extra shards.
+The **coordinator** node parses the SQL, rewrites it, sends sub-queries to the shards, and merges the results.
 
-`internal_replication` and who you insert to (local table vs Distributed) are how you avoid duplicate rows. Double-insert to both replicas yourself and you will count twice after a merge of mistakes.
+That's why `GROUP BY` at planetary scale works. It's also why a JOIN of two huge tables, with no plan, can pile a petabyte onto one node, and kill it.
 
-## Query stages and the memory cliff
+## Sharding key versus random
 
-ClickHouse may push aggregation to shards (each shard aggregates locally) then merge. That is the good path. `GLOBAL JOIN` and some IN subqueries pull a set to every node: fine for a small dimension table, lethal for a fact table. The coordinator can also become the bottleneck if every shard sends a huge unsorted stream.
+Inserts into a Distributed table can be spread in two ways:
 
-Settings (`max_memory_usage`, `max_bytes_before_external_group_by`) are not optional at cluster scale. Default unlimited is a cluster-killer. Circuit breakers belong in a proxy if many users share the cluster.
+- **Randomly**: load spreads evenly, but local JOINs become painful.
+- **By a sharding key**: rows with the same ID land on the same shard.
 
-## Failure modes of distributed SQL
+Analytics that always filter by tenant want shards aligned to tenants. Analytics that scan everything want an even spread of bytes. You can't have both perfectly.
 
-The concrete failure is a node that is slow (disk, compaction), so the whole query waits on the tail, and the user retries, doubling load. Mid-size steal: hedged requests where appropriate, isolate bad replicas, and hedge less on mutations.
+**Replicas inside a shard** give high availability and extra read capacity. They aren't extra shards.
 
-Operational gotcha: schema drift. A column added on 5 of 6 shards. Queries fail weirdly. Manage DDL with `ON CLUSTER` and check. Another is using Distributed for tiny lookups in a hot API. You will pay coordinator latency forever; use a local table or a KV. ZooKeeper/Keeper is in the replica path; if it is sick, replication lags and Distributed reads may hit stale replicas depending on settings. `load_balancing` and `max_replica_delay` exist. Network: a cross-AZ cluster with a verbose query will cost more in egress than in EC2. Place shards with data locality in mind. Steal the scatter-gather mental model: always ask what is shipped where. Explain a query on the cluster, not only on localhost. If you need consistent exactly-once ingest, the Distributed async insert path plus Keeper is a design review, not a default. Test a kill of one shard mid-query. The error should be loud. Silent partial results are worse than a failure. Prefer `insert_distributed_sync` when a pipeline cannot tolerate "queued on the Distributed table and gone." Async inserts look fast until a node dies holding the queue. Document which tables are sync and which are best-effort, the same way you would document a message bus ack mode.
+Setting `internal_replication`, and choosing whether you insert into the local table or the Distributed one, is how you avoid duplicate rows. If you insert into both replicas yourself, you'll count everything twice.
 
-## What you can borrow
+## Query stages, and the memory cliff
 
-- Pick a sharding key for the JOINs you need, or accept random shards and no local joins.
-- Push aggregation to shards; never GLOBAL JOIN two fact tables.
-- Cap memory per query at the gateway; one coordinator OOM is a full outage.
-- Keep schemas in lockstep with `ON CLUSTER` and replica delay limits.
+**The good path:** ClickHouse pushes aggregation down to the shards. Each shard aggregates locally, then the coordinator merges the results.
+
+**The dangerous path:** `GLOBAL JOIN`, and some `IN` sub-queries, send a whole set to every node. That's fine for a small dimension table, and lethal for a fact table.
+
+The coordinator itself can also become the bottleneck, if every shard sends it a huge, unsorted stream.
+
+At cluster scale, memory settings (`max_memory_usage`, `max_bytes_before_external_group_by`) aren't optional. The default of "unlimited" is a cluster-killer. If many users share the cluster, put circuit breakers in a proxy.
+
+## How distributed SQL goes wrong
+
+**The slow tail.** One node is slow (a bad disk, or compaction), so the whole query waits on it. The user retries, and doubles the load.
+
+The fix: use hedged requests where it makes sense, isolate bad replicas, and hedge less for anything that changes data.
+
+**Schema drift.** A column gets added on 5 of 6 shards, and queries fail in strange ways. Manage schema changes with `ON CLUSTER`, and check they landed everywhere.
+
+**Using Distributed for tiny lookups in a hot API.** You'll pay coordinator latency forever. Use a local table, or a key-value store.
+
+**Stale replicas.** ZooKeeper or ClickHouse Keeper is in the replication path. If it's unhealthy, replication lags, and Distributed reads may hit stale replicas, depending on settings. `load_balancing` and `max_replica_delay` exist for this.
+
+**Network cost.** In a cluster spread across availability zones, a chatty query can cost more in data transfer than in compute. Place shards with data locality in mind.
+
+**Async inserts that vanish.** If you need exactly-once ingestion, the Distributed async insert path plus Keeper needs a design review, not defaults. Prefer `insert_distributed_sync` when a pipeline can't tolerate data "queued on the Distributed table, then gone". Async inserts look fast, until a node dies holding the queue.
+
+Document which tables are synchronous and which are best-effort, just as you'd document a message bus's acknowledgement mode.
+
+Some habits worth borrowing:
+
+- Use the **scatter-gather** mental model. Always ask what's being shipped where.
+- Run EXPLAIN for a query **on the cluster**, not just on localhost.
+- Kill one shard in the middle of a query as a test. The error should be loud. Silent partial results are worse than a failure.
+
+## What to take away
+
+- Choose a sharding key for the JOINs you need, or accept random shards and give up local joins.
+- Push aggregation down to the shards. Never `GLOBAL JOIN` two fact tables.
+- Cap memory per query at the gateway. One coordinator running out of memory is a full outage.
+- Keep schemas in lockstep with `ON CLUSTER`, and set limits on replica delay.

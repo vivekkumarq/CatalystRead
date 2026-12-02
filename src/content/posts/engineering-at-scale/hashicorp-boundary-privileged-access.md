@@ -19,29 +19,89 @@ sources:
     url: "https://www.hashicorp.com/blog"
 ---
 
-The classic privileged-access design is a bastion host, a shared SSH key in a password manager, and a security questionnaire that asks whether you rotate it. The bastion becomes a hotel for credentials: everyone who ever needed production has a way in, network policies treat the jump box as trusted, and session logs, if they exist, are shell history on a box that attackers would love to own. HashiCorp Boundary was built as a broker, not a hotel. Users authenticate to a control plane, get authorization to a target, and workers stitch a session that does not require the user's laptop to hold the target's long-lived key.
+The classic design for privileged access is:
+
+- a **bastion host** (a "jump box"),
+- a **shared SSH key** in a password manager,
+- a security questionnaire asking whether you rotate it.
+
+The bastion becomes a **hotel for credentials**:
+
+- Everyone who ever needed production has a way in.
+- Network policies treat the jump box as trusted.
+- Session logs, if they exist at all, are shell history on a box attackers would love to own.
+
+**HashiCorp Boundary** was built as a **broker**, not a hotel.
+
+1. Users **authenticate** to a control plane.
+2. They get **authorization** for a specific **target**.
+3. **Workers** stitch together a **session**, without the user's laptop ever holding the target's long-lived key.
 
 ## Controllers, workers, targets
 
-Boundary splits control and data. Controllers store identity, grants, and target catalogs; they are the policy brain. Workers are the points that can actually reach private networks. A user never needs a VPN full of routes to every VPC if a worker already lives there. The session is the unit: it starts, it is recorded or not according to policy, and it ends. Credentials can be injected from Vault for the duration of the session rather than copied into the engineer's agent.
+Boundary splits **control** from **data**.
 
-That model maps onto the identity story Vault already tells. A human is an OIDC subject, not an SSH user cloned onto fifty boxes. Host catalogs can come from cloud APIs so the target list is not a wiki of IPs. The alternative: updating a bastion's `authorized_keys` on every join and leave: is why jump boxes rot.
+- **Controllers** store identity, grants and catalogues of targets. They're the **policy brain**.
+- **Workers** are the points that can actually reach private networks.
+
+A user doesn't need a VPN full of routes into every VPC, if a worker already lives there.
+
+**The session is the unit.** It starts, it's recorded (or not) according to policy, and it ends.
+
+**Credentials can be injected** from **Vault**, for the duration of the session only, instead of being copied into the engineer's SSH agent.
+
+That maps neatly onto the identity story Vault already tells:
+
+- A human is an **OIDC subject**, not an SSH user cloned onto fifty boxes.
+- **Host catalogues** can come from cloud APIs, so the list of targets isn't a wiki of IP addresses.
+
+The alternative (updating a bastion's `authorized_keys` every time someone joins or leaves) is exactly why jump boxes rot.
 
 ## Just-in-time beats standing privilege
 
-Standing access is convenient until it is a breach narrative. Boundary's useful default is that access is a request that can be time-bounded, role-scoped, and revoked by deleting a grant rather than hunting keys. Protocol-aware proxies for SSH, RDP, and database protocols exist because "open a TCP tunnel and hope" is how you accidentally expose Redis to the same path as the app.
+**Standing access** is convenient, until it's the centre of a breach story.
 
-The product is also a reaction to service meshes and zero-trust marketing: most companies still have break-glass SSH, still have contractors, still have a data store that is not on the mesh. A PAM layer that speaks those protocols is more honest than a slide that says "no SSH."
+Boundary's useful default is that **access is a request**:
 
-## Failure modes of brokers that replace bastions
+- **time-bounded**,
+- **role-scoped**,
+- **revoked** by deleting a grant, not by hunting down keys.
 
-The concrete failure is a worker that is a wide-open network path with weak controller auth, which is a bastion with extra YAML. Another is injecting static credentials from Vault once and then leaving them in the session for days because max TTL was set to "please stop paging me." Mid-size steal: short sessions, workers in each isolation domain, and controllers that are not reachable from the public internet without SSO.
+**Protocol-aware proxies** for SSH, RDP and database protocols exist because "open a TCP tunnel and hope" is how you accidentally expose Redis on the same path as the app.
 
-Operational gotcha: if session recording is on, you now store secrets that appeared on screen. Treat recordings as sensitive data, with retention and access control, not as a debug tape in an open bucket. If recording is off, you cannot answer "who dropped that table." Pick per target. DNS and target address drift will start sessions at the wrong host if catalogs are static; automate host discovery or you will rebuild the wiki. Do not share a single worker between PCI and toy environments because it was cheaper. The broker inherits every network it can route to. Test the deny path: a user who should not reach prod should fail before a TCP handshake, not after a successful SSH as a shared `ubuntu` account that Boundary merely forwarded.
+**It's also a dose of honesty.** Boundary is also a reaction to service-mesh and zero-trust marketing. Most companies still have:
 
-## What you can borrow
+- break-glass SSH,
+- contractors,
+- a data store that isn't on the mesh.
 
-- Broker sessions through an identity-aware control plane instead of distributing standing SSH keys to humans.
-- Put workers in the networks that hold targets; do not haul every private route onto every laptop.
-- Inject short-lived credentials for the session rather than teaching engineers to paste passwords.
-- Treat session recordings as a regulated store, or accept that without them you cannot reconstruct privileged actions.
+A privileged-access layer that speaks those protocols is more honest than a slide that says "no SSH".
+
+## How brokers that replace bastions go wrong
+
+**A wide-open worker.** A worker that's a wide-open network path, with weak controller authentication, is just a bastion with extra YAML.
+
+**Long-lived injected credentials.** Static credentials are injected from Vault once, then left in the session for days, because the maximum TTL was set to "please stop paging me".
+
+The fix:
+
+- **short sessions**,
+- **workers in each isolation domain**,
+- **controllers not reachable from the public internet** without SSO.
+
+**Recordings capture secrets.** If session recording is on, you're now storing any secrets that appeared on screen. Treat recordings as **sensitive data**, with retention and access control, not a debug tape in an open bucket.
+
+**Turning recording off.** If recording is off, you can't answer "who dropped that table?" Decide per target.
+
+**Stale target addresses.** If catalogues are static, DNS and address drift will start sessions on the **wrong host**. Automate host discovery, or you'll rebuild the wiki.
+
+**One worker for every environment.** Don't share one worker between PCI and toy environments because it was cheaper. The broker inherits every network it can route to.
+
+**An untested deny path.** Test the **deny** path. A user who shouldn't reach production should fail **before** a TCP handshake. Not after a successful SSH login as a shared `ubuntu` account that Boundary merely forwarded.
+
+## What to take away
+
+- Broker sessions through an identity-aware control plane, instead of handing out standing SSH keys to humans.
+- Put workers inside the networks that hold the targets. Don't haul every private route onto every laptop.
+- Inject short-lived credentials for each session, instead of teaching engineers to paste passwords.
+- Treat session recordings as a regulated store, or accept that without them you can't reconstruct privileged actions.

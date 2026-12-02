@@ -19,28 +19,63 @@ sources:
     url: "https://developer.apple.com/documentation/metal/"
 ---
 
-Intel Macs had a CPU with its DRAM and a GPU with a framebuffer you copied into. Apple Silicon (M1 and successors) puts high-performance cores, efficiency cores, GPU, and Neural Engine on a *unified memory* architecture: one pool, one coherency story, no PCIe copy of a 4K frame just to filter it. Apple's developer sessions and Metal docs emphasize storage modes (`shared`, `private`, `memoryless`) because the old "upload to GPU" instinct can now waste bandwidth or, worse, force extra copies the hardware did not need. For apps, this is the biggest architecture change since the Intel transition: the same megabytes are visible to `vDSP`, Metal, and Core ML, if you do not fight the memory model.
+Intel Macs had a CPU with its own DRAM, and a GPU with a framebuffer you **copied** data into.
 
-## Shared does not mean free
+**Apple Silicon** (M1 and later) puts high-performance cores, efficiency cores, the GPU and the Neural Engine on a **unified memory** architecture:
 
-Unified memory raises the ceiling and the confusion. A `MTLBuffer` in shared mode is CPU-writable and GPU-readable with coherence rules you must still respect (encode a blit or wait on a command buffer before the CPU reads GPU output). Treating shared buffers like malloc without synchronization is a race, not a simplification. Private GPU-only resources remain faster for purely GPU data because they can live in layouts the CPU never touches. Memoryless render targets on Apple GPUs exist because tile memory can hold a depth buffer that never lands in DRAM. A win that disappears if you "helpfully" copy it out.
+- one pool of memory,
+- one set of coherency rules,
+- no copying a 4K frame across PCIe just to filter it.
 
-Bandwidth is still finite. Unified does not mean infinite HBM. A 16 GB MacBook Air is sharing that pool among display compositor, browser tabs, and your model. Memory-mapping a huge file and expecting the GPU to page it kindly will jet-wash the working set. Apple's instruments (Metal System Trace, counters) are how you see whether you are bound on memory bandwidth vs. ALU.
+Apple's developer sessions and Metal docs emphasize **storage modes** (`shared`, `private`, `memoryless`), because the old "upload it to the GPU" instinct can now waste bandwidth, or worse, force extra copies the hardware never needed.
 
-## Porting, Rosetta, and the apps that still copy
+For apps, this is the biggest architecture change since the Intel transition. The same megabytes are visible to `vDSP`, Metal and Core ML, as long as you don't fight the memory model.
 
-Rosetta 2 made the CPU transition gentle; it did nothing for apps that still staged OpenGL-era copies. Native arm64 + Metal is where unified memory pays. Creative apps that rebuilt their pipeline around zero-copy IOSurface and Metal shared textures saw real battery and export-time wins. Apps that kept a "staging texture on GPU, memcpy from a CPU bitmap" left performance on the table and burned energy on laptops without fans.
+## Shared doesn't mean free
 
-For on-device models, Core ML's ANE and GPU backends sit on the same fabric, which is why a large language or diffusion model on M-series parts is a memory-resident problem first. Quantization is as much about fitting the unified pool as about math. iPhone and Mac share the architecture idea with different pool sizes; an iPad Pro is not a Mac Studio.
+Unified memory raises the ceiling, and the confusion.
 
-The steal on any SoC with UMA (not only Apple) is: design algorithms so producers and consumers share buffers with explicit handoff, measure bandwidth, and stop copying "because that's how dGPUs worked." Apple Silicon made the wrong copy obvious in Instruments.
+**Shared buffers still need synchronization.** A `MTLBuffer` in shared mode is writable by the CPU and readable by the GPU, but there are still coherence rules to respect. Encode a blit, or wait on a command buffer, before the CPU reads the GPU's output. Treating shared buffers like plain `malloc` without synchronization is a race condition, not a simplification.
 
-Quality-of-service and core allocation still matter. A Metal-heavy export job that ignores efficiency cores vs. performance cores can either steal interactive UI or run slower than expected if it fights the scheduler. Use the concurrency APIs Apple documents for "this is user-initiated" versus "this is background maintenance," and cap concurrent GPU-heavy tasks. Unified memory does not mean unlimited concurrent writers to the same pool.
+**Private is still faster for GPU-only data.** GPU-only resources can use memory layouts the CPU never touches.
 
-## What you can borrow
+**Memoryless render targets** exist because Apple GPUs can keep, say, a depth buffer in on-chip tile memory, so it never lands in DRAM at all. That win disappears if you "helpfully" copy it out.
 
-- Prefer zero-copy shared buffers with explicit CPU/GPU handoff over upload/download pairs.
-- Keep GPU-private resources when the CPU never needs the bytes; shared is not always faster.
-- Budget the unified pool as a single scarce resource (UI + compute + models).
-- Profile bandwidth on battery-constrained devices; UMA does not cancel thermals.
-- Delete leftover discrete-GPU staging copies after a platform transition. They quietly dominate frame time.
+**Bandwidth is still finite.** Unified doesn't mean infinite high-bandwidth memory. A 16 GB MacBook Air shares that one pool between the display compositor, browser tabs and your model.
+
+Memory-mapping a huge file and expecting the GPU to page it in kindly will blow away the working set.
+
+Apple's Instruments tools (Metal System Trace, performance counters) are how you see whether you're limited by memory bandwidth or by compute.
+
+## Porting, Rosetta, and apps that still copy
+
+**Rosetta 2** made the CPU transition gentle. It did nothing for apps that still performed OpenGL-era staging copies.
+
+Native arm64 code plus Metal is where unified memory pays off.
+
+- Creative apps that rebuilt their pipelines around zero-copy IOSurface and Metal shared textures saw real gains in battery life and export time.
+- Apps that kept the "staging texture on the GPU, `memcpy` from a CPU bitmap" pattern left performance on the table, and burned energy on fanless laptops.
+
+**On-device models** live on the same memory fabric. Core ML's Neural Engine and GPU backends share it, which is why running a large language or diffusion model on M-series chips is first of all a **fitting-in-memory** problem. Quantization is as much about fitting the unified pool as about the maths.
+
+iPhones and Macs share the same architecture idea with different pool sizes. An iPad Pro is not a Mac Studio.
+
+The lesson applies to **any** chip with unified memory, not just Apple's:
+
+- Design algorithms so producers and consumers share buffers, with explicit hand-offs.
+- Measure bandwidth.
+- Stop copying "because that's how discrete GPUs worked".
+
+Apple Silicon just made the unnecessary copy obvious in Instruments.
+
+**Scheduling still matters.** Quality-of-service and core allocation matter too. A Metal-heavy export job that ignores the difference between efficiency and performance cores can either steal from the interactive UI, or run slower than expected because it fights the scheduler.
+
+Use the concurrency APIs Apple documents to mark work as "user-initiated" versus "background maintenance", and cap how many GPU-heavy tasks run at once. Unified memory doesn't mean unlimited concurrent writers to the same pool.
+
+## What to take away
+
+- Prefer zero-copy shared buffers, with an explicit CPU-to-GPU hand-off, over upload and download pairs.
+- Keep resources GPU-private when the CPU never needs the bytes. Shared isn't always faster.
+- Budget the unified pool as one scarce resource, shared by the UI, compute and models.
+- Profile bandwidth on battery-powered devices. Unified memory doesn't cancel out thermal limits.
+- After a platform transition, delete leftover staging copies from the discrete-GPU era. They quietly dominate frame time.

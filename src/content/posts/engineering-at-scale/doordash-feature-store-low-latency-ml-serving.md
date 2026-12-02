@@ -12,15 +12,41 @@ tags:
   - Data Infrastructure
 ---
 
-Every machine learning model DoorDash runs in production (estimating delivery time, ranking search results, detecting fraud, optimizing dispatch) depends on features: numerical or categorical signals like a Dasher's recent acceptance rate, a merchant's average prep time, or a customer's order history. The hard part isn't training a model with good features; it's serving the exact same features, computed the exact same way, at low latency, in production, at the moment a prediction is actually needed. DoorDash built a feature store specifically to solve that gap, since without it, teams tend to reimplement feature computation logic independently for training and serving, and those two implementations quietly drift apart over time.
+Every machine-learning model DoorDash runs in production depends on **features**: estimating delivery time, ranking search results, detecting fraud, optimizing dispatch.
 
-## Training-serving skew is the problem no one notices until it hurts
+Features are numeric or categorical signals, like:
 
-A classic failure mode in applied machine learning is training-serving skew: a feature is computed one way from historical data during model training (perhaps a nightly batch job joining several tables) and computed a subtly different way at inference time, perhaps by a different service reading live data with different edge-case handling. The model performs well in offline evaluation but degrades in production, and diagnosing why becomes a scavenger hunt through two independent codepaths that were supposed to compute the same thing. A feature store addresses this directly by giving both training and serving a single definition of each feature, computed once and read from consistently by both paths.
+- a Dasher's recent acceptance rate,
+- a merchant's average prep time,
+- a customer's order history.
+
+The hard part isn't training a model with good features. It's **serving exactly the same features, computed exactly the same way**, at low latency, in production, at the moment a prediction is needed.
+
+DoorDash built a **feature store** to close that gap. Without one, teams tend to reimplement feature logic separately for training and for serving, and the two versions quietly drift apart.
+
+## Training-serving skew: the problem nobody notices until it hurts
+
+A classic failure in applied machine learning is **training-serving skew**:
+
+- During **training**, a feature is computed one way from historical data, perhaps by a nightly batch job joining several tables.
+- At **inference** time, it's computed a subtly different way, perhaps by another service reading live data with different edge-case handling.
+
+The model performs well in offline evaluation, then degrades in production. Finding out why becomes a scavenger hunt through two independent code paths that were *supposed* to compute the same thing.
+
+A feature store fixes this directly. Both training and serving use **one definition** of each feature, computed once and read consistently by both paths.
 
 ## Two speeds, one source of truth
 
-DoorDash's feature infrastructure needs to serve two very different consumption patterns well. Some features are slow-changing and can be precomputed in batch (a merchant's average rating over the last month, for instance) while others need to reflect near-real-time state, like a Dasher's current location or how many orders are currently active in a market. The feature store architecture typically layers an online store, backed by a low-latency key-value system for serving fresh feature values at prediction time, on top of an offline store used for training, with a shared pipeline responsible for keeping both in sync from the same underlying event and data sources.
+DoorDash's feature infrastructure has to serve two very different patterns well:
+
+- **Slow-changing features** can be precomputed in batch, like a merchant's average rating over the last month.
+- **Near-real-time features** must reflect current state, like a Dasher's location, or how many orders are active in a market right now.
+
+The usual architecture:
+
+- an **offline store**, used for training,
+- an **online store**, backed by a low-latency key-value system, serving fresh values at prediction time,
+- a **shared pipeline** that keeps both in sync, from the same underlying events and data.
 
 ```text
 Raw events / tables
@@ -33,27 +59,54 @@ Raw events / tables
 
 ## Latency budgets shape the whole design
 
-Because predictions like dispatch assignment or fraud scoring happen inline in a user-facing or time-sensitive flow, feature retrieval at serving time has to fit inside a tight latency budget alongside everything else the request needs to do. This pushed DoorDash's feature store toward aggressive caching, precomputation wherever a feature doesn't strictly need to be real-time, and careful indexing of the online store so that fetching dozens of features for a single prediction request doesn't itself become the bottleneck in an otherwise fast system.
+Predictions like dispatch assignment or fraud scoring happen **inline**, in a user-facing or time-sensitive flow. So fetching features at serving time has to fit into a tight latency budget, alongside everything else the request does.
+
+That pushed DoorDash's feature store towards:
+
+- aggressive **caching**,
+- **precomputing** wherever a feature doesn't strictly need to be real-time,
+- careful **indexing** of the online store, so fetching dozens of features for one prediction doesn't become the bottleneck in an otherwise fast system.
 
 ## Making features reusable across teams
 
-Beyond consistency and latency, a feature store pays off organizationally: once a feature like "Dasher's rolling acceptance rate" exists in the store, any team building a new model can reuse it rather than rebuilding the same computation from scratch, which both saves engineering effort and reduces the number of subtly different versions of the same underlying signal floating around the company's models.
+A feature store also pays off **organizationally**.
 
-## What broke when they scaled
+Once a feature like "Dasher's rolling acceptance rate" exists in the store, any team building a new model can reuse it, instead of rebuilding the same computation.
 
-Training-serving skew is the quiet killer: the model learned `merchant_avg_prep_30d` from the warehouse; production computes a slightly different window, or misses a timezone, and dispatch quality falls while dashboards still show "model AUC is fine." DoorDash's feature-store writing stresses a single definition materialized at two speeds (batch to offline training tables, streaming or request-time lookup to an online KV) so names match.
+That saves engineering effort, and cuts down the number of subtly different versions of the same signal floating around the company's models.
 
-Online serving has a latency budget inside search and dispatch (milliseconds). If the store is "just Cassandra with a cache," a miss pattern during dinner becomes an SLO breach. Features that require joins at request time do not belong in the hot path; they belong precomputed. Point-in-time correctness for training (no leakage from the future) is another scaling footgun: naive dumps of current feature values into historical labels invent performance.
+## What broke as they scaled
 
-Reuse across teams only works with ownership. A `user_cancel_rate` without a grain and an owner will be forked.
+**Training-serving skew is the quiet killer.** The model learned `merchant_avg_prep_30d` from the warehouse. Production computes a slightly different window, or misses a timezone. Dispatch quality falls, while dashboards still say "model AUC is fine".
 
-## A smaller-team version of the same idea
+DoorDash's feature-store writing stresses **one definition, materialized at two speeds**:
 
-A YAML list of features, a Spark/SQL job that writes parquet for training, and Redis for the ten features the live model needs. Log feature vectors with predictions. Join training labels using timestamps that would have been available at serve time. Do not build Feast-on-Kubernetes until that logging exists.
+- batch, into offline training tables,
+- streaming or request-time lookups, into an online key-value store,
 
-## What you can borrow
+so the names, and the meaning, match.
 
-- Treat training-serving skew as a design problem to eliminate, not a bug to debug after the fact. One definition per feature, used by both paths.
-- Split features into batch-friendly and real-time tiers, and only pay the cost of true low-latency computation for the features that actually need it.
-- Budget feature retrieval latency explicitly if predictions happen inline in a user-facing flow; it's easy for feature lookups to quietly dominate response time.
-- Make features a shared, reusable asset across teams rather than letting each model reimplement its own version of common signals.
+**Online serving has a millisecond budget** inside search and dispatch. If the store is "just Cassandra with a cache", a pattern of cache misses during dinner becomes a service-level breach.
+
+Features that need joins at request time don't belong in the hot path. They belong **precomputed**.
+
+**Point-in-time correctness** is another trap. Training must not leak information from the future. Naively dumping *current* feature values next to *historical* labels invents performance that isn't real.
+
+**Reuse only works with ownership.** A `user_cancel_rate` with no defined grain, and no owner, will get forked.
+
+## The same idea for a smaller team
+
+- A YAML list of features.
+- A Spark or SQL job that writes Parquet for training.
+- Redis for the ten features the live model actually needs.
+- Log the feature vectors alongside each prediction.
+- Join training labels using timestamps that would really have been available at serving time.
+
+Don't build Feast on Kubernetes until that logging exists.
+
+## What to take away
+
+- Treat training-serving skew as a design problem to eliminate, not a bug to chase afterwards. One definition per feature, used by both paths.
+- Split features into batch-friendly and real-time tiers, and only pay for true low-latency computation where it's actually needed.
+- Budget feature-retrieval latency explicitly when predictions happen inline in a user-facing flow. Feature lookups can quietly dominate response time.
+- Make features a shared, reusable asset across teams, instead of letting each model reimplement its own version of common signals.

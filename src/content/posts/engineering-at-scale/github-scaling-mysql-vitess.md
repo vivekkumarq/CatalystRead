@@ -20,45 +20,105 @@ sources:
     url: "https://vitess.io"
 ---
 
-GitHub's core metadata (repositories, issues, pull requests, users, permissions) has lived in MySQL since the beginning. For a long time, the standard scaling playbook worked fine: a beefier primary, a pile of read replicas, careful query tuning, and partitioning the schema across a handful of functionally separated clusters. But that playbook has a ceiling. A single MySQL primary can only take so many writes per second no matter how much hardware you throw at it, and GitHub's write volume (driven by an ever-growing base of repositories, actions runs, and API traffic) was heading toward that ceiling on some of its busiest tables.
+GitHub's core metadata (repositories, issues, pull requests, users, permissions) has lived in **MySQL** since the beginning.
 
-The traditional next step, application-level sharding, means teaching every service how to route to the right shard, handling resharding by hand, and living with that complexity forever. GitHub instead adopted Vitess, the database clustering system originally built at YouTube to solve exactly this problem, and later donated to the Cloud Native Computing Foundation.
+For a long time, the standard scaling playbook worked fine:
+
+- a beefier primary,
+- a pile of read replicas,
+- careful query tuning,
+- splitting the schema across a handful of clusters by function.
+
+But that playbook has a **ceiling**. A single MySQL primary can only take so many writes per second, however much hardware you throw at it.
+
+GitHub's write volume, driven by an ever-growing number of repositories, Actions runs and API traffic, was heading towards that ceiling on some of its busiest tables.
+
+The traditional next step, **application-level sharding**, means:
+
+- teaching every service how to route to the right shard,
+- resharding by hand,
+- living with that complexity forever.
+
+Instead, GitHub adopted **Vitess**: the database clustering system originally built at YouTube for exactly this problem, and later donated to the Cloud Native Computing Foundation.
 
 ## What Vitess actually changes
 
-Vitess sits between the application and a fleet of MySQL instances and presents them as if they were a single logical database, speaking the MySQL protocol so existing application code mostly keeps working unmodified. Underneath, it handles:
+Vitess sits **between the application and a fleet of MySQL instances**, and presents them as if they were **one logical database**.
 
-- **Sharding**: splitting a large table's rows across many smaller MySQL instances by a shard key, so no single primary has to absorb all the writes.
-- **Connection pooling and query routing**: a proxy layer (`vtgate`) that routes each query to the correct shard or shards, and aggregates results when a query spans more than one.
-- **Online, low-downtime resharding**: splitting or merging shards while the system stays live, which matters enormously for a company that cannot take a maintenance window against a globally used product.
-- **Topology management**: a consistent view (`vttablet`, `vtctld`) of which MySQL instances are primaries, replicas, and their health, automating failover.
+It speaks the MySQL protocol, so existing application code mostly keeps working unchanged. Underneath, it handles:
 
-For GitHub, the appeal wasn't just capacity. It was that Vitess is deliberately designed to make resharding a routine, low-risk operation instead of a once-a-decade fire drill.
+- **Sharding**: splitting a large table's rows across many smaller MySQL instances by a **shard key**, so no single primary has to absorb all the writes.
+- **Connection pooling and query routing**: a proxy layer (`vtgate`) sends each query to the right shard or shards, and combines results when a query spans more than one.
+- **Online resharding, with little downtime**: splitting or merging shards while the system stays live. That matters enormously for a company that can't take a maintenance window on a globally used product.
+- **Topology management**: a consistent view (`vttablet`, `vtctld`) of which MySQL instances are primaries and replicas, and their health, with automated failover.
+
+For GitHub, the appeal wasn't just capacity. Vitess is deliberately designed to make **resharding a routine, low-risk operation**, instead of a once-a-decade fire drill.
 
 ## Migrating without stopping the world
 
-Moving a live, business-critical database under a system like Vitess is itself a scaling problem. GitHub's approach followed a pattern common to large MySQL-to-Vitess migrations industry-wide: stand up Vitess alongside the existing clusters, use its replication machinery to keep shards in sync with the legacy primary, cut read traffic over table by table or cluster by cluster, validate consistency, and only then cut over writes, all while keeping a fast rollback path available at every step. The incremental nature matters as much as the destination: at GitHub's scale, a database cutover with no rollback plan is not an acceptable risk, no matter how well-tested the new system is.
+Moving a live, business-critical database under Vitess is itself a scaling problem.
 
-## Why not just shard by hand
+GitHub followed a pattern common to large MySQL-to-Vitess migrations:
 
-Application-level sharding is tempting because it requires no new infrastructure. You just add a routing function in your data-access layer. But every team that owns a query now has to be shard-aware, resharding means rewriting that routing logic and doing a slow, risky data migration, and cross-shard joins or transactions become bespoke application code. Vitess pushes that complexity down into infrastructure that a dedicated database-infrastructure team can own and improve centrally, so product engineers keep writing what looks like ordinary SQL against what looks like an ordinary MySQL server.
+1. Stand up Vitess **alongside** the existing clusters.
+2. Use its replication machinery to keep shards **in sync** with the legacy primary.
+3. Cut **read** traffic over, table by table or cluster by cluster.
+4. **Validate** consistency.
+5. Only then cut over **writes**.
 
-## What broke when they scaled
+And keep a **fast rollback path** available at every step.
 
-A single MySQL primary (even a very large one) eventually hits write throughput, replica lag, and operational fear of schema changes. GitHub's Vitess adoption (and public talks/blog posts) was about sharding `github/github`'s MySQL while keeping the application speaking SQL. Vitess sits as a proxy: routing, connection pooling, and shard key awareness. The scaling break of *hand* sharding is every query that cannot include the shard key becomes a scatter-gather, and cross-shard transactions appear for features that used to be one InnoDB transaction (org-level operations, moves between repos).
+The incremental approach matters as much as the destination. At GitHub's scale, a database cutover without a rollback plan is unacceptable, however well tested the new system is.
 
-Vitess does not make bad schemas good. A hotspot repository or a table without a viable sharding key still melts one shard. Online DDL, VReplication, and throttled backfills are the migration mechanics, not `mysqldump` on a Saturday. GitHub's size meant they had to move live, with replica lag as a user-visible "this issue didn't show up yet" bug.
+## Why not just shard by hand?
 
-They kept Rails; they changed the data plane.
+Application-level sharding is tempting because it needs no new infrastructure. You just add a routing function to your data-access layer.
 
-## A smaller-team version of the same idea
+But then:
 
-Read replicas and careful indexes first. Partition huge tables by id range. Vitess or PlanetScale-style pooling when connection count and write QPS demand it. Choose a shard key that matches 95% of queries. Ban unbounded `SELECT` without a key. If you still fit on one primary with headroom, do not shard for prestige.
+- **Every team that owns a query has to be shard-aware.**
+- **Resharding** means rewriting that routing logic, and running a slow, risky data migration.
+- **Cross-shard joins or transactions** become bespoke application code.
 
-## What you can borrow
+Vitess pushes that complexity down into **infrastructure**, owned and improved centrally by a dedicated database team. Product engineers keep writing what looks like ordinary SQL, against what looks like an ordinary MySQL server.
 
-- Treat "can a single primary handle peak write volume with headroom" as a metric you track proactively, not one you discover during an incident.
-- Prefer infrastructure-level sharding (a proxy/routing layer) over application-level sharding if you expect to reshard more than once. The operational cost of resharding by hand compounds.
-- When migrating a critical datastore, do it incrementally with a working rollback at every stage: cut over reads before writes, and validate consistency continuously rather than trusting a one-time check.
-- Don't build what you can adopt: a mature open-source system built for the same problem (Vitess, in this case) can save years compared to a bespoke sharding layer.
-- Centralize sharding logic in infrastructure your data team owns, rather than scattering shard-awareness across every service that touches the database.
+## What broke as they scaled
+
+**Even a huge primary runs out.** A single MySQL primary, even a very large one, eventually runs into limits:
+
+- write throughput,
+- replica lag,
+- operational fear of schema changes.
+
+GitHub's Vitess adoption (described in public talks and blog posts) was about sharding `github/github`'s MySQL while keeping the application speaking SQL. Vitess acts as a proxy: routing, connection pooling, and awareness of shard keys.
+
+**Sharding has costs either way.** Whether by hand or with Vitess:
+
+- Every query that can't include the shard key becomes a **scatter-gather** across shards.
+- **Cross-shard transactions** appear for features that used to be one InnoDB transaction: organization-level operations, moving things between repositories.
+
+**Vitess doesn't make bad schemas good.** A hotspot repository, or a table with no workable sharding key, still melts one shard.
+
+**Live migration is real work.** Online DDL, VReplication and throttled backfills are the migration mechanics, not `mysqldump` on a Saturday.
+
+At GitHub's size, they had to migrate live. Replica lag shows up to users as a bug: "this issue hasn't appeared yet".
+
+They kept Rails. They changed the **data plane**.
+
+## The same idea for a smaller team
+
+- Read replicas and careful indexes first.
+- Partition huge tables by ID range.
+- Use Vitess, or PlanetScale-style pooling, when connection counts and write volume demand it.
+- Choose a shard key that matches 95% of your queries.
+- Ban unbounded `SELECT` without a key.
+
+If you still fit comfortably on one primary, don't shard for prestige.
+
+## What to take away
+
+- Track "can one primary handle peak write volume, with headroom?" as a metric, proactively, not something you discover during an incident.
+- Prefer sharding in infrastructure (a proxy and routing layer) over sharding in the application, if you expect to reshard more than once. The cost of resharding by hand compounds.
+- Migrate a critical datastore incrementally, with a working rollback at every stage. Cut over reads before writes, and validate consistency continuously, not once.
+- Don't build what you can adopt. A mature open-source system built for the same problem (Vitess, here) can save years compared with a bespoke sharding layer.
+- Centralize sharding logic in infrastructure your data team owns, instead of scattering shard-awareness across every service that touches the database.

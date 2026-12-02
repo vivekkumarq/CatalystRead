@@ -18,35 +18,118 @@ sources:
     url: "https://slack.engineering"
 ---
 
-Slack's backend started life as a fairly ordinary PHP application, and for a long time that was an entirely reasonable choice: PHP is easy to hire for, fast to iterate in, and was never the actual bottleneck in Slack's early years. But as the codebase and engineering team both grew substantially, the properties that make PHP pleasant for a small team (no static types, dynamic everything, a forgiving runtime) started working against a large organization trying to ship safely and quickly at the same time. The industry-standard response to that pain is usually "rewrite it in a typed, compiled language," but Slack took a different, less obvious path: stay on PHP-shaped code, but move the runtime and the language itself.
+Slack's backend started life as a fairly ordinary **PHP** application.
+
+For a long time, that was an entirely reasonable choice:
+
+- PHP is **easy to hire for**,
+- **fast to iterate** in,
+- and was **never** the real bottleneck in Slack's early years.
+
+But as the codebase **and** the engineering team both grew substantially, the properties that make PHP pleasant for a **small** team started working **against** a **large** organization trying to ship safely and quickly:
+
+- **no static types**,
+- **dynamic everything**,
+- a **forgiving runtime**.
+
+The industry-standard response is usually **"rewrite it in a typed, compiled language"**.
+
+Slack took a different, less obvious path: **stay on PHP-shaped code**, but **change the runtime, and the language itself**.
 
 ## Why a full rewrite wasn't the answer
 
-A ground-up rewrite of a large, load-bearing production codebase in a different language is an enormous undertaking, and it comes with a specific, underappreciated risk: it freezes feature work on the old system while the new one plays catch-up, often for years, and it discards an enormous amount of accumulated, battle-tested business logic that nobody wants to re-derive from scratch. Slack's engineering leadership, including engineers with direct prior experience building HHVM and Hack at Facebook, made the case that most of what actually hurt about PHP at scale wasn't inherent to PHP-like syntax. It was the lack of static typing and the performance ceiling of the standard Zend runtime. Both of those were solvable without throwing away the codebase.
+A ground-up **rewrite** of a large, load-bearing production codebase is an enormous undertaking, with a specific, underappreciated risk:
+
+- it **freezes feature work** on the old system while the new one catches up, often for **years**,
+- it **discards** a huge amount of accumulated, battle-tested **business logic** nobody wants to re-derive from scratch.
+
+Slack's engineering leadership included engineers with **direct prior experience building HHVM and Hack at Facebook**.
+
+They argued that most of what actually hurt about PHP at scale **wasn't inherent to PHP-like syntax**. It was:
+
+- the **lack of static typing**,
+- the **performance ceiling** of the standard **Zend** runtime.
+
+**Both** were solvable **without throwing away the codebase**.
 
 ## HHVM and Hack: same shape, different guarantees
 
-HHVM (the HipHop Virtual Machine) is a runtime that executes PHP-family code with a just-in-time compiler, in contrast to the Zend engine's interpretation model, and it was built specifically to make PHP-shaped code run dramatically faster under real production load. Hack is a language that grew out of that same effort: syntactically close enough to PHP that existing code could be migrated incrementally rather than rewritten wholesale, but with an opt-in static type system layered on top, letting engineers annotate function signatures and catch a large class of bugs at typecheck time instead of discovering them in production.
+**HHVM** (the HipHop Virtual Machine) is a runtime that executes PHP-family code with a **just-in-time (JIT) compiler**, instead of the Zend engine's **interpreter**.
+
+It was built specifically to make PHP-shaped code run **dramatically faster** under real production load.
+
+**Hack** is a language that grew out of the same effort:
+
+- **syntactically close enough to PHP** that existing code could be **migrated incrementally**, not rewritten wholesale,
+- with an **opt-in static type system** on top.
+
+Engineers can **annotate function signatures**, and catch a large class of bugs at **type-check time**, instead of discovering them in production.
 
 ```text
 PHP source (Zend-style) --> gradually annotated with Hack types --> HHVM JIT execution
 ```
 
-That incremental path mattered enormously for a company Slack's size: engineers could add type annotations to a file or a module at a time, running Hack's typechecker against a codebase that was still partly untyped, rather than needing the whole system typed and migrated before any of it shipped. Code that hadn't been touched yet kept running; code that had been converted got both a safety net and a performance boost.
+**Incremental adoption was the key.** That incremental path mattered enormously at Slack's size.
+
+- Engineers could add type annotations **a file or module at a time**.
+- Hack's type checker could run against a codebase that was **still partly untyped**.
+- The **whole system** didn't need to be typed and migrated before **any** of it shipped.
+
+**Untouched** code kept running. **Converted** code got both a **safety net** and a **performance boost**.
 
 ## Making the runtime swap invisible to the product
 
-The harder part of this kind of migration isn't the language feature work. It's operating two execution models against one production system while the migration is in flight, and making sure request behavior, error handling, and performance stayed correct throughout. Slack had to validate that HHVM's JIT-compiled execution matched the semantics engineers had relied on under the Zend interpreter for years, catching the inevitable edge cases where "PHP-compatible" runtimes diverge in subtle ways from actual PHP behavior. Doing this without visible disruption to the product meant rolling the runtime change out carefully, monitoring correctness and latency at every step, rather than flipping a global switch and hoping semantics matched.
+The harder part of this kind of migration isn't the language work.
 
-## A concrete failure mode for a Hack/HHVM move
+It's **operating two execution models** against one production system **while the migration is in flight**, and keeping request behaviour, error handling and performance **correct throughout**.
 
-Slack's PHP-to-Hack/HHVM path was a bet to keep a huge web codebase and gain types and performance. The failure mode is a split brain: some boxes on HHVM, some on PHP, with subtle differences in JSON encoding, integer overflow, or extension availability, producing bugs that reproduce on one host. Mid-size steal: a canary fleet with identical traffic shape, plus a diff of responses on a sample of endpoints before a cutover.
+Slack had to validate that **HHVM's JIT-compiled** execution **matched the semantics** engineers had relied on under the **Zend interpreter** for years.
 
-Operational gotcha: extensions. The one C extension your SSO library needs will not be there. Inventory. Another is developer laptops that stay on PHP while CI is Hack, so "works on my machine" returns with extra steps. Steal version pinning in nix or Docker for local. Typing migrations that are purely mechanical can still change runtime with `strict` modes and new warnings-as-errors. Roll the checker separately from the VM. Slack could staff this because the monolith was the product. If your PHP is already a few Laravel services, a language move may be more expensive than fixing the hot queries. The transferable lesson is gradual, production-compared migration of a runtime, not a weekend flag flip. Keep a rollback image. Measure p95 CPU and error class histograms, not only "it boots." Type errors that only appear on rare payloads will show up as customer-visible 500s unless you have fuzzed the typed boundaries.
+That meant catching the inevitable **edge cases** where "PHP-compatible" runtimes **diverge subtly** from actual PHP behaviour.
 
-## What you can borrow
+Doing that **without visible disruption** meant rolling the runtime change out **carefully**, monitoring **correctness and latency at every step**, instead of flipping a global switch and hoping the semantics matched.
 
-- Before committing to a full rewrite in a new language, check whether the actual pain points (missing types, runtime speed) can be solved by changing the runtime or adding incremental typing to what you already have.
-- An incremental, file-by-file or module-by-module migration path that lets typed and untyped code coexist is worth prioritizing over a flag-day cutover, especially for large codebases with years of accumulated business logic.
-- Hire for runtime and language expertise deliberately when a migration like this is on the table. The people who built HHVM and Hack the first time understood the tradeoffs in ways a team reasoning from scratch couldn't.
-- Treat "same syntax, different runtime" migrations with the same operational care as any other major systems change: subtle semantic differences between runtimes are exactly the kind of bug that only shows up under real production load.
+## How a Hack/HHVM move goes wrong
+
+Slack's PHP-to-Hack/HHVM path was a bet to **keep** a huge web codebase, and **gain** types and performance.
+
+**Split brain.** **Split brain**: some boxes on **HHVM**, some on **PHP**, with subtle differences in:
+
+- **JSON encoding**,
+- **integer overflow**,
+- **extension availability**,
+
+producing bugs that only reproduce **on one host**.
+
+A mid-size version:
+
+- a **canary fleet**, with **identical traffic shape**,
+- a **diff of responses** on a sample of endpoints, **before** a cutover.
+
+**Missing extensions.** **Extensions.** The one C extension your **SSO library** needs **won't be there**. **Inventory them.**
+
+**Laptops on a different runtime.** **Developer laptops that stay on PHP** while CI is on Hack. "Works on my machine" returns, with extra steps.
+
+Borrow **version pinning** for local development (with Nix, or Docker).
+
+**Typing migrations change runtime too.** **Typing migrations**, even purely mechanical ones, can still **change runtime behaviour**, through `strict` modes and new **warnings-as-errors**.
+
+**Roll out the type checker separately from the VM.**
+
+**Rare-payload type errors.** **Type errors that only appear on rare payloads** will show up as **customer-visible 500s**, unless you've **fuzzed the typed boundaries**.
+
+**Is it worth it for you?** Slack could staff this because the **monolith was the product**.
+
+If your PHP is already **a few Laravel services**, a language move may cost more than **fixing the hot queries**.
+
+The transferable lesson is a **gradual, production-compared** runtime migration, not a weekend flag flip:
+
+- keep a **rollback image**,
+- measure **95th-percentile CPU** and **histograms of error classes**, not just "it boots".
+
+## What to take away
+
+- Before committing to a full rewrite in a new language, check whether the real pain points (missing types, runtime speed) can be solved by changing the runtime, or adding incremental typing to what you already have.
+- Prioritize an incremental, file-by-file (or module-by-module) migration path, where typed and untyped code coexist, over a flag-day cutover, especially for large codebases full of accumulated business logic.
+- Hire deliberately for runtime and language expertise when a migration like this is on the table. The people who built HHVM and Hack the first time understood the trade-offs in ways a team starting from scratch couldn't.
+- Treat "same syntax, different runtime" migrations with the same operational care as any major systems change. Subtle semantic differences between runtimes are exactly the bugs that only show up under real production load.

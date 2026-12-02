@@ -16,33 +16,72 @@ sources:
     url: "https://medium.com/airbnb-engineering"
 ---
 
-Airbnb's payments problem is structurally different from a typical e-commerce checkout. Every transaction has at least two sides that need to be settled correctly. A guest who pays, and a host who gets paid, often in a different currency, sometimes with the cost of a single trip split across several guests, and always with a delay: hosts are generally paid out only after a guest actually checks in, not the moment a booking is made. Multiply that by hundreds of countries, dozens of currencies, and a long tail of local payment methods guests expect to use, and payments stops being an integration problem and becomes a core piece of distributed infrastructure.
+Airbnb's payments problem is shaped differently from a normal online checkout.
+
+Every transaction has at least **two sides** that must be settled correctly: a guest who pays, and a host who gets paid.
+
+- The host is often paid in a different currency.
+- One trip's cost is sometimes split across several guests.
+- There's always a **delay**: hosts are generally paid only after the guest actually checks in, not when the booking is made.
+
+Multiply that by hundreds of countries, dozens of currencies and a long tail of local payment methods guests expect to use. Payments stops being an integration task, and becomes a core piece of distributed infrastructure.
 
 ## Two-sided settlement, not a single charge
 
-A typical e-commerce payment is a single event: charge the card, done. Airbnb's payment has to represent a booking as a transaction with distinct obligations (what the guest owes, what the host is entitled to receive, and Airbnb's own service fee) that don't settle at the same time or necessarily in the same currency. Split payments compound this further: a group of guests splitting the cost of a trip means a single booking can involve multiple payment instruments, each of which can independently succeed, fail, or need to be retried, without leaving the booking in an inconsistent state. Getting this right requires treating money movement as a set of durable, auditable records rather than an implicit side effect of an API call, since any ambiguity about who owes what, in which currency, is a real financial and trust problem, not just a display bug.
+A typical online payment is one event: charge the card, done.
+
+An Airbnb booking is a transaction with several separate obligations:
+
+- what the guest owes,
+- what the host is entitled to receive,
+- Airbnb's own service fee.
+
+These don't settle at the same time, or necessarily in the same currency.
+
+**Split payments** make it harder still. When a group shares the cost of a trip, one booking can involve several payment methods. Each can succeed, fail or need a retry on its own, without leaving the booking in an inconsistent state.
+
+Getting this right means treating money movement as a set of **durable, auditable records**, not a side effect of an API call. Any doubt about who owes what, in which currency, is a real financial and trust problem, not just a display bug.
 
 ## Currency and localization at the core, not bolted on
 
-Supporting a truly global marketplace meant Airbnb couldn't treat currency conversion as a display-layer formatting concern. Prices need to be shown to a guest in their local currency, charged through a payment method common in their country, while the host's payout is calculated and delivered in their own local currency and preferred method: bank transfer, a regional e-wallet, or other rails that vary widely by geography. This required deep integration with multiple payment service providers across regions rather than a single global processor, since no single provider offers universal coverage with acceptable reliability and cost everywhere Airbnb operates.
+For a truly global marketplace, currency conversion can't be a formatting detail in the UI:
+
+- A guest sees prices in their local currency, and pays with a method common in their country.
+- The host's payout is calculated and delivered in *their* local currency, by their preferred method: a bank transfer, a regional e-wallet, or other routes that vary widely by country.
+
+This needed deep integration with **several payment providers across regions**, not one global processor. No single provider covers everywhere Airbnb operates with acceptable reliability and cost.
 
 ## Idempotency and reconciliation as first-class concerns
 
-Because payment operations can be retried after timeouts or partial failures, Airbnb's platform had to guarantee that retrying a payout or a charge never double-processes it. A foundational idempotency guarantee that gets harder to preserve as the system is decomposed into more services, each potentially retrying calls to the others. On top of that, reconciliation (continuously verifying that Airbnb's internal ledger agrees with what payment providers and banks actually report) has to run as an ongoing process, not a one-time check, since discrepancies at global scale are a matter of when, not if, and catching them quickly is what keeps host trust intact.
+Payment operations get retried after timeouts or partial failures. So the platform must guarantee that retrying a payout or a charge **never processes it twice**. This is called **idempotency**, and it gets harder to preserve as the system splits into more services, each of which might retry its calls to the others.
 
-## What broke when they scaled
+On top of that, **reconciliation**, continuously checking that Airbnb's internal ledger agrees with what payment providers and banks report, has to run all the time, not as a one-off check. At global scale, discrepancies are a matter of when, not if. Catching them quickly is what keeps hosts' trust.
 
-Payments fail in ways CRUD apps do not. A card authorization can succeed at the processor and time out on the way back. A payout file can be accepted by a bank and later returned. A guest can pay in BRL while the host expects KRW, and the FX rate that was quoted at checkout is not the rate at capture. Airbnb's two-sided, delayed-settlement model means those events are separated by days, so "retry the request" without a ledger key is how you double-pay a host.
+## What broke as they scaled
 
-At global scale the long tail dominates. Each local rail (wallets, boleto, regional transfers) is a state machine, a reconciliation report, and KYC, not a config flag. Split stays multiply state: a partial capture cannot leave the booking undefined. Ledgers and idempotency keys are the structures that survive that explosion.
+Payments fail in ways ordinary create-read-update apps don't:
 
-## A smaller-team version of the same idea
+- A card authorization can succeed at the processor, then time out on the way back.
+- A bank can accept a payout file, and later return it.
+- A guest can pay in Brazilian reais while the host expects Korean won, and the exchange rate quoted at checkout isn't the rate when the money is actually captured.
 
-Model money as append-only entries with a unique idempotency key per intent (charge, capture, refund, payout). Store amounts in the currency of the instrument, plus a booked FX rate if you quote one. Reconcile daily against one processor before you add a second. Delay host payout until the event you actually mean (check-in, not checkout) even if that is a cron plus a status flag. Add a second PSP only when a corridor's authorization rate or payout reliability is a measured problem.
+In Airbnb's two-sided, delayed model, those events are **days apart**. So "just retry the request" without a ledger key is how you pay a host twice.
 
-## What you can borrow
+At global scale, the long tail dominates. Each local payment route (wallets, boleto, regional transfers) is its own state machine, its own reconciliation report and its own identity checks, not a config flag. Shared stays multiply the state: a partial capture can't leave a booking in limbo.
 
-- Model a transaction as multiple parties' obligations from the start, even if you only have one payer today: retrofitting split payments or multi-party settlement onto a single-charge model is far more painful than designing for it early.
-- Treat idempotency as a payments-system requirement, not an optimization: any retry logic anywhere in the call path can otherwise silently double-charge or double-pay.
-- Localize payment methods and payout currencies deliberately per region rather than assuming one processor's global coverage is good enough; acceptance rates and reliability vary a lot by country.
-- Build reconciliation as a continuously running system, not a manual audit: catching a mismatch between your ledger and a provider's records days late is much more expensive than catching it within hours.
+**Ledgers and idempotency keys** are the structures that survive that explosion.
+
+## The same idea for a smaller team
+
+- Model money as **append-only entries**, each with a unique idempotency key per intent (charge, capture, refund, payout).
+- Store amounts in the currency of the payment method, plus the booked exchange rate if you quoted one.
+- Reconcile daily against one payment processor before adding a second.
+- Delay host payouts until the event you really mean (check-in, not checkout), even if that's just a cron job and a status flag.
+- Add a second payment provider only when a region's authorization rate or payout reliability is a *measured* problem.
+
+## What to take away
+
+- Model a transaction as several parties' obligations from the start, even with one payer today. Retrofitting split payments or multi-party settlement onto a single-charge model is far more painful than designing for it early.
+- Treat idempotency as a hard requirement of a payments system, not an optimization. Any retry anywhere in the call path can otherwise silently double-charge or double-pay.
+- Choose payment methods and payout currencies deliberately for each region, instead of trusting one processor's "global" coverage. Acceptance rates and reliability vary a lot by country.
+- Run reconciliation as a continuous system, not a manual audit. Finding a mismatch between your ledger and a provider's records days late is far more expensive than finding it within hours.

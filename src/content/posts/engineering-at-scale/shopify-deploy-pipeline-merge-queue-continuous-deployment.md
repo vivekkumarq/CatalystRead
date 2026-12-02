@@ -12,17 +12,57 @@ tags:
   - Ruby
 ---
 
-A single monolithic Rails codebase with thousands of contributors sounds like a recipe for a slow, contentious deploy process. Every merge risks breaking someone else's work, and the "master branch is red" problem multiplies with every additional engineer pushing code. Shopify instead built a pipeline that ships changes to production many times a day, out of a single core repository, by treating the merge and deploy process itself as a piece of infrastructure worth engineering carefully rather than a manual ceremony.
+A **single monolithic Rails codebase**, with **thousands of contributors**, sounds like a recipe for a slow, contentious deploy process.
 
-## The problem with a plain merge-on-green approach
+- **Every merge** risks breaking someone else's work.
+- The **"main is red"** problem multiplies with every extra engineer pushing code.
 
-The naive approach (run CI on a branch, merge if it passes, deploy) breaks down at high commit volume because of a race condition: two branches can each pass CI individually against the current main branch, but the combination of both changes together might not actually work. As the number of engineers merging into one repository grows, that kind of interaction failure becomes common enough to regularly break the main branch, which then blocks everyone else's deploys behind a manual investigation and revert.
+Shopify instead built a pipeline that ships changes to production **many times a day**, out of **one core repository**.
 
-Shopify's solution is a merge queue: rather than merging directly off a green CI run against a stale main, candidate changes are queued and tested against the actual state main will be in once earlier queued changes land, catching interaction bugs before they hit the trunk instead of after. This shifts the failure mode from "broken main blocks everyone" to "one queued change gets bounced back to its author," keeping the trunk deployable essentially all the time.
+It did that by treating **the merge and deploy process itself as infrastructure**, worth engineering carefully, rather than a manual ceremony.
 
-## Canaries and fast, automatic rollback
+## The problem with plain "merge when green"
 
-Getting code merged is only half the pipeline. Shopify deploys changes progressively rather than all at once. A canary stage routes a small slice of production traffic to the new version first, with automated health checks watching error rates and latency before the rollout continues to the full fleet. If a canary shows a regression, the pipeline is built to back out automatically rather than waiting for a human to notice a dashboard and manually intervene, which is what makes deploying dozens or hundreds of times a day survivable instead of terrifying.
+**The naive approach:**
+
+1. Run CI on a branch.
+2. Merge if it passes.
+3. Deploy.
+
+It breaks down at high commit volume because of a **race condition**.
+
+- **Two branches** can **each pass CI** individually, against the current main branch.
+- But the **combination** of both changes **together** might not work.
+
+As more engineers merge into one repository, that kind of **interaction failure** becomes common enough to **regularly break main**.
+
+And a broken main **blocks everyone else's** deploys, behind a manual investigation and revert.
+
+**Shopify's solution: a merge queue.**
+
+Instead of merging directly off a green CI run against a **stale** main:
+
+1. Candidate changes are **queued**.
+2. Each is tested against **the actual state main will be in**, once the earlier queued changes land.
+3. **Interaction bugs** are caught **before** they hit the trunk, not after.
+
+That shifts the failure from **"broken main blocks everyone"** to **"one queued change gets bounced back to its author"**.
+
+The trunk stays **deployable** essentially all the time.
+
+## Canaries, and fast automatic rollback
+
+Getting code merged is only **half** the pipeline.
+
+Shopify deploys **progressively**, not all at once:
+
+1. A **canary** stage routes a **small slice** of production traffic to the new version first.
+2. **Automated health checks** watch **error rates** and **latency**.
+3. Only then does the rollout continue to the **full fleet**.
+
+**If a canary shows a regression**, the pipeline **backs out automatically**, without waiting for a person to notice a dashboard and intervene.
+
+That's what makes deploying **dozens or hundreds of times a day** survivable, instead of terrifying.
 
 ```yaml
 # conceptual shape of a progressive rollout stage
@@ -34,21 +74,62 @@ stages:
   - full_rollout: 100%
 ```
 
-This progressive approach matters especially for a monolith serving many unrelated concerns at once. A regression in one feature area shouldn't take down checkout for every merchant, so the canary and rollback machinery is designed to catch and contain damage automatically at small blast radius before it reaches full production traffic.
+**Containing damage matters in a monolith.**
 
-## Making continuous deployment a cultural default
+A monolith serves **many unrelated concerns at once**. A regression in one feature area **mustn't** take down checkout for every merchant.
 
-The technical pipeline only works because Shopify paired it with an engineering culture that expects small, frequent, independently deployable changes rather than large batched releases. Feature flags let incomplete work merge to trunk safely and get toggled on later, decoupling "merged" from "released" so engineers aren't incentivized to hold back changes waiting for a perfect moment. The combination. A merge queue that protects trunk stability, progressive canary rollouts with automatic rollback, and a culture built around small flagged changes: is what lets a monolith with a huge number of contributors stay both fast-moving and stable at the same time.
+So the canary and rollback machinery is designed to **catch and contain** damage automatically, at a **small blast radius**, before it reaches full production traffic.
 
-## A concrete failure mode for merge queues
+## Continuous deployment as a cultural default
 
-A merge queue serializes main so each commit is tested with the commits ahead of it, which reduces the "green on the branch, red on main" tax. The failure mode is a queue so slow that engineers batch huge diffs or bypass it. Mid-size steal: a queue when CI is expensive and main is sacred, plus a fast path for reverts.
+The technical pipeline only works because Shopify paired it with an engineering culture that expects:
 
-Operational gotcha: flaky tests that bounce the whole queue. One flake burns an hour of everyone else's work. Invest in quarantine with owners, or the queue becomes a flake amplifier. Another is combining the merge queue with mandatory preview apps that cannot keep up, so the queue waits on under-provisioned Kubernetes. Capacity-plan the queue like a production service. Shopify-scale monorepos need path-based CI so a docs change does not rebuild the world; without that, the queue is political. Hotfixes that skip tests will land, then the next queued item rebases onto a landmine. Steal a rule that skips still produce an artifact and a follow-up test. If your team is eight people and CI is twelve minutes, a simple "rebase and retest" bot may be enough. The lesson is protecting main as a deployable artifact, not installing a particular GitHub feature. Measure time-to-green after a broken main; that is the metric the queue exists to shrink.
+- **small, frequent**, independently deployable changes,
+- not large, **batched** releases.
 
-## What you can borrow
+**Feature flags** let **incomplete** work merge to trunk safely, and be **toggled on later**.
 
-- A merge queue that tests against the queue's actual eventual state, not just current main, catches interaction bugs a simple green-CI-then-merge process misses.
-- Roll deploys out progressively with automated health checks, and make rollback automatic rather than dependent on someone noticing a dashboard.
-- Decouple "merged" from "released" using feature flags so small changes can land continuously without waiting for a full feature to be ready.
+That **decouples "merged" from "released"**, so engineers aren't tempted to hold changes back, waiting for a perfect moment.
+
+**The combination is what works:**
+
+- a **merge queue** that protects trunk stability,
+- **progressive canary** rollouts, with **automatic rollback**,
+- a **culture** built around **small, flagged** changes.
+
+Together, they let a monolith with a huge number of contributors stay both **fast-moving and stable**.
+
+## How merge queues go wrong
+
+A merge queue **serializes** main, so each commit is tested together with the commits ahead of it. That reduces the **"green on the branch, red on main"** tax.
+
+**A queue too slow to use.** A queue **so slow** that engineers **batch huge diffs**, or **bypass** it.
+
+A mid-size version: use a queue when **CI is expensive** and **main is sacred**, plus a **fast path for reverts**.
+
+**Flaky tests.** **Flaky tests bounce the whole queue.** One flake burns an hour of **everyone else's** work.
+
+Invest in **quarantine, with owners**, or the queue becomes a **flake amplifier**.
+
+**Under-provisioned previews.** Combining the merge queue with **mandatory preview apps** that **can't keep up**, so the queue waits on under-provisioned Kubernetes.
+
+**Capacity-plan the queue like a production service.**
+
+**Rebuilding the world for every change.** Shopify-scale monorepos need **path-based CI**, so a **docs change** doesn't **rebuild the world**. Without that, the queue becomes **political**.
+
+**Skipped tests become landmines.** **Hotfixes that skip tests** will land, then the next queued item rebases onto a **landmine**.
+
+Borrow a rule: **skips still produce an artifact**, and a **follow-up test**.
+
+**Right-size the solution.** If your team is **eight people**, and CI takes **twelve minutes**, a simple **"rebase and retest" bot** may be enough.
+
+The lesson is **protecting main as a deployable artifact**, not installing a particular GitHub feature.
+
+**Measure time-to-green after a broken main.** That's the metric the queue exists to shrink.
+
+## What to take away
+
+- A merge queue that tests against the queue's actual eventual state, not just the current main, catches interaction bugs a simple "green CI, then merge" process misses.
+- Roll deploys out progressively, with automated health checks, and make rollback automatic, not dependent on someone noticing a dashboard.
+- Decouple "merged" from "released" with feature flags, so small changes can land continuously without waiting for a whole feature to be ready.
 - Trunk stability is worth investing in directly. Every minute main is broken blocks every other engineer's deploy.

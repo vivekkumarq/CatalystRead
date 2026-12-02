@@ -16,34 +16,99 @@ sources:
     url: "https://www.uber.com/blog/engineering/"
 ---
 
-Uber's earliest production database was Postgres, chosen the way most young startups choose a database: it was familiar, capable, and good enough to launch with. A few years and an explosion of trip volume later, Uber's engineering team published one of the more widely discussed database migration stories in the industry. A move off Postgres and onto a schema-on-top-of-MySQL stack. The post ruffled feathers in the Postgres community at the time, partly because Uber's reasoning was specific to its own replication topology and write patterns rather than a blanket claim that MySQL is universally better. Understanding what actually went wrong is more useful than the headline.
+Uber's earliest production database was **Postgres**, chosen the way most young startups choose: it was **familiar**, **capable**, and **good enough to launch with**.
+
+A few years, and an **explosion of trip volume**, later, Uber's engineering team published one of the industry's **most discussed** migration stories: a move off Postgres, onto a **schema-on-top-of-MySQL** stack.
+
+The post **ruffled feathers** in the Postgres community. Partly because Uber's reasoning was **specific to its own replication topology and write patterns**, not a blanket claim that MySQL is better.
+
+Understanding **what actually went wrong** is more useful than the headline.
 
 ## Write amplification from indexing and MVCC
 
-Postgres implements MVCC (multi-version concurrency control) by writing a new row version on every update, and by default it also touches every index on a table when a row changes, even if the changed column isn't indexed, because each index needs a pointer to the new row version. For write-heavy tables with several secondary indexes (common in a trip and dispatch data model) that meant a single logical update generated disproportionate physical write volume across the underlying storage. MySQL's InnoDB engine, by contrast, uses a clustered primary-key index and updates secondary indexes more narrowly, which produced markedly less write amplification for Uber's access patterns.
+**How Postgres updates rows.** Postgres implements **MVCC** (multi-version concurrency control) by writing a **new row version** on every update.
+
+By default, it also **touches every index** on the table when a row changes, even if the changed column **isn't indexed**. Each index needs a pointer to the **new row version**.
+
+**Why that hurt Uber.** For **write-heavy** tables with several **secondary indexes** (common in a trip and dispatch data model), **one logical update** generated **disproportionate physical write volume**.
+
+**How MySQL differs.** MySQL's **InnoDB** engine uses a **clustered primary-key index**, and updates secondary indexes **more narrowly**. For Uber's access patterns, that meant **markedly less write amplification**.
 
 ## Replication that didn't fit the failure model
 
-At the time, Postgres's replication was physical: it shipped raw data-file changes to replicas, which meant a replica had to be running compatible binaries and the replication stream carried disk-level detail rather than logical row changes. Uber's operational needs included things like being able to run different index sets on replicas, or take a replica through maintenance without a full resync: flexibility that logical replication (available natively in MySQL's binlog-based approach at the time) supported more naturally. Uber's engineers also found the tooling and community experience around diagnosing MySQL replication issues to be more mature for their operational scale.
+**Physical replication.** At the time, Postgres replication was **physical**:
+
+- it shipped **raw data-file changes** to replicas,
+- replicas had to run **compatible binaries**,
+- the stream carried **disk-level detail**, not **logical row changes**.
+
+**What Uber needed.** Uber's operational needs included things like:
+
+- running **different index sets** on replicas,
+- taking a replica through **maintenance** without a **full resync**.
+
+**Logical replication** (native to MySQL's **binlog**-based approach at the time) supported that flexibility **more naturally**.
+
+Uber's engineers also found the **tooling and community experience** for diagnosing MySQL replication problems **more mature** at their scale.
 
 ## Connection handling under a stateless fleet
 
-Uber's stateless application fleet meant a large number of application processes opening and closing database connections continuously, and Postgres's process-per-connection model made that expensive: each connection is a full OS process, with real memory overhead, so scaling connection counts requires a separate pooler such as PgBouncer sitting in front of the database. MySQL's thread-per-connection model handled Uber's connection churn more cheaply out of the box, which mattered at the connection volumes Uber's fleet was generating.
+Uber's **stateless** application fleet meant **huge numbers** of processes **opening and closing** database connections **continuously**.
+
+**Process-per-connection was expensive.** **Postgres uses one process per connection.**
+
+- Each connection is a **full OS process**, with **real memory overhead**.
+- Scaling connection counts needs a **separate pooler**, such as **PgBouncer**, in front of the database.
+
+**MySQL handled churn more cheaply.** **MySQL uses one thread per connection**, which handled Uber's **connection churn** more cheaply out of the box. That mattered at the connection volumes Uber's fleet generated.
 
 ## The reaction, and the nuance that got lost
 
-The original blog post drew significant pushback from the Postgres community, who pointed out, correctly, that several of the issues Uber described had been addressed or were addressable through configuration, extensions, or newer Postgres versions, and that MySQL has its own well-known sharp edges. Uber's engineers were fairly transparent that this wasn't a claim that MySQL is categorically superior; it was that MySQL's specific behavior matched their specific replication topology, write patterns, and connection model better at the time they evaluated it. The migration went on to underpin later Uber storage systems, including the sharded-MySQL-backed Schemaless datastore.
+The original post drew **significant pushback** from the Postgres community. They pointed out, **correctly**, that:
 
-## Operational gotchas of a Postgres-to-MySQL move
+- several of the issues had been **addressed**, or were **addressable** through **configuration**, **extensions**, or **newer Postgres versions**,
+- **MySQL has its own well-known sharp edges**.
 
-Uber's well-known migration away from Postgres was about replication, failover, and how the database behaved under their write pattern, not a generic "MySQL is faster" slogan. Mid-size teams that copy the destination without copying the diagnosis get the worst of both: a data move and the original bottleneck. Steal a written list of the Postgres behaviors that actually page you (replica lag, vacuum, failover time) and check whether a version upgrade, pooling, or partitioning would remove them first.
+**Uber's engineers were fairly transparent:** this **wasn't** a claim that MySQL is categorically superior.
 
-The concrete failure mode is SQL dialect drift: a transaction isolation assumption, a CTE, or a `RETURNING` clause that silently changes meaning. Dual-run a shadow MySQL with sampled queries and diff results. Operational gotcha: sequences and id generation, boolean types, and `NULL` sorts. Another is a cutover that moves primaries but leaves a long-running analytics replica on the old engine, then a job writes back. Freeze writes to the old side. Uber-scale had custom patching history; you probably have RDS. Do not take a blog flame war as architecture. If you do migrate, treat it as an online dual-write program with a rollback of hours, not a weekend. The steal is honesty about why the current engine fails, plus a compatibility test suite. The anti-steal is rewriting the data layer as a résumé event while the product still fits in one well-run primary and two replicas.
+It was that MySQL's **specific behaviour** matched **their** replication topology, write patterns and connection model **better, at the time** they evaluated it.
 
-## What you can borrow
+The migration went on to underpin later Uber storage systems, including the **sharded-MySQL**-backed **Schemaless** datastore.
 
-- Benchmark database write amplification against your actual index layout and update patterns, not generic vendor claims. The "same" workload can behave very differently under MVCC versus clustered-index engines.
-- Match a database's replication model to your operational failure recovery needs, not just its steady-state performance.
-- Connection-handling cost scales differently across database engines; a stateless, high-churn application fleet has different requirements than a small number of long-lived connections.
-- Publish migration rationale carefully: "this fit our specific constraints" and "this technology is categorically better" read very differently to an audience, and only one of them is usually true.
-- Revisit old infrastructure decisions periodically; database engines evolve, and a tradeoff that was decisive years ago may no longer hold.
+## How a database engine migration goes wrong
+
+Uber's move away from Postgres was about **replication**, **failover**, and how the database behaved under **their write pattern**. Not a generic "MySQL is faster" slogan.
+
+**Copying the destination, not the diagnosis.** Mid-size teams that copy **the destination** without copying **the diagnosis** get the worst of both: **a data move**, and **the original bottleneck**.
+
+Borrow a **written list** of the Postgres behaviours that **actually page you**:
+
+- **replica lag**,
+- **vacuum**,
+- **failover time**.
+
+Then check whether a **version upgrade**, **connection pooling** or **partitioning** would remove them **first**.
+
+**SQL dialect drift.** A **transaction isolation** assumption, a **CTE**, or a `RETURNING` clause that **silently changes meaning**.
+
+**Dual-run a shadow MySQL** with **sampled queries**, and **diff the results**.
+
+**Type differences.** **Sequences and ID generation**, **boolean types**, and how **`NULL` sorts**.
+
+**Writes back to the old engine.** A **cutover** that moves the primaries, but leaves a **long-running analytics replica** on the old engine. Then a job **writes back**. **Freeze writes to the old side.**
+
+**Taking a flame war as architecture.** Uber had a history of **custom patching**. You probably have **RDS**. **Don't take a blog flame war as architecture.**
+
+**Rushing the migration.** If you **do** migrate, treat it as an **online dual-write program**, with a **rollback measured in hours**, not a weekend job.
+
+**Borrow:** honesty about **why** the current engine fails, plus a **compatibility test suite**.
+
+**Avoid:** rewriting the data layer as a **résumé event**, while the product still fits on **one well-run primary and two replicas**.
+
+## What to take away
+
+- Benchmark database write amplification against your actual index layout and update patterns, not generic vendor claims. The "same" workload can behave very differently on MVCC versus clustered-index engines.
+- Match a database's replication model to your failure-recovery needs, not just its steady-state performance.
+- Connection-handling cost scales differently across database engines. A stateless, high-churn application fleet has different needs from a few long-lived connections.
+- Publish migration reasoning carefully. "This fitted our specific constraints" and "this technology is categorically better" read very differently, and usually only one is true.
+- Revisit old infrastructure decisions periodically. Database engines evolve, and a trade-off that was decisive years ago may no longer hold.

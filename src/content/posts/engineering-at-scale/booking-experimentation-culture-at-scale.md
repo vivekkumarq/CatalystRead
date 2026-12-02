@@ -19,29 +19,71 @@ sources:
     url: "https://booking.design"
 ---
 
-Booking.com's public engineering and design writing has long described a company that would rather run an experiment than argue from a mockup. At the scale of a global travel funnel, a 0.5% change in conversion is enormous money and also easy to fool yourself about. The culture only works if the platform makes a correct A/B test easier than a ship-and-pray deploy. That means assignment, exposure logging, metric definition, and guardrails against the ways travel data lies: seasonality, user stacking, and a booking that completes days after the click.
+Booking.com's public engineering and design writing has long described a company that would **rather run an experiment than argue over a mockup**.
+
+At the scale of a global travel funnel, a 0.5% change in conversion is enormous money. It's also very easy to fool yourself about.
+
+The culture only works if the platform makes a **correct A/B test easier** than shipping and praying. That means getting four things right:
+
+- **assignment** (who sees which version),
+- **exposure logging** (recording who actually saw it),
+- **metric definitions**,
+- **guardrails** against the ways travel data lies: seasonality, users stacked in several tests, and bookings that complete days after the click.
 
 ## Assignment is a product decision
 
-Users must be sticky in a bucket or the page flickers and the statistics rot. Booking's experiments often cut across web and app, logged-in and anonymous, and multiple properties of the same traveler. Identity stitching (cookie to account on login) can move someone across buckets if you are sloppy; that is a bias, not a detail. Hash on a stable id, and document what happens when the id appears.
+Users must **stay in the same bucket**. Otherwise the page flickers between versions, and the statistics rot.
 
-Orthogonal experiments collide. Too many tests on the same funnel interact. The platform needs overlapping experiment policies, mutually exclusive layers for things that cannot combine (two checkout button colors), and a catalog so teams can see they are about to test the same surface. Without that, "experimentation culture" is a pile of confounded p-values.
+Booking's experiments often span web and app, logged-in and anonymous visits, and several properties belonging to the same traveller.
 
-## Metrics that match travel
+**Identity stitching** (linking a cookie to an account when someone logs in) can move a person from one bucket to another if you're sloppy. That's a bias, not a detail.
 
-A click is not a night booked. A booked night can cancel. Revenue metrics need windows and attribution. Peeking every hour and stopping when p < 0.05 is how you industrialize false positives; sequential testing or fixed horizons should be built into the tool, not left as a wiki reminder. Guardrail metrics (site error rate, search latency, refund rate) must be able to auto-pause a test. A winner that tanks mobile performance is not a winner.
+Hash on a **stable ID**, and document what happens when that ID first appears.
 
-Booking's famous volume of tests also produces a library of "this did nothing." That library is an asset if people can find it. Otherwise the company re-runs the same button experiment every two years.
+**Experiments that overlap collide.** Too many tests on the same funnel interact with each other. The platform needs:
 
-## Failure modes of industrial A/B tests
+- policies for which experiments may overlap,
+- **mutually exclusive layers** for things that can't combine (like two different checkout button colours),
+- a **catalogue**, so teams can see when they're about to test the same surface.
 
-The concrete failure is assigning at page load but logging conversion with a different id, so the experiment "wins" because of a join bug. Mid-size steal: one exposure event schema, and analysis that only counts users who were actually exposed.
+Without that, "experimentation culture" is just a pile of confounded p-values.
 
-Operational gotcha: ramping to 100% on a Friday before a holiday weekend in a source market. Travel has spikes; your sample is not stationary. Another is SRM (sample ratio mismatch) that teams ignore because the dashboard still prints a green check. SRM is a stop-the-line signal. Feature flags and experiments sharing one system is good; using an experiment as a permanent flag is how you never clean up. Interaction effects: two winning tests shipped together lose. Keep a holdout. If you copy Booking's culture without a stats review, you will ship noise and call it empiricism. Give engineers a default analysis they cannot easily misuse, and a path to a specialist for heterogeneous treatment effects. Do not hide long-term cancellation effects by ending the measurement window at click + 1 hour.
+## Metrics that fit travel
 
-## What you can borrow
+- **A click isn't a booked night.**
+- **A booked night can be cancelled.**
 
-- Make correct assignment and exposure logging easier than an un-instrumented ship.
-- Encode sequential testing and guardrail auto-pause in the platform, not in a style guide.
-- Watch sample-ratio mismatch as a first-class incident.
-- Archive null results; they are how you stop repeating the same test.
+Revenue metrics need time windows and attribution.
+
+**Peeking** at results every hour, and stopping as soon as p < 0.05, is how you mass-produce false positives. Sequential testing, or fixed time horizons, should be built into the tool, not left as a reminder on a wiki.
+
+**Guardrail metrics** (site error rate, search latency, refund rate) must be able to **pause a test automatically**. A "winner" that tanks mobile performance isn't a winner.
+
+Booking's famous volume of tests also produces a library of **"this did nothing"** results. That library is an asset, if people can find it. Otherwise the company re-runs the same button experiment every two years.
+
+## How industrial A/B testing goes wrong
+
+**The join bug.** Assignment happens at page load, but conversions are logged with a different ID. The experiment "wins" because of a broken join.
+
+The fix: one schema for exposure events, and analysis that only counts users who were actually exposed.
+
+**Ramping at the wrong time.** Going to 100% on the Friday before a holiday weekend in a key market. Travel has spikes, so your sample isn't stable over time.
+
+**Ignoring sample-ratio mismatch (SRM).** If a 50/50 test ends up with clearly unequal groups, something's broken, even if the dashboard still shows a green tick. SRM is a stop-the-line signal.
+
+**Experiments that never die.** Sharing one system for feature flags and experiments is good. Using an experiment as a permanent flag is how you never clean anything up.
+
+**Interaction effects.** Two winning tests shipped together can lose. Keep a **holdout** group.
+
+If you copy Booking's culture without statistical review, you'll ship noise and call it empiricism.
+
+- Give engineers a default analysis that's hard to misuse.
+- Give them a route to a specialist for effects that differ between user groups.
+- Don't hide long-term cancellation effects by ending the measurement window one hour after the click.
+
+## What to take away
+
+- Make correct assignment and exposure logging easier than shipping without instrumentation.
+- Build sequential testing, and automatic pausing on guardrails, into the platform, not a style guide.
+- Treat sample-ratio mismatch as a first-class incident.
+- Archive the null results. They're how you stop repeating the same test.

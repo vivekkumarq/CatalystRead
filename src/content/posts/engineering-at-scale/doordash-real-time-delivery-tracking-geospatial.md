@@ -17,15 +17,40 @@ sources:
     url: "https://careers.doordash.com/blog"
 ---
 
-Watching a small car icon glide across a map toward your address is one of the most reassuring parts of ordering delivery, and it looks simple from the consumer side. A dot moves, an ETA counts down. Underneath, DoorDash has to continuously collect location data from Dasher phones, push it through a backend pipeline, and fan it out to exactly the right customer's app, all within a couple of seconds, across a fleet of Dashers making millions of deliveries at once. The engineering challenge is less about any single piece of that pipeline and more about the trade-offs at every layer: how often to ask a Dasher's phone for its location, how to route that update to the one customer who needs it, and how to make a stream of discrete GPS pings look like smooth motion on a map.
+Watching a little car icon glide across a map towards your address is one of the most reassuring parts of ordering delivery. From the customer's side, it looks simple: a dot moves, and an ETA counts down.
 
-## Location freshness versus battery life
+Underneath, DoorDash has to:
 
-The most basic tension in the system is that more frequent GPS pings mean a more accurate, up-to-date position on the map, but GPS polling and network transmission both drain a Dasher's phone battery. A real cost for someone who may be on shift for hours. DoorDash's approach is to vary the ping frequency based on context rather than polling at a single fixed rate: a Dasher who's actively en route to a drop-off with an order in hand needs more frequent updates than one who's idle waiting for a new assignment, since the active delivery leg is exactly when a customer is watching the map most closely and precise ETAs matter most.
+1. continuously **collect** location data from Dashers' phones,
+2. push it through a **backend pipeline**,
+3. **fan it out** to exactly the right customer's app,
+
+all within a couple of seconds, across a fleet making millions of deliveries at once.
+
+The challenge is less about any single piece of that pipeline, and more about the **trade-offs at every layer**:
+
+- how often to ask a Dasher's phone for its location,
+- how to route each update to the one customer who needs it,
+- how to make a stream of separate GPS pings look like smooth motion on a map.
+
+## Fresh location versus battery life
+
+The most basic tension:
+
+- **More frequent GPS pings** give a more accurate, up-to-date position.
+- But GPS polling and network transmission both **drain the Dasher's battery**. That's a real cost for someone who may be on shift for hours.
+
+DoorDash **varies the ping frequency by context**, instead of polling at one fixed rate.
+
+A Dasher actively heading to a drop-off, with an order in hand, needs more frequent updates than one sitting idle waiting for an assignment. The active delivery leg is exactly when the customer is watching the map most closely, and precise ETAs matter most.
 
 ## Getting updates to the right customer, not everyone
 
-At any given moment, DoorDash has a huge number of deliveries in flight simultaneously, but each customer only cares about their own Dasher's location. That means the system can't simply broadcast every location update to every connected client. It has to route each Dasher's position updates specifically to the customer (and merchant, where relevant) tracking that particular delivery. This kind of targeted fan-out, scoped to an individual order rather than broadcast platform-wide, is what keeps the pipeline's bandwidth and server load proportional to active deliveries rather than to the whole user base.
+At any moment, a huge number of deliveries are in flight. But each customer only cares about **their own** Dasher's location.
+
+So the system can't broadcast every update to every connected client. It must route each Dasher's position **specifically to the customer** (and the merchant, where relevant) tracking that delivery.
+
+This targeted fan-out, scoped to one order rather than broadcast platform-wide, keeps bandwidth and server load proportional to **active deliveries**, not to the whole user base.
 
 ```text
 Dasher app --location ping--> backend ingestion
@@ -38,27 +63,45 @@ Dasher app --location ping--> backend ingestion
 
 ## Smoothing raw GPS into a believable path
 
-Raw GPS coordinates arriving every few seconds would make the map marker visibly jump from point to point rather than glide, so the client side of the experience interpolates between received positions, animating the marker smoothly along a plausible path rather than snapping it directly to each new raw coordinate. This is a purely presentational layer sitting on top of the raw data pipeline, but it matters enormously for how trustworthy the tracking experience feels to a customer watching it.
+Raw GPS coordinates arriving every few seconds would make the map marker visibly **jump** from point to point, instead of gliding.
+
+So the app **interpolates** between received positions, animating the marker smoothly along a plausible path, instead of snapping it to each new raw coordinate.
+
+That's a purely presentational layer on top of the data pipeline. But it matters enormously for how trustworthy the tracking feels to a customer watching it.
 
 ## ETAs that update as reality changes
 
-The live location feed doesn't just drive the map. It also feeds back into the delivery's estimated arrival time, which recalculates as a Dasher's actual position and current traffic conditions diverge from the original estimate made when the order was first assigned. An ETA that never updates once a Dasher is on the road quickly loses a customer's trust the first time it turns out to be wrong.
+The live location feed doesn't only drive the map. It also feeds the **estimated arrival time**, which recalculates as the Dasher's real position and current traffic drift away from the original estimate.
 
-## What broke when they scaled
+An ETA that never updates once the Dasher is on the road quickly loses a customer's trust, the first time it turns out to be wrong.
 
-Phone GPS at 1 Hz for every Dasher is a battery and bandwidth tax, and a map that jumps 80 meters because of a canyon of buildings destroys trust. DoorDash has to sample location based on speed and proximity to pickup/dropoff (denser near the restaurant and the customer, sparser on a highway) and then smooth. Raw points are not a product.
+## What broke as they scaled
 
-Fan-out is the Discord presence problem with a moving point: only the consumer (and maybe the merchant) for *this* delivery should get updates, not a city-wide broadcast. A pub/sub keyed by delivery id, with the consumer's app subscribed for the order's lifetime, keeps the firehose bounded. Millions of concurrent deliveries still mean a geospatial index for "Dashers near this store" for dispatch, which is a different query than "tell this one phone the next lat/lng."
+**GPS every second is a tax.** GPS at once a second for every Dasher is a battery and bandwidth tax. And a map that jumps 80 metres because of a canyon of tall buildings destroys trust.
 
-ETA is a model sitting on noisy GPS, traffic, and parking. If the map shows a Dasher two blocks away while ETA says 20 minutes, users believe neither. The tracking pipeline and the ETA service have to share a world model, or at least not contradict it in the UI.
+DoorDash has to sample location based on speed and on proximity to the pickup and drop-off: denser near the restaurant and the customer, sparser on a highway. Then it smooths. **Raw points aren't a product.**
 
-## A smaller-team version of the same idea
+**Fan-out is like Discord's presence problem, with a moving point.** Only the consumer (and maybe the merchant) for *this* delivery should get updates, not the whole city.
 
-Ping location every few seconds near destination, every 15–30s otherwise. Push to the one client via websocket or FCM. Snap to roads if you must, but never invent a path through a river. Compute ETA from remaining distance plus a simple speed prior. Add map-matching when users complain about teleporting pins, not before.
+A pub/sub channel keyed by delivery ID, with the consumer's app subscribed for the life of the order, keeps the firehose bounded.
 
-## What you can borrow
+Millions of concurrent deliveries still need a **geospatial index** for "which Dashers are near this store?" for dispatch. That's a different query from "tell this one phone the next latitude and longitude".
 
-- Vary the frequency of any expensive client-side operation (GPS polling, sensor reads) based on context, rather than polling at one fixed rate everywhere.
-- Route real-time updates specifically to the consumers who need them instead of broadcasting to everyone connected.
-- Smooth or interpolate sparse real-world data on the client before displaying it; raw discrete updates often look worse than they need to.
-- Recompute downstream estimates like ETAs continuously as new ground-truth data arrives, rather than treating an initial estimate as fixed.
+**The map and the ETA must agree.** ETA is a model sitting on top of noisy GPS, traffic and parking. If the map shows the Dasher two blocks away, while the ETA says 20 minutes, users believe neither.
+
+The tracking pipeline and the ETA service have to share one view of the world, or at least not contradict each other in the UI.
+
+## The same idea for a smaller team
+
+- Ping location every few seconds near the destination, and every 15 to 30 seconds otherwise.
+- Push to the one client that needs it, via a WebSocket or FCM.
+- Snap to roads if you must, but never invent a path through a river.
+- Compute the ETA from remaining distance plus a simple speed estimate.
+- Add map-matching when users complain about pins teleporting, not before.
+
+## What to take away
+
+- Vary the frequency of any expensive client-side operation (GPS polling, sensor reads) by context, instead of polling at one fixed rate everywhere.
+- Route real-time updates only to the consumers who need them, instead of broadcasting to everyone connected.
+- Smooth or interpolate sparse real-world data on the client before displaying it. Raw, discrete updates often look worse than they need to.
+- Recompute downstream estimates like ETAs continuously as new real data arrives, instead of treating the first estimate as fixed.

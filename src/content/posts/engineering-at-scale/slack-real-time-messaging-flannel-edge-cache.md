@@ -12,31 +12,97 @@ tags:
   - Real-Time Systems
 ---
 
-Opening Slack looks instant, but underneath it requires assembling a large amount of state fast: channel lists, membership, user profiles, presence, and unread counts, potentially for a workspace with hundreds of thousands of users spread across thousands of channels. Some of Slack's largest enterprise customers run workspaces at a size where naively querying all of that from primary datastores on every client connect or reconnect would be both too slow for users and dangerously heavy load on core databases, especially during connection storms.
+Opening Slack looks **instant**. Underneath, it means assembling **a lot of state, fast**:
+
+- **channel lists**,
+- **membership**,
+- **user profiles**,
+- **presence**,
+- **unread counts**.
+
+Potentially for a workspace with **hundreds of thousands of users**, spread across **thousands of channels**.
+
+Some of Slack's largest enterprise customers run workspaces at a size where **naively querying** all that from primary datastores on **every connect or reconnect** would be:
+
+- **too slow** for users,
+- **dangerously heavy** load on core databases, **especially during connection storms**.
 
 ## Flannel: a cache shaped around the connect problem
 
-Slack's answer, described in their engineering blog, was Flannel. An edge caching layer purpose-built for this exact problem rather than a generic cache. Flannel runs as a fleet of cache servers holding an in-memory, pre-hydrated view of the data a client needs immediately on connect: channel membership, user information, and related workspace state, organized around the natural unit of a team or workspace shard. Instead of a cold-start query against primary storage on every connection, clients get a fast initial state from a cache tier designed specifically to answer that one question quickly, which matters most for exactly the largest, highest-value workspaces where a real cold query would be slowest.
+Slack's answer, described on its engineering blog, was **Flannel**: an **edge caching layer** purpose-built for **exactly this problem**, not a generic cache.
 
-## The websocket gateway tier
+- Flannel runs as a **fleet of cache servers**.
+- They hold an **in-memory, pre-hydrated** view of the data a client needs **immediately on connect**: channel membership, user information, related workspace state.
+- That data is organized around the natural unit of a **team or workspace shard**.
 
-Once connected, Slack's live updates (new messages, typing indicators, presence changes) flow over persistent websocket connections maintained between every client and a tier of gateway servers. Slack has written about the operational challenges of running this connection layer at scale: handling connection storms when many clients reconnect at once, for example after a network blip or a deploy, and routing updates efficiently to potentially enormous numbers of simultaneously connected clients within one large workspace without triggering a fan-out problem structurally similar to the celebrity-account fan-out challenge other feed and messaging systems face.
+Instead of a **cold-start query** against primary storage on every connection, clients get a **fast initial state** from a tier designed to answer **that one question** quickly.
 
-Slack has also published postmortems describing incidents where infrastructure hiccups triggered mass client reconnects that then compounded into a secondary, self-inflicted load spike. A thundering herd of reconnect attempts hitting the gateway tier right when it was already recovering. That experience pushed Slack toward adding jitter and backoff to client reconnect logic, so that a shared trigger event (like a deploy or a brief network issue) doesn't cause every client to retry at exactly the same moment and re-create the very problem the retries were meant to recover from.
+That matters most for **exactly** the largest, highest-value workspaces, where a real cold query would be **slowest**.
+
+## The WebSocket gateway tier
+
+Once connected, Slack's **live updates** (new messages, typing indicators, presence changes) flow over **persistent WebSocket connections**, between every client and a tier of **gateway servers**.
+
+Slack has written about the operational challenges of running this connection layer at scale:
+
+- handling **connection storms**, when many clients reconnect at once (say, after a network blip, or a deploy),
+- routing updates efficiently to potentially **enormous numbers** of simultaneously connected clients **within one large workspace**.
+
+That second problem is structurally similar to the **celebrity-account fan-out** challenge other feed and messaging systems face.
+
+**Reconnect storms make recovery worse.** Slack has also published postmortems describing incidents where infrastructure hiccups triggered **mass client reconnects**.
+
+Those compounded into a **secondary, self-inflicted load spike**: a **thundering herd** of reconnect attempts, hitting the gateway tier **just as it was recovering**.
+
+That pushed Slack to add **jitter and backoff** to client reconnect logic.
+
+So a **shared trigger** (a deploy, or a brief network issue) doesn't make **every client retry at exactly the same moment**, re-creating the very problem the retries were meant to recover from.
 
 ## Scaling the pipeline underneath
 
-Behind the gateway and cache tiers, Slack has described building out job scheduling and queueing infrastructure to absorb bursts. A large workspace sending a message that needs to notify and update a large number of simultaneously connected clients generates a burst of downstream work that has to be smoothed out rather than processed synchronously in the request path, as Slack scaled from thousands to tens of millions of daily active users.
+Behind the gateway and cache tiers, Slack built **job scheduling and queueing** infrastructure to **absorb bursts**.
 
-## Operational gotchas of Flannel-style edge caches
+A large workspace sending a message that must notify and update a **large number** of connected clients generates a **burst of downstream work**.
 
-Flannel exists so a client does not pull the entire channel history and presence map from the core on every reconnect. The failure mode is an edge cache that is wrong in a way users notice immediately: a message that exists in the channel but not at the edge, or a deleted message that persists in a regional cache. Mid-size steal: versioned snapshots plus an increment log, and a client protocol that can resync from a cursor without downloading the world.
+That work has to be **smoothed out**, not processed synchronously in the request path. Especially as Slack scaled from **thousands** to **tens of millions** of daily active users.
 
-Operational gotcha: thundering reconnects after a blip. Every desktop client asks the edge for a full snapshot, the edge asks the core, and you turn a two-minute network hiccup into a half-hour outage. Coalesce, serve stale with a flag, and shed by workspace. Another is presence. "Active" data is high-churn and tempting to put in the same cache as messages; it will dominate invalidations. Split it. Multi-workspace Slack clients multiply subscriptions; an edge that shards by user rather than workspace can hotspot a power user. Authorization must be evaluated at the edge or you will leak a private channel to a user who was removed while their cache was warm. Treat membership revocation as a hard invalidation with a deadline, not a lazy TTL. If you cannot afford Flannel, start with per-channel cursors and a CDN only for static assets; do not cache chat bodies at a shared edge without an auth story.
+## How Flannel-style edge caches go wrong
 
-## What you can borrow
+Flannel exists so a client **doesn't pull** the entire channel history and presence map from the core **on every reconnect**.
 
-- For any product with expensive-to-assemble initial state, a dedicated read-optimized cache tier sitting between clients and the source of truth is often a better investment than trying to optimize the primary database query itself.
-- Add jitter and exponential backoff to any client reconnect logic, without it, a shared trigger event turns into a synchronized retry storm that can re-create the outage it's recovering from.
-- Treat your largest tenant or workspace as its own distinct load-testing scenario, not just a bigger version of the average case; the failure modes are often qualitatively different, not just larger.
-- Move bursty downstream work (notifications, fan-out updates) onto queues rather than handling it synchronously in the request path that triggered it.
+**Visibly wrong caches.** An edge cache that's **wrong in a way users notice immediately**:
+
+- a message that exists in the channel, but **not at the edge**,
+- a **deleted** message that **persists** in a regional cache.
+
+A mid-size version:
+
+- **versioned snapshots**, plus an **increment log**,
+- a client protocol that can **resync from a cursor**, without downloading the world.
+
+**Thundering reconnects.** **Thundering reconnects** after a blip:
+
+1. Every desktop client asks the edge for a **full snapshot**.
+2. The edge asks the **core**.
+3. A two-minute network hiccup becomes a **half-hour outage**.
+
+**Coalesce** requests, **serve stale** data with a flag, and **shed load by workspace**.
+
+**Presence churns caches.** **Presence**. "Active" status is **high-churn**, and tempting to put in the **same cache as messages**. It will **dominate invalidations**. **Split it out.**
+
+**Power users and hotspots.** **Multi-workspace clients** multiply subscriptions. An edge that shards **by user**, instead of **by workspace**, can **hotspot a power user**.
+
+**Authorization at the edge.** **Authorization must be evaluated at the edge.** Otherwise you'll **leak a private channel** to a user who was **removed** while their cache was **warm**.
+
+Treat **membership revocation** as a **hard invalidation, with a deadline**, not a lazy TTL.
+
+**If you can't afford Flannel**, start with **per-channel cursors**, and a **CDN only for static assets**.
+
+**Don't cache chat bodies** at a shared edge **without an authorization story**.
+
+## What to take away
+
+- For any product with expensive-to-assemble initial state, a dedicated read-optimized cache tier between clients and the source of truth is often a better investment than optimizing the primary database query.
+- Add jitter and exponential backoff to all client reconnect logic. Without it, a shared trigger becomes a synchronized retry storm that can re-create the outage it's recovering from.
+- Treat your largest tenant or workspace as its own load-testing scenario, not just a bigger version of the average. Its failure modes are often qualitatively different, not just larger.
+- Move bursty downstream work (notifications, fan-out updates) onto queues, instead of handling it synchronously in the request path that triggered it.

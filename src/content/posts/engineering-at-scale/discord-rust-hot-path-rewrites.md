@@ -12,13 +12,30 @@ tags:
   - Performance
 ---
 
-Discord's engineering culture has never treated any single language as sacred: Elixir runs the gateway, Python and Go have both been used for services, and over time Rust has quietly taken over a growing number of the system's hottest, most latency-sensitive paths. What's notable isn't that Discord uses Rust; it's how deliberately targeted the adoption was. Rather than a company-wide rewrite mandate, each move to Rust followed the same pattern: a specific service was identified as a garbage-collection or latency outlier through real production data, and Rust was brought in as a surgical fix for that specific bottleneck.
+Discord's engineering culture has never treated any one language as sacred:
 
-## The Read States service: Go's garbage collector under pressure
+- **Elixir** runs the gateway.
+- **Python** and **Go** have both been used for services.
+- Over time, **Rust** has quietly taken over a growing number of the system's hottest, most latency-sensitive paths.
 
-One of the clearest, most publicly documented examples was the Read States service. The component responsible for exactly the kind of per-user, per-channel "have you seen this message" bookkeeping that has to handle enormous request volume with low, predictable latency. Discord had originally built this service in Go, which served well for a long time, but as load grew the team started seeing periodic latency spikes that traced back to Go's garbage collector. The service's memory access pattern (large in-memory caches with a lot of churn) meant garbage collection pauses showed up as visible latency spikes at the tail, exactly the kind of behavior that's easy to miss in average-latency dashboards but painful in p99 numbers.
+What's notable isn't that Discord uses Rust. It's how **deliberately targeted** the adoption was.
 
-Rust's lack of a garbage collector, using ownership and borrowing checked at compile time instead of runtime GC, eliminated that entire class of latency spike by construction. Discord's engineers wrote candidly about the rewrite, noting that the memory safety guarantees Rust provided at compile time also meant the rewritten service avoided a category of bugs (use-after-free, data races) that would otherwise be a real risk when hand-optimizing a service this performance-sensitive.
+There was no company-wide rewrite mandate. Each move to Rust followed the same pattern:
+
+1. Real production data showed a specific service was an outlier for garbage collection or latency.
+2. Rust was brought in as a **surgical fix** for that specific bottleneck.
+
+## Read States: Go's garbage collector under pressure
+
+One of the clearest, most publicly documented examples is the **Read States** service. It handles the per-user, per-channel "have you seen this message?" bookkeeping, at enormous request volume, with low, predictable latency.
+
+Discord originally built it in Go, and it served well for a long time. But as load grew, the team saw **periodic latency spikes** that traced back to **Go's garbage collector**.
+
+The service's memory pattern (large in-memory caches, with lots of churn) meant GC pauses showed up as visible spikes at the tail. That's easy to miss on average-latency dashboards, and painful in 99th-percentile numbers.
+
+**Rust has no garbage collector.** It checks ownership and borrowing at compile time instead. That removed the whole class of GC latency spikes by construction.
+
+Discord's engineers also noted that Rust's compile-time **memory safety** meant the rewrite avoided a category of bugs (use-after-free, data races) that would otherwise be a real risk when hand-optimizing such a performance-sensitive service.
 
 ```
 Go service: steady latency, periodic GC-pause spikes at p99
@@ -27,29 +44,57 @@ Rust service: no GC pauses; latency variance driven by actual load, not collecto
 
 ## Speeding up Elixir at its own boundaries
 
-Rust also found its way into Discord's Elixir-based gateway, not by replacing Elixir but by accelerating specific operations at its boundaries through native interoperability. Elixir's BEAM runtime is excellent for concurrency and fault isolation but isn't optimized for raw CPU-bound work like certain kinds of data encoding and serialization at high throughput. Discord used Rust, invoked from Elixir through native interfaces, to speed up hot operations in the gateway's data path. The kind of work where a tight, allocation-conscious native implementation meaningfully outperformed the general-purpose BEAM runtime doing the same computation.
+Rust also found its way into the Elixir-based gateway. Not by replacing Elixir, but by **accelerating specific operations at its boundaries**, through native interoperability.
 
-This pattern (keep the orchestration and concurrency model in the language built for it, drop into Rust only for the specific CPU-bound inner loop) let Discord get the best of both without rewriting the whole gateway.
+The BEAM runtime is excellent for concurrency and fault isolation. It isn't optimized for raw, CPU-bound work, like certain kinds of high-throughput encoding and serialization.
+
+Discord called Rust from Elixir, through native interfaces, to speed up hot operations in the gateway's data path. That's the kind of work where a tight, allocation-conscious native implementation clearly beats the general-purpose BEAM doing the same computation.
+
+The pattern:
+
+- keep the orchestration and concurrency model in the language built for it,
+- drop into Rust only for the specific CPU-bound inner loop.
+
+That gave Discord the best of both, without rewriting the whole gateway.
 
 ## Choosing rewrites with data, not dogma
 
-What ties these examples together is that each one started from a concrete, measured production problem rather than a general belief that Rust is simply better. The Read States rewrite followed specifically from observed GC-driven tail latency; the Elixir acceleration followed from profiling that identified specific CPU-bound bottlenecks at the runtime's boundary. Discord's public engineering writing about these decisions consistently frames Rust as the right tool for a specific, identified job, not a wholesale platform migration. A discipline worth noting given how easy it is for a successful point rewrite to turn into pressure for an unjustified full rewrite elsewhere.
+Each example started from a **concrete, measured production problem**, not a general belief that Rust is simply better.
 
-## What broke when they scaled
+- The Read States rewrite followed directly from observed, GC-driven tail latency.
+- The Elixir acceleration followed from profiling that found specific CPU-bound bottlenecks at the runtime's boundary.
 
-Go's GC is not uniformly bad. It becomes a product incident when the heap is large, allocation rate is high, and the SLO is a tight p99: Read States with hot in-memory maps is that shape. Discord's engineering posts on the rewrite describe moving that service to Rust so pauses were not a function of the collector. The risk of a rewrite is semantic drift: unread badges are user-visible; a faster wrong answer is a bug. They needed parity tests against the Go service, not just a benchmark of raw writes.
+Discord's public writing consistently frames Rust as the right tool for a specific, identified job, not a wholesale platform migration.
 
-Elixir's BEAM remained the right place to hold millions of WebSocket processes. The break was CPU on the edge of that world: encoding, compression, or tight data transforms where BEAM's per-process GC and interpreter/JIT trade-offs lose to a Rust NIF. Native code that can crash the VM is the opposite of "let it crash" isolation, so the boundary has to be small and well-tested.
+That discipline is worth noticing. It's easy for one successful rewrite to turn into pressure for unjustified rewrites everywhere else.
 
-A culture that celebrates Rust can over-apply it. Discord's public narrative is useful because it keeps Elixir and (historically) Go in the mix. Scaling the *organization* means a playbook: measure tail latency, identify GC or CPU, rewrite a box, stop.
+## What broke as they scaled
 
-## A smaller-team version of the same idea
+**Go's GC isn't uniformly bad.** It becomes a product incident when the heap is large, the allocation rate is high, and the 99th-percentile target is tight. Read States, with its hot in-memory maps, is exactly that shape.
 
-Flamegraph the service that pages you. If the time is in GC or memcpy of giant JSON, consider a tighter runtime or precompute. Most CRUD APIs should stay in your main language. If you mix Rust into Elixir/Python, isolate it behind a clear C ABI and treat a NIF crash as a Sev-1 design smell. Rewrite one service after you can A/B it.
+**The risk of a rewrite is semantic drift.** Unread badges are visible to users, so a faster wrong answer is a bug. Discord needed parity tests against the Go service, not just a benchmark of raw writes.
 
-## What you can borrow
+**The BEAM stayed the right home for WebSockets.** It's still the right place to hold millions of WebSocket processes.
 
-- Let production tail-latency data, not intuition, tell you where a garbage collector (or any runtime overhead) is actually costing you: GC pauses hide in averages and show up in p99/p999.
-- A language rewrite doesn't have to be all-or-nothing: using a fast, safe systems language for just the CPU-bound inner loop of a system built in something else is a legitimate, lower-risk pattern.
-- Memory safety guarantees checked at compile time matter more, not less, in exactly the highly optimized, hand-tuned code where GC-avoidance work would otherwise raise real risk of memory bugs.
-- Treat each rewrite as a targeted response to a measured bottleneck: resist letting one successful rewrite become a mandate to rewrite everything else in the same language.
+What broke was **CPU at the edge** of that world: encoding, compression, or tight data transforms, where the BEAM's per-process GC and execution trade-offs lose to a Rust **NIF** (native implemented function).
+
+But native code that can crash the VM is the opposite of "let it crash" isolation. So that boundary has to stay small, and well tested.
+
+**Culture can over-apply Rust.** A culture that celebrates Rust can reach for it too often. Discord's story is useful precisely because it keeps Elixir (and historically Go) in the mix.
+
+Scaling the *organization* means having a playbook: measure tail latency, identify GC or CPU, rewrite one box, stop.
+
+## The same idea for a smaller team
+
+- Flame-graph the service that pages you.
+- If the time goes on GC, or on copying giant JSON blobs, consider a tighter runtime, or precomputing.
+- Most CRUD APIs should stay in your main language.
+- If you mix Rust into Elixir or Python, isolate it behind a clear C ABI, and treat a NIF crash as a serious design smell.
+- Rewrite one service, and only once you can A/B test it.
+
+## What to take away
+
+- Let production tail-latency data, not intuition, show you where a garbage collector (or any runtime overhead) is costing you. GC pauses hide in averages, and show up at the 99th and 99.9th percentiles.
+- A language rewrite doesn't have to be all-or-nothing. Using a fast, safe systems language just for the CPU-bound inner loop of a system written in something else is a legitimate, lower-risk pattern.
+- Compile-time memory safety matters *more* in highly optimized, hand-tuned code, where avoiding GC would otherwise raise the risk of memory bugs.
+- Treat each rewrite as a targeted response to a measured bottleneck. Don't let one success become a mandate to rewrite everything in the same language.

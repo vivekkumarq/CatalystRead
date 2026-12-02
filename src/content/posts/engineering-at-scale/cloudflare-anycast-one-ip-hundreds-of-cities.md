@@ -20,39 +20,76 @@ sources:
     url: "https://blog.cloudflare.com"
 ---
 
-Most services on the internet use unicast addressing: one IP address maps to one physical machine, or at most one data center, and traffic finds its way there over whatever path routing decides is best. That model breaks down for a network like Cloudflare's, which needs to terminate connections in hundreds of cities at once, close to whoever happens to be requesting a page, while presenting customers with a simple, stable set of IP addresses to point their DNS at. The company's answer, used since its earliest days, is anycast: the same IP address is announced simultaneously from every one of Cloudflare's data centers around the world.
+Most services on the internet use **unicast** addressing. One IP address maps to one physical machine, or at most one data centre, and traffic gets there by whatever path routing decides is best.
 
-## How the same address gets everywhere
+That model breaks down for a network like Cloudflare's. It needs to:
 
-Anycast relies on BGP, the routing protocol that glues together the independently-operated networks making up the internet. Cloudflare announces a given IP prefix from routers in every data center it operates, and each of those announcements propagates outward through the networks of the internet's other operators. A router somewhere in, say, Mumbai ends up with multiple paths to reach that IP address (one through a data center in Mumbai, another through one in Singapore, another through Frankfurt) and ordinary BGP path selection, which favors shorter, cheaper paths, tends to steer traffic toward whichever announcement is topologically closest. No DNS-based geolocation trickery is required at all: the same IP address is genuinely present in many places, and the network itself figures out which instance a given packet should go to.
+- terminate connections in **hundreds of cities at once**, close to whoever is requesting a page,
+- give customers a **simple, stable set of IP addresses** to point their DNS at.
 
-The practical effect is that a visitor in São Paulo and a visitor in Warsaw can both connect to the exact same IP address and land on two entirely different physical servers, each the nearest one to them, without either party's software needing to know that happened.
+The company's answer, used since its earliest days, is **anycast**: the **same IP address** is announced simultaneously from **every one** of Cloudflare's data centres around the world.
+
+## How the same address ends up everywhere
+
+Anycast relies on **BGP**, the routing protocol that glues together the internet's independently run networks.
+
+1. Cloudflare announces an IP prefix from routers in every data centre it runs.
+2. Each announcement spreads outward through other operators' networks.
+3. A router in, say, Mumbai ends up with several paths to that IP: one via a Mumbai data centre, another via Singapore, another via Frankfurt.
+4. Ordinary BGP path selection, which prefers shorter and cheaper paths, tends to steer traffic to whichever announcement is **topologically closest**.
+
+No DNS geolocation trickery is needed. The same IP address genuinely exists in many places, and the network itself works out which copy each packet should go to.
+
+In practice, a visitor in São Paulo and a visitor in Warsaw can connect to exactly the same IP address, and land on two completely different servers, each the nearest to them, without either side's software knowing it happened.
 
 ## What anycast buys beyond latency
 
-The latency win (landing users on a nearby data center) is the most visible benefit, but anycast's more important property for a company like Cloudflare is what it does for DDoS resilience. Because the same address is served from hundreds of locations, an attack traffic flood aimed at that IP doesn't converge on one machine or one data center: BGP naturally spreads the attacking traffic across every location currently announcing the prefix, roughly in proportion to how much of the internet each location is topologically closest to. A volumetric attack that would overwhelm any single data center gets diffused across Cloudflare's entire global capacity instead, which is a structural mitigation that exists before any purpose-built DDoS defense system even has to act.
+The **latency** win (users land on a nearby data centre) is the most visible benefit.
 
-Anycast also simplifies failover: if a data center goes offline for maintenance or an outage, its BGP announcements withdraw, and traffic that would have gone there simply reroutes to the next-nearest location through the same mechanism, with no changes needed on the customer or client side.
+For Cloudflare, though, anycast's more important property is **DDoS resilience**.
+
+Because the same address is served from hundreds of locations, an attack flood aimed at it doesn't converge on one machine or one data centre. BGP naturally **spreads the attack** across every location announcing the prefix, roughly in proportion to how much of the internet each location is closest to.
+
+A volumetric attack that would overwhelm any single data centre gets diluted across Cloudflare's entire global capacity. That's a **structural** defence, in place before any purpose-built DDoS system even has to act.
+
+Anycast also makes **failover** simple. If a data centre goes offline for maintenance or an outage, its BGP announcements are withdrawn. Traffic that would have gone there simply reroutes to the next-nearest location, through the same mechanism, with no change needed on the customer's or client's side.
 
 ## The engineering cost of anycast
 
-None of this is free. Running anycast well means Cloudflare has to keep every data center capable of terminating any connection for any customer, since a router's path decision, not Cloudflare's application layer, decides where a given packet lands, and that decision isn't sticky in the way a load balancer's session affinity would be. That's part of why the config-propagation problem Quicksilver solves and the need for globally consistent edge software matter so much: anycast only works cleanly if every location genuinely is a peer of every other, running the same configuration and code.
+None of this is free.
 
-## What broke when they scaled
+Running anycast well means **every data centre must be able to handle any connection, for any customer**. A router's path choice, not Cloudflare's application layer, decides where a packet lands. And that choice isn't "sticky" the way a load balancer's session affinity is.
 
-Anycast is not session-sticky. A TCP handshake that lands in Frankfurt can, after a BGP shift, see follow-on packets try another city unless you terminate state at the first hop or use protocols that tolerate it. HTTP/3 and connection migration make this more interesting, not less. Cloudflare has to make every PoP a full peer: same software, same config (Quicksilver), enough capacity that "the nearest city" is never a tiny leftover POP that melts when a transatlantic path flaps.
+That's part of why config propagation (the problem Quicksilver solves) and globally consistent edge software matter so much. Anycast only works cleanly if every location is genuinely a peer of every other, running the same configuration and code.
 
-BGP itself is the control plane. A leak, a more-specific prefix from a third party, or a datacenter that keeps announcing while sick will suck traffic into a black hole. Withdrawal has to be fast and coordinated with health. Anycast DDoS spreading also means *you* absorb a share of every volumetric attack aimed at a customer IP: capacity planning is global, not per VIP.
+## What broke as they scaled
 
-Uneven internet topology produces "wrong" cities: a user in one country routed to another because of peering, not geography. Latency SLOs then need measurement from real client vantage points, not map distance.
+**Anycast isn't session-sticky.** A TCP handshake that lands in Frankfurt can, after a BGP shift, see its next packets head to another city. Unless you terminate state at the first hop, or use protocols that tolerate the move. HTTP/3 and connection migration make this more interesting, not less.
 
-## A smaller-team version of the same idea
+So Cloudflare has to make every point of presence a **full peer**: the same software, the same config (Quicksilver), and enough capacity that "the nearest city" is never a tiny leftover site that melts when a trans-Atlantic path flaps.
 
-You probably should not run global anycast. Use a CDN or DNS geo-steering. If you have two regions, announce independently and fail over with health-checked DNS or a load balancer. The borrowable idea is: identical serving stacks and a routing-layer failover that does not require clients to change IPs. Keep a VIP's backends equivalent. Test withdrawal.
+**BGP itself is the control plane.** A route leak, a more-specific prefix announced by a third party, or a data centre that keeps announcing while it's sick, will suck traffic into a black hole. Withdrawal has to be fast, and tied to health checks.
 
-## What you can borrow
+**You absorb every attack.** Anycast spreads DDoS traffic, which also means Cloudflare absorbs a share of *every* volumetric attack aimed at any customer's IP. Capacity planning is global, not per address.
 
-- Anycast's core idea (let routing itself do the work of directing traffic to the nearest healthy instance) is a network-layer alternative to application-layer geo-routing, and it fails over for free when a location goes dark.
-- Distributing the same identity across many locations turns a concentrated attack surface into a diffuse one; this applies to more than IP addresses.
-- A technique that solves latency and a technique that solves resilience are sometimes the same technique: don't evaluate infrastructure choices on a single axis.
+**Geography isn't topology.** Uneven internet topology produces "wrong" cities. A user in one country gets routed to another because of peering agreements, not distance. Latency targets need measurement from real client vantage points, not map distance.
+
+## The same idea for a smaller team
+
+You probably shouldn't run global anycast. Use a CDN, or geographic steering in DNS.
+
+If you have two regions, announce them independently, and fail over with health-checked DNS or a load balancer.
+
+The idea worth borrowing:
+
+- identical serving stacks everywhere,
+- failover at the routing layer that doesn't require clients to change IP addresses,
+- every backend behind an address kept equivalent,
+- withdrawal actually tested.
+
+## What to take away
+
+- Anycast's core idea (let routing itself send traffic to the nearest healthy copy) is a network-layer alternative to geographic routing in the application, and it fails over for free when a location goes dark.
+- Spreading the same identity across many locations turns a concentrated attack surface into a diffuse one. That applies to more than IP addresses.
+- The technique that solves latency and the one that solves resilience are sometimes the same. Don't judge infrastructure choices on a single axis.
 - Global uniformity (every location running identical configuration) is a prerequisite for techniques like anycast to work safely, not an optional nicety.

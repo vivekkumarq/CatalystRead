@@ -19,29 +19,74 @@ sources:
     url: "https://partner.booking.com"
 ---
 
-Hotel search looks like web search until the document is a room-night that can vanish while the user reads the page. Booking.com sits on a mix of hotels it represents, channel managers, and other OTAs' connectivity. Availability is a distributed, delayed, sometimes lying dataset. The engineering job is to make search fast enough to type-ahead across the world, accurate enough that checkout does not bounce, and honest enough that partners do not get overbooked into a support crisis.
+Hotel search looks like web search, until you notice that each result is a **room-night that can disappear while the user is still reading the page**.
 
-## Indexes of possibility versus truth at book
+Booking.com draws on a mix of sources: hotels it represents directly, channel managers, and connections to other online travel agencies. So availability is a **distributed, delayed, and sometimes wrong** dataset.
 
-A common pattern in travel is a fast path that filters hotels likely to have a room (a cached availability index, rate caches, geo and filter predicates) and a slower confirmation at property page or checkout against a more live source. If you hit the partner for every search keystroke, the partner falls over and you are rate-limited. If you never hit the partner, you sell ghosts. Booking-scale systems keep a derived index with TTLs that vary by how volatile the property is (a 2,000-room resort on a Tuesday vs. a 3-room B&B on New Year's Eve).
+The engineering job is to make search:
 
-Rates and restrictions (min stay, closed to arrival) are part of availability. A room that exists but cannot be booked for that stay is a miss, not a hit. Search that ignores restrictions is a pretty grid of 404s.
+- **fast** enough for type-ahead across the whole world,
+- **accurate** enough that checkout doesn't bounce,
+- **honest** enough that partners don't get overbooked into a support crisis.
 
-## Fanout, geo, and the long tail of properties
+## An index of what's possible, and the truth at booking time
 
-Queries are geo + dates + occupancy + filters. The index is sharded by geography or property id. Fanout to too many shards for a "Europe" query is a latency tail. Coarse-to-fine geo and pre-aggregation help. Personalization and ranking sit on top; they must not promote sold-out properties because the ranker is fresher than availability.
+A common pattern in travel has two paths:
 
-Overbooking policy is a business rule encoded in software. Some partners allow it; some do not. The platform has to know which truth it promised the traveler. Idempotent booking requests and holds (temporary allotments) reduce double sales when two users click the last room. Holds expire. Expiry races are the incident.
+1. **A fast path** that filters hotels *likely* to have a room, using a cached availability index, cached rates, and geographic and filter conditions.
+2. **A slower confirmation**, at the property page or checkout, against a more live source.
 
-## Failure modes of inventory search
+- If you call the partner for every keystroke in search, the partner falls over, and you get rate-limited.
+- If you never call the partner, you sell ghost rooms.
 
-The concrete failure is a cache stampeded at a flash sale: every node misses, every node calls the channel manager, the manager times out, search shows empty or shows everything. Mid-size steal: stale-while-revalidate for search, reserved concurrency to partners, and serving slightly stale "available" with a hard check before payment.
+Systems at Booking's scale keep a **derived index**, with cache lifetimes that depend on how volatile each property is. A 2,000-room resort on a Tuesday isn't the same as a 3-room B&B on New Year's Eve.
 
-Operational gotcha: date-boundary bugs around timezones and hotel local midnight. A room "available tonight" depends on whose clock. Another is occupancy: a search for 3 adults in a room that sleeps 2 should not appear, but extra-bed rules are partner-specific. Wrong occupancy filters create checkout failures that look like payments bugs. Connectivity outages should degrade a property to "check rates" rather than to a confident yes. Measure look-to-book and cancellation after book as quality, not only search p99. If you rebuild the availability index from a nightly dump, you will lie all afternoon. Incremental updates and partner push matter. Test a double-click on the last room from two datacenters. That is the actual product.
+**Rates and restrictions are part of availability** too: a minimum stay, "closed to arrival" on certain dates. A room that exists but can't be booked for that particular stay is a miss, not a hit.
 
-## What you can borrow
+Search that ignores restrictions is a pretty grid of dead ends.
 
-- Split fast cached search from a confirmatory live check before money moves.
-- Protect partner APIs with concurrency limits; search traffic is not their capacity plan.
-- Encode restrictions and occupancy in the index, not only "rooms > 0."
-- Use short holds with expiry for last-room races, and test them across regions.
+## Fan-out, geography, and the long tail of properties
+
+Queries combine location, dates, number of guests and filters. The index is **sharded** by geography or property ID.
+
+A query for all of "Europe" that fans out to too many shards creates a long latency tail. Going from coarse to fine geography, and pre-aggregating, both help.
+
+Personalization and ranking sit on top. They must never promote sold-out properties just because the ranker is fresher than the availability data.
+
+**Overbooking policy is a business rule encoded in software.** Some partners allow it, some don't. The platform has to know which promise it made to the traveller.
+
+When two users click on the last room at once:
+
+- **Idempotent booking requests** help.
+- **Holds** (temporary allocations) reduce double sales.
+
+Holds expire, and races around expiry are where incidents come from.
+
+## How inventory search goes wrong
+
+**A cache stampede during a flash sale.** Every node misses its cache at once, every node calls the channel manager, the manager times out, and search shows either nothing or everything.
+
+The fix:
+
+- serve slightly stale results while refreshing in the background (**stale-while-revalidate**),
+- reserve a fixed amount of concurrency for each partner,
+- show "available" from a slightly stale cache, but do a hard check before taking payment.
+
+**Date boundaries and timezones.** A room "available tonight" depends on whose clock you mean: the user's, the server's, or the hotel's local midnight.
+
+**Occupancy.** A search for 3 adults shouldn't show a room that sleeps 2. But extra-bed rules differ by partner. Wrong occupancy filters create checkout failures that look like payment bugs.
+
+**Partner connectivity outages.** When a partner can't be reached, downgrade the property to "check rates", not a confident "yes".
+
+Some habits that help:
+
+- Measure **look-to-book** and **cancellations after booking** as quality metrics, not just search latency.
+- Don't rebuild the availability index from a nightly dump. You'll be wrong all afternoon. Incremental updates and partner push matter.
+- Test a double-click on the last room, from two data centres at once. That *is* the product.
+
+## What to take away
+
+- Separate fast cached search from a live confirmation check before money moves.
+- Protect partner APIs with concurrency limits. Your search traffic isn't their capacity plan.
+- Put restrictions and occupancy in the index, not just "rooms > 0".
+- Use short holds that expire for last-room races, and test them across regions.

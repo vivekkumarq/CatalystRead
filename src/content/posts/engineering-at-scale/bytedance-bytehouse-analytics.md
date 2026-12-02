@@ -19,29 +19,75 @@ sources:
     url: "https://clickhouse.com/docs"
 ---
 
-ByteDance generates event volumes that make a conventional warehouse queue overnight. Interactive analytics (funnels, retention, experiment dashboards) wants seconds, not hours. ByteHouse is ByteDance's analytics product (internal lineage, then commercialized) built around the ClickHouse execution model: columnar storage, sparse indexes, and distributed queries over shards. The company-sized twist is multi-tenancy, ingestion from their event buses, and SQL tooling that analysts will actually use without each team standing up a wild ClickHouse cluster.
+ByteDance generates event volumes that would leave a conventional data warehouse queuing overnight.
 
-## Why ClickHouse-shaped at all
+But interactive analytics (funnels, retention, experiment dashboards) needs answers in **seconds**, not hours.
 
-ClickHouse wins at scan-heavy aggregations with high compression and a merge-tree that likes appends. ByteDance's event tables are that workload. ByteHouse layers resource isolation, a query gateway, and management that raw ClickHouse leaves to you. Without isolation, one analyst's `SELECT *` with a missing filter becomes everyone else's outage. That is the warehouse problem ClickHouse users discover on week two.
+**ByteHouse** is ByteDance's analytics product. It began internally and was later sold commercially. It's built on the **ClickHouse** execution model:
 
-Ingestion is as important as queries. Kafka (or internal equivalents) into MergeTree tables needs batching, exactly-once or at-least-once with idempotent inserts, and a plan for mutations (ClickHouse's weak spot). ByteHouse's value is making those knobs a platform rather than folklore in a wiki.
+- **columnar storage**,
+- **sparse indexes**,
+- **distributed queries** across shards.
 
-## Materialized views and the temptation to precompute everything
+The company-sized twist is:
 
-Dashboards want the same funnel every five minutes. Materialized views and summming tables make that cheap and make schema evolution painful. A ByteHouse-like platform has to offer guided aggregations without locking the company into a thousand hidden pipelines. Cold storage tiers matter: not every event at day 400 needs SSD.
+- **multi-tenancy**,
+- **ingestion** from ByteDance's event buses,
+- **SQL tooling** analysts will actually use, without every team standing up its own wild ClickHouse cluster.
 
-SQL compatibility and UDFs let data scientists stay. If the product requires a custom dialect that is almost ClickHouse but not, you split the hiring market. ByteHouse's public materials emphasize ClickHouse compatibility for a reason.
+## Why build on ClickHouse at all?
 
-## Failure modes of a company ClickHouse
+ClickHouse wins at aggregations that scan a lot of data. It compresses well, and its **MergeTree** storage likes appends. ByteDance's event tables are exactly that workload.
 
-The concrete failure is a distributed JOIN that explodes memory on a huge right table because someone wrote an application-style join. Mid-size steal: query gates, default limits, and an explain that analysts can see before they page on-call.
+ByteHouse adds what raw ClickHouse leaves to you:
 
-Operational gotcha: ZooKeeper/ClickHouse Keeper load from too many parts. A high-ingest table that never merges will hit "too many parts" and stop. Platform-level merge throttling and part-count alerts belong in ByteHouse, not in each tenant's hope. Another is mutations to delete GDPR rows that rewrite weeks of data during peak. Schedule deletions. Multi-tenant noisy neighbor: CPU stealing on a shared replica. Cgroups and separate warehouses for the hottest product. If you offer a "warehouse" to 100 teams, backup and restore are your problem. A ClickHouse replica is not a backup. Test a table restore. Schema: Nested columns and Arrays are powerful and are how you make every query a CPU melt if you overuse them. Document table design standards. Steal those standards even if you just run vanilla ClickHouse. A warehouse product also needs a kill switch for a query that has already started: without it, on-call's only tool is restarting a replica and punishing every other tenant. Publish query_id in the UI and make cancel work. Chargeback CPU to teams or the commons will fill with accidental Cartesian products the week after a new hire arrives.
+- **resource isolation**,
+- a **query gateway**,
+- **management** tooling.
 
-## What you can borrow
+Without isolation, one analyst's `SELECT *` with a missing filter becomes everyone else's outage. That's the warehouse problem ClickHouse users discover in week two.
 
-- Put a gateway with limits in front of ClickHouse-style engines; raw clusters will be killed by one query.
-- Alert on part counts and ingest lag, not only on query latency.
-- Treat materialized views as products with owners, not as anonymous speed hacks.
-- Isolate tenants; interactive analytics is a noisy-neighbor generator.
+**Ingestion matters as much as queries.** Loading from Kafka (or internal equivalents) into MergeTree tables needs:
+
+- batching,
+- exactly-once, or at-least-once with idempotent inserts,
+- a plan for **mutations** (updates and deletes), which are ClickHouse's weak spot.
+
+ByteHouse's value is turning those knobs into a platform, instead of folklore on a wiki.
+
+## Materialized views, and the temptation to precompute everything
+
+Dashboards want the same funnel every five minutes.
+
+**Materialized views** and summing tables make that cheap. They also make changing the schema painful.
+
+A ByteHouse-like platform has to offer **guided aggregations**, without locking the company into a thousand hidden pipelines.
+
+**Cold storage tiers** matter too. Not every event from 400 days ago needs to sit on an SSD.
+
+**SQL compatibility** and user-defined functions keep data scientists on board. If the product needs a custom dialect that's *almost* ClickHouse but not quite, you split the hiring market. ByteHouse's public materials stress ClickHouse compatibility for a reason.
+
+## How a company-wide ClickHouse goes wrong
+
+**A distributed JOIN explodes memory.** Someone writes an application-style join against a huge right-hand table. The fix: query gates, default limits, and an EXPLAIN that analysts can see before they page on-call.
+
+**"Too many parts".** A high-ingest table that never merges builds up so many data parts that ClickHouse stops accepting inserts, and the coordination layer (ZooKeeper or ClickHouse Keeper) gets overloaded. Platform-level merge throttling and alerts on part counts belong in ByteHouse, not in each tenant's hopes.
+
+**Deletes during peak.** Mutations that delete rows for GDPR can rewrite weeks of data during peak hours. Schedule deletions.
+
+**Noisy neighbours.** One tenant steals CPU on a shared replica. Use cgroups, and separate warehouses for the hottest products.
+
+**Backups.** If you offer a "warehouse" to 100 teams, backup and restore are your problem. A ClickHouse replica isn't a backup. Test restoring a table.
+
+**Schema abuse.** Nested columns and arrays are powerful, and overusing them turns every query into a CPU melt. Write down table-design standards. Borrow those standards even if you run plain ClickHouse.
+
+**No kill switch.** A warehouse product needs a way to cancel a query that's already running. Without one, on-call's only tool is restarting a replica, which punishes every other tenant. Show the `query_id` in the UI, and make cancel work.
+
+**No chargeback.** Charge CPU back to teams. Otherwise the shared pool fills with accidental Cartesian products the week after a new hire arrives.
+
+## What to take away
+
+- Put a gateway with limits in front of ClickHouse-style engines. One query can kill a raw cluster.
+- Alert on part counts and ingestion lag, not just query latency.
+- Treat materialized views as products with owners, not anonymous speed hacks.
+- Isolate tenants. Interactive analytics generates noisy neighbours.

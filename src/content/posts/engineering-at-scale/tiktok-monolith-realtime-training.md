@@ -19,29 +19,87 @@ sources:
     url: "https://tech.bytedance.com"
 ---
 
-Batch training a recommender overnight is simple and late. By morning the memes have moved. ByteDance's Monolith paper describes a production training stack for large sparse models (the kind with enormous embedding tables for users, items, and IDs) that can update in near real time. The headline techniques are a collisionless embedding table (so hashing IDs into a fixed bucket does not smash unrelated entities together) and an architecture that streams training examples, updates parameters, and pushes them toward serving without a daily checkpoint as the only path.
+Training a recommender **overnight in a batch** is simple, and **late**. By morning, the memes have moved on.
+
+ByteDance's **Monolith** paper describes a production training system for **large sparse models**: the kind with **enormous embedding tables** for users, items and IDs. It can **update in near real time**.
+
+The headline techniques are:
+
+- **A collisionless embedding table.** Hashing IDs into a fixed number of buckets **doesn't smash unrelated entities together**.
+- **A streaming architecture.** It streams training examples, **updates parameters**, and **pushes them towards serving**, without a **daily checkpoint** being the only path.
 
 ## Sparse parameters are the data
 
-A deep network's dense layers are small. The embeddings are the model. Traditional parameter servers hash IDs into a vector table; collisions are "regularization" until they are two popular creators sharing a vector. Monolith's collisionless design uses a structure that can allocate embeddings per ID, with eviction for IDs that disappear, so the table's memory tracks the live ID set. That is a systems problem: memory growth, fragmentation, and lookup latency on the training path.
+In these models, the **dense layers are small**. **The embeddings are the model.**
 
-Online training needs labels that arrive after the impression. A watch that happens thirty seconds later must join the impression. Late labels, partial labels, and negative implicit feedback (skip) are the data engineering. If the join is wrong, you train on noise at 10,000 QPS.
+**Collisions are a quality bug.** Traditional **parameter servers** hash IDs into a vector table. Collisions get called "regularization", **until two popular creators end up sharing a vector**.
 
-## From trainer to serving without a weekly freeze
+**Monolith allocates per ID.** Monolith's collisionless design can **allocate an embedding per ID**, with **eviction** for IDs that disappear. So the table's memory tracks the **live set of IDs**.
 
-A parameter server that updates every second is useless if serving still loads yesterday's snapshot. Monolith-style systems sync embeddings to online stores or serving shards incrementally. Consistency is not "all parameters atomic." It is "no torn vectors" and "versions that the ranker understands." Dense layers may still update more slowly than sparse ones. That split is explicit in the paper's production discussion.
+That's a **systems problem**:
 
-Faults: a trainer that diverges (exploding gradients on a bad batch) can poison serving if you push blindly. Canaries, clipping, and the ability to freeze a table are production, not research extras.
+- **memory growth**,
+- **fragmentation**,
+- **lookup latency** on the training path.
 
-## Failure modes of real-time recsys training
+**Labels arrive late.** **Online training needs labels that arrive after the impression.** A watch that happens **thirty seconds later** must be **joined** to the impression it came from.
 
-The concrete failure is a feature/join delay that trains on "user watched" using the post-watch context that serving will not have, so online AUC looks great and prod ranking dies. Mid-size steal: train/serve schema snapshots and a join that only uses features available at request time.
+The real data engineering is in:
 
-Operational gotcha: unbounded embedding growth until the parameter server OOMs on a viral ID explosion (bots, new item IDs). Eviction policy is a product decision: drop rare IDs and you hurt cold start; keep them and you melt RAM. Another is clock-driven "real time" that still has a 30-minute label delay; do not advertise seconds. Snapshotting for disaster recovery of a live-updating table is harder than saving a file; practice it. If you are not ByteDance, you can still stream updates to a small embedding set (session features) without a collisionless giant. Do not copy Monolith's table as a weekend port of TensorFlow. Steal the collision analysis: measure how often hash collisions mix IDs in your current system. If it is high, you have a ranking bug you called an architecture.
+- **late** labels,
+- **partial** labels,
+- **negative implicit feedback** (a **skip**).
 
-## What you can borrow
+**If the join is wrong, you train on noise at 10,000 requests per second.**
 
-- Treat embedding collisions as quality bugs; measure them.
-- Join labels with only request-time features or your online training will cheat.
-- Canary parameter pushes; a diverged trainer should not be a live ranker.
+## From trainer to serving, without a weekly freeze
+
+A parameter server that **updates every second** is useless if **serving still loads yesterday's snapshot**.
+
+Monolith-style systems **sync embeddings incrementally** to online stores or serving shards.
+
+**What consistency means here.** Consistency **isn't** "all parameters update atomically". It's:
+
+- **no torn vectors** (half-updated embeddings),
+- **versions the ranker understands**.
+
+**Dense layers** may still update **more slowly** than sparse ones. The paper's production discussion makes that split **explicit**.
+
+**Faults.** A trainer that **diverges** (exploding gradients on a bad batch) can **poison serving** if you push blindly.
+
+**Canaries**, **gradient clipping**, and the ability to **freeze a table** are **production requirements**, not research extras.
+
+## How real-time recommender training goes wrong
+
+**Training on context serving won't have.** A feature or join delay means training on "**user watched**" using **post-watch context** that serving **won't have**. Online AUC **looks great**, and production ranking **dies**.
+
+A mid-size version:
+
+- **schema snapshots** shared by training and serving,
+- a **join** that only uses features **available at request time**.
+
+**Unbounded embedding growth.** **Unbounded embedding growth**, until the parameter server **runs out of memory** during a **viral explosion of IDs** (bots, new item IDs).
+
+**Eviction policy is a product decision.**
+
+- **Drop rare IDs**, and you hurt **cold start**.
+- **Keep them**, and you **melt RAM**.
+
+**Overclaiming freshness.** **"Real time" driven by a clock**, that still has a **30-minute label delay**. **Don't advertise seconds.**
+
+**Untested recovery.** **Snapshotting a live-updating table for disaster recovery** is harder than saving a file. **Practise it.**
+
+**Do you need Monolith?** If you're not ByteDance, you can still **stream updates to a small embedding set** (session features), without a collisionless giant.
+
+Don't copy Monolith's table as a weekend port of TensorFlow.
+
+**Measure your collisions.** Borrow the **collision analysis**: measure **how often hash collisions mix IDs** in your current system.
+
+If it's high, you have a **ranking bug** you've been calling an architecture.
+
+## What to take away
+
+- Treat embedding collisions as quality bugs, and measure them.
+- Join labels using only request-time features, or your online training will cheat.
+- Canary parameter pushes. A diverged trainer shouldn't become a live ranker.
 - Bound memory with an explicit eviction policy for sparse IDs.

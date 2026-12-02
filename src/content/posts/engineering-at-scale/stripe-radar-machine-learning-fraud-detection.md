@@ -16,34 +16,110 @@ sources:
     url: "https://stripe.com/blog"
 ---
 
-Every payment Stripe processes has to be scored for fraud risk in the same breath as it's authorized. There's no batch window to run a model overnight and flag suspicious charges the next morning. A card gets charged or it doesn't, in real time, and a decision made too slowly is as useless as one made wrong. Stripe's answer to this is Radar, a machine-learning-based fraud detection system built into the same request path as payment processing, scoring transactions in milliseconds using models trained on patterns learned across Stripe's entire network of businesses rather than any single merchant's own history.
+Every payment Stripe processes has to be **scored for fraud risk** in the **same moment** it's authorized.
+
+There's **no batch window** to run a model overnight and flag suspicious charges the next morning.
+
+A card gets charged **or it doesn't**, in **real time**. A decision made **too slowly** is as useless as one made **wrong**.
+
+Stripe's answer is **Radar**, a **machine-learning** fraud detection system built into the **same request path** as payment processing.
+
+- It scores transactions in **milliseconds**.
+- Its models are trained on patterns learned **across Stripe's whole network** of businesses, not any single merchant's history.
 
 ## Fraud detection needs network-scale signal
 
-An individual merchant, even a large one, sees a limited slice of fraud patterns. A given stolen card or fraud ring might only ever be used against a handful of specific businesses before moving on. Stripe sits in a different position: because it processes payments across a huge number of merchants simultaneously, it can observe a card, a device fingerprint, or a behavioral pattern showing up as fraudulent at one merchant and use that signal to protect every other merchant on the platform, often before that same bad actor tries again elsewhere. This network effect is the central advantage Radar has over fraud tooling any single business could build in isolation, and it compounds as more businesses route more volume through the platform.
+**One merchant sees only a slice.** An individual merchant, even a large one, sees only **a limited slice** of fraud patterns.
 
-## Scoring in the critical path, not after the fact
+A stolen card, or a fraud ring, might only ever be used against **a handful of businesses** before moving on.
 
-Radar's risk scoring happens synchronously as part of authorizing a charge, which imposes a hard latency budget. The model has to return a score fast enough that it doesn't noticeably slow down checkout, because added friction at checkout is itself a cost, not a free safety measure. This pushes real engineering constraints onto the machine learning side: feature computation has to be fast, feature data has to already be available rather than fetched fresh from slow sources during the request, and the models themselves have to be efficient enough to score within a tight time budget rather than the most exhaustive model that could theoretically be trained.
+**Stripe sees across merchants.** Stripe sits in a **different position**. Because it processes payments for a **huge number of merchants** at once, it can see:
+
+- a **card**,
+- a **device fingerprint**,
+- a **behaviour pattern**,
+
+turning up as **fraudulent at one merchant**, and use that signal to **protect every other merchant**, often **before** the same bad actor tries again elsewhere.
+
+That **network effect** is Radar's central advantage over anything one business could build alone. And it **compounds** as more volume flows through the platform.
+
+## Scoring on the critical path, not after the fact
+
+Radar's scoring happens **synchronously**, as part of **authorizing** a charge. That imposes a **hard latency budget**.
+
+The score must come back fast enough **not to noticeably slow checkout**. Added friction at checkout is **itself a cost**, not a free safety measure.
+
+That puts real engineering constraints on the ML side:
+
+- **feature computation** has to be **fast**,
+- **feature data** has to be **ready in advance**, not fetched from slow sources during the request,
+- the **models** have to score within a **tight time budget**, not be the most exhaustive model that could theoretically be trained.
 
 ## Balancing false positives against false negatives
 
-A fraud system that blocks everything questionable will also block a meaningful number of legitimate customers, and for a payments platform, wrongly declining a real customer is its own serious cost: lost revenue for the merchant and a bad experience for someone who did nothing wrong. Radar's scoring is tunable along this tradeoff rather than a fixed yes/no gate: merchants can set how aggressively to act on a given risk score, blocking outright at high confidence while routing marginal cases to additional review or lighter friction like requiring extra verification, instead of forcing every business into the same risk tolerance.
+A fraud system that **blocks everything questionable** will also block **a meaningful number of legitimate customers**.
+
+For a payments platform, **wrongly declining a real customer** is a serious cost of its own:
+
+- **lost revenue** for the merchant,
+- a **bad experience** for someone who did nothing wrong.
+
+**A tunable threshold.** So Radar's scoring is **tunable**, not a fixed yes/no gate. Merchants decide how aggressively to act on a risk score:
+
+- **block outright** at **high confidence**,
+- send **marginal** cases to **manual review**, or **lighter friction** like extra verification.
+
+Every business **isn't forced into the same risk tolerance**.
 
 ## Models that keep learning
 
-Fraud patterns shift constantly as bad actors adapt to whatever is currently working against them, so a model trained once and left static degrades over time. Radar's models are retrained on an ongoing basis against fresh data across the network, incorporating outcomes (confirmed fraud, disputed charges, false positives caught after the fact) so the system adapts to new fraud patterns rather than staying frozen against techniques that stopped being used months earlier.
+Fraud patterns **shift constantly**, as bad actors adapt to whatever is currently stopping them. A model trained **once** and left alone **degrades**.
 
-## Operational gotchas of fraud models in the charge path
+Radar's models are **retrained continuously** on fresh data from across the network, including **outcomes**:
 
-Radar-like systems sit on the authorization path: they must return in tens of milliseconds and fail in a defined direction. The concrete failure mode is a model timeout that either fails open (you eat fraud) or fails closed (you kill conversion) without a written policy for the hour the feature store is down. Mid-size steal: a rule layer that always runs, a model that can be skipped, and a budgeted latency with a default.
+- **confirmed fraud**,
+- **disputed charges**,
+- **false positives** discovered after the fact.
 
-Operational gotcha: training on yesterday's labels while attackers shift today; a sudden drop in precision looks like a "good" week of low declines until chargebacks arrive. Watch delayed labels. Another is features that leak future information or include the decline itself. Point-in-time joins again. False positives concentrate on a country, a BIN, or a legitimate travel pattern; without per-segment dashboards you will think the model is healthy. Allowlists for known-good customers must be first-class, or support will invent a side door. Do not log raw card data in feature logs. Shadow-mode new models on live traffic before they can decline. If you cannot staff ML, steal velocity rules and device fingerprints with the same fail-open/closed decision. The model is optional. The decision SLA and the audit log of why a charge was blocked are not.
+So the system **adapts to new patterns**, instead of staying frozen against techniques that stopped being used months ago.
 
-## What you can borrow
+## How fraud models on the charge path go wrong
 
-- Pool signal across as many customers or tenants as you can when building fraud or abuse detection. A single account's history is a weak dataset compared to a shared one.
-- Put risk scoring in the critical path only if you can hit your latency budget; a slow, thorough fraud check that blocks checkout is often worse than a faster, slightly less precise one.
-- Give downstream consumers of a risk score a tunable threshold rather than a hardcoded block/allow decision: different teams have different risk tolerances.
+Radar-like systems sit **on the authorization path**. They must return in **tens of milliseconds**, and **fail in a defined direction**.
+
+**No policy for timeouts.** A **model timeout** with **no written policy**. It either:
+
+- **fails open**: you **eat the fraud**, or
+- **fails closed**: you **kill conversion**,
+
+for the whole hour the **feature store is down**.
+
+A mid-size version:
+
+- a **rule layer** that **always runs**,
+- a **model** that **can be skipped**,
+- a **latency budget**, with a **default decision**.
+
+**Delayed labels.** **Training on yesterday's labels** while attackers shift **today**. A sudden **drop in precision** looks like a "**good week**" of low declines, **until the chargebacks arrive**. **Watch delayed labels.**
+
+**Leaky features.** Features that **leak future information**, or include **the decline itself**. Use **point-in-time joins**.
+
+**Hidden segment harm.** **False positives** concentrate on a **country**, a **card range**, or a **legitimate travel pattern**. Without **per-segment dashboards**, you'll think the model is healthy.
+
+**No allowlists.** **Allowlists** for known-good customers must be **first-class**, or support will invent a **side door**.
+
+**Card data in logs.** **Never log raw card data** in feature logs.
+
+**Untested new models.** Run new models in **shadow mode** on live traffic **before** they're allowed to **decline** anything.
+
+**No ML staff.** If you **can't staff ML**, use **velocity rules** and **device fingerprints**, with the **same fail-open/fail-closed decision**.
+
+**The model is optional.** The **decision deadline**, and an **audit log of why a charge was blocked**, are **not**.
+
+## What to take away
+
+- Pool signal across as many customers or tenants as you can when building fraud or abuse detection. A single account's history is a weak dataset compared with a shared one.
+- Put risk scoring on the critical path only if you can hit your latency budget. A slow, thorough check that blocks checkout is often worse than a faster, slightly less precise one.
+- Give consumers of a risk score a tunable threshold, not a hardcoded block/allow decision. Different teams have different risk tolerances.
 - Treat false positives as a real cost to measure and minimize, not just an acceptable side effect of catching fraud.
-- Retrain detection models on a regular cadence with fresh outcome data; a static model against an adversarial, adapting population goes stale quickly.
+- Retrain detection models regularly on fresh outcome data. A static model facing an adaptive adversary goes stale quickly.

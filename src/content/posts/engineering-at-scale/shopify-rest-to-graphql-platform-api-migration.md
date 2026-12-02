@@ -19,15 +19,43 @@ sources:
     url: "https://graphql-ruby.org"
 ---
 
-Shopify's platform is only as valuable as the ecosystem of apps built on top of it, and for years that ecosystem talked to Shopify through a REST Admin API: versioned endpoints returning fixed JSON shapes for products, orders, customers, and inventory. That worked well enough when the API surface was small, but as Shopify's data model grew more interconnected, REST's fixed responses started costing real money: apps routinely had to fire several sequential requests just to assemble one screen, over-fetching fields they didn't need and under-fetching ones they did.
+Shopify's platform is only as valuable as the **ecosystem of apps** built on it.
+
+For years, that ecosystem talked to Shopify through a **REST Admin API**: **versioned endpoints**, returning **fixed JSON shapes**, for products, orders, customers and inventory.
+
+That worked well enough while the API was small. But as Shopify's data model grew **more interconnected**, REST's fixed responses started **costing real money**:
+
+- apps routinely fired **several sequential requests** just to assemble **one screen**,
+- they **over-fetched** fields they didn't need,
+- and **under-fetched** ones they did.
 
 ## Where REST started to strain
 
-A merchant-facing app showing an order with its line items, fulfillment status, and customer details might need three or four separate REST calls, each returning a whole resource whether the app needed ten fields or two. At Shopify's request volume (driven by tens of thousands of third-party apps plus Shopify's own admin surfaces) that overfetching wasn't just an inconvenience, it was measurable load on backend services and measurable latency for developers building on the platform. Versioning was its own headache: every breaking change meant a new API version, and Shopify had to keep multiple versions running simultaneously for backward compatibility, multiplying the surface area the platform team had to maintain and test.
+**Several calls for one screen.** A merchant-facing app showing an **order**, with its **line items**, **fulfilment status** and **customer details**, might need **three or four** separate REST calls.
+
+Each returned a **whole resource**, whether the app needed ten fields or two.
+
+**At Shopify's volume, over-fetching was real load.** At Shopify's request volume (**tens of thousands** of third-party apps, plus Shopify's own admin surfaces), that over-fetching wasn't just an inconvenience. It was:
+
+- **measurable load** on backend services,
+- **measurable latency** for developers.
+
+**Versioning multiplied the surface.**
+
+- Every **breaking change** meant a **new API version**.
+- Shopify had to keep **several versions running at once** for backward compatibility.
+
+That **multiplied** the surface the platform team had to maintain and test.
 
 ## Betting on GraphQL as the primary API
 
-Shopify adopted GraphQL early relative to the rest of the industry, and invested directly in the Ruby GraphQL ecosystem. The `graphql-ruby` library that much of the Rails GraphQL world runs on is maintained with deep Shopify involvement. GraphQL let API consumers describe exactly the shape of data they needed in a single request, collapsing what used to be several REST round trips into one query the server could resolve efficiently server-side.
+Shopify adopted **GraphQL** early, relative to the rest of the industry, and invested directly in the **Ruby GraphQL ecosystem**.
+
+The **`graphql-ruby`** library, which much of the Rails GraphQL world runs on, is maintained with **deep Shopify involvement**.
+
+GraphQL lets API consumers **describe exactly the shape of data they need**, in **one request**.
+
+What used to be **several REST round trips** collapses into **one query**, which the server resolves efficiently.
 
 ```graphql
 query {
@@ -41,21 +69,64 @@ query {
 }
 ```
 
-The schema itself became a form of documentation and a contract: fields are strongly typed, deprecations are visible directly in the schema rather than buried in changelog prose, and tools built on introspection let developers explore the API without leaving their editor.
+**The schema became documentation, and a contract.**
+
+- Fields are **strongly typed**.
+- **Deprecations** are visible **directly in the schema**, not buried in changelog prose.
+- **Introspection** lets tools explore the API **without leaving the editor**.
 
 ## Migrating an ecosystem, not just an endpoint
 
-The hard part wasn't building a GraphQL API: plenty of companies do that. It was migrating an ecosystem of independent, third-party-owned apps that depended on REST staying stable, some of which hadn't been touched by their developers in years. Shopify's approach was gradual: GraphQL was introduced alongside REST, given years to mature and reach feature parity, and only after that parity was reached did Shopify begin formally deprecating REST endpoints on a calendar-based schedule, giving developers a long, clearly communicated runway rather than an abrupt cutover.
+**Building** a GraphQL API wasn't the hard part. Plenty of companies do that.
 
-## What a mid-size team can steal from Shopify's API migration
+**The hard part** was migrating an **ecosystem** of independent, **third-party-owned** apps that depended on REST staying stable. Some hadn't been touched by their developers **in years**.
 
-Shopify had to move a public ecosystem of apps from REST to GraphQL without stranding partners. That is harder than an internal rewrite. Mid-size steal: overlap periods, partner previews, and a translation layer so old REST shapes keep working while new fields live in GraphQL. Never strand the integration economy that pays your platform.
+Shopify's approach was **gradual**:
 
-The concrete failure mode is a sunset date that legal sent and engineering could not enforce because a top app still used a private REST oddity. Inventory those oddities first. Operational gotcha: GraphQL that exposes unbounded product connections; a badly written app pages with a page size of 250 and nested metafields, and your API becomes their database. Cost analysis and rate limits by calculated query cost are the Shopify-shaped fix. Versioning still exists in practice: unstable vs stable APIs, and deprecation headers that clients ignore. Steal telemetry on deprecated field usage by app id, then email the developer, then block. Auth scopes must be remapped or you will widen access accidentally in the new graph. If you have twenty internal clients and no external apps, a simpler REST version bump may be cheaper. The transferable idea is treating partner apps as first-class production, with the same care as checkout.
+1. **Introduce** GraphQL **alongside** REST.
+2. Give it **years** to mature, and reach **feature parity**.
+3. Only **then** begin **formally deprecating** REST endpoints, on a **calendar-based schedule**.
 
-## What you can borrow
+That gave developers a **long, clearly communicated runway**, instead of an abrupt cutover.
 
-- Overfetching and underfetching compound at scale: measure how many round trips your API consumers actually need for common screens, not just per-endpoint latency.
-- A strongly typed schema functions as living documentation; deprecations become visible in tooling instead of hidden in release notes.
-- When migrating a public-facing API with third-party consumers, run the old and new systems in parallel for a long overlap period before deprecating anything.
-- Communicate API sunsets on a fixed, published calendar rather than an open-ended "eventually": predictability matters more to integrators than speed.
+## What a mid-size team can borrow
+
+Shopify had to move a **public ecosystem** of apps from REST to GraphQL, **without stranding partners**. That's harder than an internal rewrite.
+
+A mid-size version:
+
+- **overlap periods**,
+- **partner previews**,
+- a **translation layer**, so old REST shapes keep working while new fields live in GraphQL.
+
+**Never strand the integration economy** that pays for your platform.
+
+If you have **twenty internal clients**, and **no external apps**, a simpler **REST version bump** may be cheaper.
+
+The transferable idea: **treat partner apps as first-class production**, with the same care as checkout.
+
+## How API migrations go wrong
+
+**Unenforceable sunsets.** A **sunset date** that legal sent, which engineering **couldn't enforce**, because a **top app** still used some private REST oddity. **Inventory those oddities first.**
+
+**Unbounded queries.** GraphQL that exposes **unbounded** product connections.
+
+A badly written app pages through with a **page size of 250**, plus **nested metafields**, and **your API becomes their database**.
+
+**Query-cost analysis**, and **rate limits by calculated query cost**, are the Shopify-shaped fix.
+
+**Versioning doesn't really go away.** **Versioning still exists in practice**: unstable versus stable APIs, and **deprecation headers clients ignore**.
+
+**Measure, then act.** Borrow **telemetry** on deprecated-field usage, **by app ID**:
+
+1. **email** the developer,
+2. then **block**.
+
+**Widened access.** **Auth scopes must be remapped carefully**, or you'll **widen access by accident** in the new graph.
+
+## What to take away
+
+- Over-fetching and under-fetching compound at scale. Measure how many round trips your API consumers actually need for common screens, not just per-endpoint latency.
+- A strongly typed schema works as living documentation. Deprecations become visible in tooling, instead of hidden in release notes.
+- When migrating a public API with third-party consumers, run the old and new systems in parallel for a long overlap before deprecating anything.
+- Announce API sunsets on a fixed, published calendar, not an open-ended "eventually". Predictability matters more to integrators than speed.

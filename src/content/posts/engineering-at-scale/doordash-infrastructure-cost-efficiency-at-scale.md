@@ -17,11 +17,23 @@ sources:
     url: "https://careers.doordash.com/blog"
 ---
 
-Cloud infrastructure cost has a habit of scaling with traffic by default, and for a company growing as fast as DoorDash did, that default relationship becomes a real problem. A cost base that grows linearly with orders leaves no room for the cost efficiency that's supposed to come with scale. Treating infrastructure spend purely as a finance line item, reviewed quarterly after the fact, means engineers making day-to-day decisions never actually see the cost consequences of their choices. DoorDash's response was to pull cost into engineering itself, as a metric teams could see, measure, and act on directly, rather than something a separate team cleaned up after the bill arrived.
+Cloud infrastructure cost tends to **scale with traffic by default**. For a company growing as fast as DoorDash, that default becomes a real problem.
+
+- A cost base that grows linearly with orders leaves no room for the efficiency that's supposed to come with scale.
+- If infrastructure spend is just a finance line item, reviewed quarterly after the fact, the engineers making day-to-day decisions never see the cost of their choices.
+
+DoorDash's response was to pull cost **into engineering**: a metric teams could see, measure and act on directly, rather than something a separate team cleaned up after the bill arrived.
 
 ## Matching capacity to a lunch-and-dinner business
 
-DoorDash's traffic isn't flat: it has pronounced peaks around lunch and dinner and meaningfully lower load overnight, which makes a fixed fleet sized for peak traffic wasteful for most of the day. Autoscaling compute, particularly on Kubernetes-based infrastructure, to track actual demand rather than provisioning statically for the worst case is one of the more direct levers available: capacity ramps up ahead of the dinner rush and scales back down overnight, instead of running a peak-sized fleet around the clock out of caution.
+DoorDash's traffic isn't flat. It peaks sharply around **lunch and dinner**, and drops a lot overnight. A fixed fleet sized for the peak wastes money for most of the day.
+
+**Autoscaling** compute (especially on Kubernetes) to follow real demand is one of the most direct levers:
+
+- capacity ramps up **ahead of** the dinner rush,
+- and scales back down overnight,
+
+instead of running a peak-sized fleet around the clock out of caution.
 
 ```text
 Static fleet:   fixed capacity, sized for peak, idle overnight
@@ -30,33 +42,60 @@ Autoscaled:     capacity tracks real demand
                 overnight trough   -> scale down
 ```
 
-## Making cost visible where engineering decisions actually happen
+## Showing cost where engineering decisions happen
 
-A cloud bill reviewed by finance at the end of the month tells you what happened, not what to do differently, and it certainly doesn't tell an individual engineer what their service costs relative to the value it delivers. DoorDash's approach leans on normalizing cost against a meaningful unit of business activity (cost per order, or cost per API call for a given service) and surfacing that metric to the teams who own the service, in the same dashboards and tools they already use for reliability and performance. A team that can see their own service's cost per order trending in the wrong direction has a concrete signal to act on, in a way an aggregate company-wide cloud bill never provides.
+A cloud bill reviewed by finance at the end of the month tells you **what happened**, not what to do differently. It certainly doesn't tell an individual engineer what their service costs, relative to the value it delivers.
+
+DoorDash's approach:
+
+- **Normalize cost against a real unit of business activity**: cost per order, or cost per API call for a given service.
+- **Show that number to the team that owns the service**, in the same dashboards and tools they already use for reliability and performance.
+
+A team that sees its own cost per order trending the wrong way has a concrete signal to act on. An aggregate company-wide bill never gives you that.
 
 ## Data infrastructure costs grow quietly
 
-Compute is the most visible cost lever, but data infrastructure (event streams, logs, analytics warehouses) tends to grow in step with the business and can quietly become just as significant if left unmanaged. Retention policies on high-volume data like event logs and Kafka topics, along with tiering storage so that older, less-frequently-accessed data moves to cheaper storage classes rather than sitting in expensive hot storage indefinitely, are the less glamorous but consequential parts of a cost efficiency effort at this scale.
+Compute is the most visible lever. But **data infrastructure** (event streams, logs, analytics warehouses) grows in step with the business, and can quietly become just as big if nobody manages it.
+
+The less glamorous, but consequential, parts of a cost effort at this scale:
+
+- **retention policies** on high-volume data like event logs and Kafka topics,
+- **storage tiering**, so older, rarely accessed data moves to cheaper storage classes instead of sitting in expensive hot storage forever.
 
 ### Reserved and spot capacity for predictable workloads
 
-For workloads with predictable, steady baseline demand, committing to reserved capacity ahead of time is meaningfully cheaper than paying on-demand rates continuously, while more elastic, interruption-tolerant workloads can lean on spot capacity for further savings. Getting this mix right requires actually understanding which workloads are steady-state versus bursty. A classification that has to be revisited as traffic patterns and the service catalog both keep changing.
+- For workloads with a **steady, predictable baseline**, committing to **reserved capacity** in advance is meaningfully cheaper than paying on-demand rates all the time.
+- **Elastic workloads that tolerate interruption** can use **spot capacity** for further savings.
 
-## What broke when they scaled
+Getting the mix right means actually knowing which workloads are steady and which are bursty. That classification has to be revisited as traffic patterns and the list of services keep changing.
 
-Delivery demand is bimodal: lunch and dinner, weekend vs weekday, Super Bowl vs a random Tuesday. A fleet sized for peak 24/7 is a finance incident. DoorDash's cost-efficiency writing treats autoscale, bin-packing, and turning off capacity in the trough as engineering, not a cloud-bill surprise. The break is that default microservice sprawl plus Kafka plus warehouses plus ML training is a second, quieter peak that does not follow order volume: data systems grow with events *kept*, not just orders *served*.
+## What broke as they scaled
 
-Cost that is only visible in FinOps spreadsheets never changes code. Showing dollars on the same dashboards as latency, tagged by team and service, is what makes a cache, a partition, or a "do we need this topic" decision happen. Rightsizing and reserved capacity help, but the structural wins are dropping duplicate pipelines and not retaining debug-level events forever.
+**Demand is bimodal.** Lunch and dinner. Weekends and weekdays. Super Bowl Sunday versus a random Tuesday. A fleet sized for the peak, 24 hours a day, is a finance incident.
 
-Spot instances and aggressive scale-down have a reliability interaction: a trough strategy that is too aggressive makes the first 10 minutes of lunch an outage. Cost and load-shedding posts are the same system.
+DoorDash's cost writing treats autoscaling, bin-packing, and switching off capacity in the trough as **engineering**, not a surprise on the cloud bill.
 
-## A smaller-team version of the same idea
+**Data systems are a second, quieter peak.** Default microservice sprawl, plus Kafka, plus warehouses, plus ML training, creates a second peak that **doesn't follow order volume**. Data systems grow with the events you *keep*, not just the orders you *serve*.
 
-Tag every cloud resource with an owner. Graph spend next to QPS. Autoscale on a schedule around your real peaks. Delete the unused Kafka topic and the idle RDS. Do not buy a cost platform before you have names on resources. Sample logs.
+**Cost that only lives in FinOps spreadsheets never changes code.** Putting dollars on the same dashboards as latency, tagged by team and service, is what actually makes decisions happen: adding a cache, changing a partition, asking "do we really need this topic?"
 
-## What you can borrow
+Rightsizing and reserved capacity help. But the **structural** wins come from dropping duplicate pipelines, and not keeping debug-level events forever.
 
-- Autoscale capacity to match your actual demand curve rather than provisioning statically for peak load around the clock.
-- Normalize infrastructure cost against a real unit of business activity and put that metric in front of the engineers who own the relevant service.
-- Review data retention and storage tiering regularly; data infrastructure costs grow quietly and are easy to overlook next to compute.
-- Match reserved versus on-demand versus spot capacity to how predictable each workload's demand actually is, and revisit that classification as traffic patterns change.
+**Cost and reliability interact.** Spot instances and aggressive scale-down affect reliability. A trough strategy that's too aggressive turns the first 10 minutes of lunch into an outage. Cost and load-shedding are the same system.
+
+## The same idea for a smaller team
+
+- Tag every cloud resource with an owner.
+- Graph spend next to request rate.
+- Autoscale on a schedule around your real peaks.
+- Delete the unused Kafka topic, and the idle RDS instance.
+- Sample your logs.
+
+Don't buy a cost platform before your resources even have names on them.
+
+## What to take away
+
+- Autoscale capacity to follow your real demand curve, instead of provisioning statically for peak load around the clock.
+- Normalize infrastructure cost against a real unit of business activity, and show it to the engineers who own each service.
+- Review data retention and storage tiering regularly. Data costs grow quietly, and are easy to overlook next to compute.
+- Match reserved, on-demand and spot capacity to how predictable each workload is, and revisit that as traffic patterns change.

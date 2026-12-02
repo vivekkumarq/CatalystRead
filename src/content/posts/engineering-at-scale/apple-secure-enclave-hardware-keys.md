@@ -19,28 +19,62 @@ sources:
     url: "https://support.apple.com/guide/security/secure-enclave-sec59b0b31ff/web"
 ---
 
-Software can encrypt. Software can also be paged, debugged, and exploited. Apple's Secure Enclave is a coprocessor with its own microkernel, memory, and UID fused into silicon, described in the Platform Security Guide. It generates and stores keys that the application processor (AP) can *use* only through tightly specified mailboxes: sign this payload if Touch ID or Face ID succeeded, unwrap the file-system master key after a successful unlock, hold the Device Enrollment keys. The AP never sees the raw private key. That split is the foundation of Data Protection, Apple Pay, and the Keychain's "hardware-backed" bits.
+Software can encrypt. Software can also be paged out to disk, attached to a debugger, and exploited.
+
+Apple's **Secure Enclave** is a separate **coprocessor**, with its own microkernel, its own memory, and a unique ID (**UID**) fused into the silicon. It's described in Apple's *Platform Security Guide*.
+
+It generates and stores keys that the main **application processor** can only *use* through tightly specified mailboxes. For example:
+
+- "sign this payload, if Touch ID or Face ID succeeded",
+- "unwrap the file system's master key, after a successful unlock",
+- holding the device enrolment keys.
+
+**The application processor never sees the raw private key.** That split is the foundation of Data Protection, Apple Pay, and the "hardware-backed" parts of the Keychain.
 
 ## A second computer with a smaller job
 
-The Enclave boots from its own signed firmware. It has a unique UID that even Apple's factories are designed not to extract; device keys are derived from it. Biometric templates live in the Enclave, not as images in iOS shared memory. A match is a yes/no (plus some retry counters) sent to policy: after too many failures, require passcode. The passcode itself is entangled with the UID so a dumped NAND from a locked phone is not a brute-force-friendly blob on a cluster: attempts must go through the Enclave's rate limiting.
+- The Enclave boots from its **own signed firmware**.
+- Its UID is designed so that even Apple's factories can't extract it. Device keys are derived from it.
+- **Biometric templates live inside the Enclave**, not as images in iOS's shared memory.
 
-Developers meet this via the Keychain and CryptoTokenKit: access-control flags (`biometryCurrentSet`, `thisDeviceOnly`) become instructions to the Enclave. `thisDeviceOnly` items do not restore to a new phone, which surprises product managers and delights incident responders. Getting those flags wrong is how a backup becomes a key-exfiltration path.
+A biometric match is a yes or no (plus some retry counters), passed on to policy. After too many failures, the device requires the passcode.
 
-## Threat model and the things it does not stop
+The **passcode itself is entangled with the UID**. So a memory chip dumped from a locked phone isn't a blob you can brute-force on a cluster. Every attempt has to go through the Enclave's rate limiting.
 
-The Enclave does not make a malicious app harmless. It gates keys; it does not review your URLSession. It does not stop a user who unlocks the phone and is then coerced. It does not make iCloud Keychain's *escrow* story simple: that is a separate, carefully designed protocol involving HSM-backed escrow in Apple's data centers, also documented in the security guide. Conflating "Secure Enclave on device" with "all Apple accounts are unrecoverable" is a category error.
+Developers meet all this through the **Keychain** and **CryptoTokenKit**. Access-control flags become instructions to the Enclave:
 
-Side channels, silicon bugs, and firmware issues are the remaining high-end threats; Apple's guide is unusually explicit about pairing, rollback protection, and sealed keybags. For app engineers the operational steal is: if the key's value is "cannot be copied off device," put it in hardware-backed storage with presence checks, and do not log it, cache it in the AP, or send it to your server "for convenience."
+- `biometryCurrentSet` ties an item to the current enrolled biometrics.
+- `thisDeviceOnly` items don't restore onto a new phone. That surprises product managers, and delights incident responders.
 
-Mid-size teams on other platforms steal the same split: a TEE or TPM for device-bound keys, user presence for high-value operations, and rate-limited PIN verification tied to hardware secrets so offline attacks on stolen flash fail.
+Getting those flags wrong is how a backup becomes a path for stealing keys.
 
-App attestation (DeviceCheck, App Attest, and cousins) is adjacent: the Enclave can help prove a request came from genuine software on a real device, which is useful against bot farms. It is not a user identity. Mixing "hardware-backed key" with "this is Alice" is how people over-trust a possession factor. Keep attestation as a bot signal and still require account credentials for anything that spends money.
+## The threat model, and what it doesn't stop
 
-## What you can borrow
+The Enclave doesn't make a malicious app harmless. It guards keys. It doesn't review your network calls.
 
-- Keep private keys in a TEE/secure element; expose sign/decrypt APIs, never export.
-- Bind high-value operations to user presence and retry limits implemented in that hardware.
-- Entangle disk encryption with a hardware UID so stolen NAND is not a GPU brute-force target.
-- Mark secrets `device-only` vs. restorable explicitly; backup policy is a security decision.
-- Do not confuse on-device enclaves with cloud account recovery; design both, separately.
+- It doesn't stop a user who unlocks the phone and is then coerced.
+- It doesn't make iCloud Keychain's **escrow** simple. That's a separate, carefully designed protocol, using hardware security modules in Apple's data centres, also documented in the security guide.
+
+Confusing "Secure Enclave on the device" with "no Apple account can ever be recovered" is a category error.
+
+**Side channels, silicon bugs and firmware issues** are the remaining high-end threats. Apple's guide is unusually explicit about pairing, rollback protection and sealed keybags.
+
+For app engineers, the operational lesson: if a key's value is "it can't be copied off the device", put it in hardware-backed storage with presence checks. Don't log it, don't cache it in normal memory, and don't send it to your server "for convenience".
+
+Teams on other platforms can borrow the same split:
+
+- a **TEE** or **TPM** for keys bound to the device,
+- **user presence** checks for high-value operations,
+- **rate-limited PIN checks** tied to hardware secrets, so offline attacks on stolen storage fail.
+
+**App attestation** (DeviceCheck, App Attest and similar) is related. The Enclave can help prove that a request came from genuine software on a real device, which is useful against bot farms.
+
+But it isn't a **user identity**. Mixing up "hardware-backed key" with "this is Alice" is how people over-trust a possession factor. Use attestation as a bot signal, and still require account credentials for anything that spends money.
+
+## What to take away
+
+- Keep private keys in a TEE or secure element. Expose sign and decrypt APIs, and never export the key.
+- Tie high-value operations to user presence, with retry limits enforced in that hardware.
+- Entangle disk encryption with a hardware UID, so stolen storage isn't a target for GPU brute-forcing.
+- Mark secrets as device-only or restorable explicitly. Backup policy is a security decision.
+- Don't confuse on-device enclaves with cloud account recovery. Design both, separately.

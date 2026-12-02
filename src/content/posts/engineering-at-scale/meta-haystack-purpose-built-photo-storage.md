@@ -17,29 +17,99 @@ sources:
     url: "https://research.facebook.com"
 ---
 
-In the mid-2000s, Facebook stored photos the obvious way: on NFS-mounted commodity file servers, one file per photo, fronted by a caching tier and a CDN for the popular ones. That worked while photo volume was modest. As Facebook's user base and photo uploads exploded (described in Facebook's own engineering writing as growing into the tens of billions of images, each stored at several resolutions) this straightforward approach started falling over for a specific, unglamorous reason: metadata.
+In the mid-2000s, Facebook stored photos the obvious way:
+
+- on **NFS-mounted** commodity file servers,
+- **one file per photo**,
+- fronted by a caching tier, and a CDN for the popular ones.
+
+That worked while photo volume was modest.
+
+Then Facebook's user base and photo uploads exploded. Its own engineering writing describes growth into the **tens of billions of images**, each stored at several resolutions.
+
+The straightforward approach started falling over for a specific, unglamorous reason: **metadata**.
 
 ## The metadata bottleneck
 
-Traditional filesystems are built to handle general-purpose workloads: directories, permissions, arbitrary file sizes, frequent modification. None of that generality is useful for photo storage, where files are written once, read very often, and never modified. But you pay for that generality anyway. Each file on a typical filesystem carries enough metadata (inode information, directory entries) that just reading a photo could require several disk I/O operations solely to resolve the filesystem metadata, before a single byte of the actual image was read. At Facebook's scale, most of those photos were "long-tail" content, not the handful of viral images cached everywhere, but the billions of everyday photos still occasionally requested, meaning the caching tier couldn't absorb the problem away. Each of those long-tail reads was paying multiple disk seeks just for metadata, and disk seeks were the scarce resource.
+Traditional filesystems are built for **general-purpose** workloads:
+
+- directories,
+- permissions,
+- arbitrary file sizes,
+- frequent modification.
+
+None of that is useful for photos, which are:
+
+- **written once**,
+- **read very often**,
+- **never modified**.
+
+But you pay for that generality anyway.
+
+Each file on a typical filesystem carries enough metadata (inode information, directory entries) that **just reading a photo could need several disk I/O operations**, purely to resolve the filesystem metadata, before reading a single byte of the image.
+
+**The long tail made caching useless.** At Facebook's scale, most photos were **long-tail** content. Not the handful of viral images cached everywhere, but billions of everyday photos that are still occasionally requested.
+
+So the caching tier couldn't absorb the problem. Each of those long-tail reads paid **multiple disk seeks just for metadata**, and **disk seeks were the scarce resource**.
 
 ## Haystack's answer: fewer, bigger files
 
-Facebook's fix, described in a 2010 engineering paper, was Haystack: instead of one filesystem file per photo, Haystack packs many photos into a small number of large physical files (called haystacks), and keeps a compact in-memory index mapping each photo's ID to its offset and size within the right physical file. Reading a photo becomes one disk seek to the correct offset, because the metadata needed to find it lives in memory rather than requiring a filesystem metadata lookup on disk. This is a classic trade: give up general-purpose file semantics you don't need (arbitrary edits, fine-grained permissions) in exchange for collapsing the metadata-lookup cost that generality was causing.
+Facebook's fix, described in a 2010 engineering paper, was **Haystack**.
 
-## Built-in redundancy and simple operations
+- Instead of **one filesystem file per photo**, Haystack packs **many photos into a small number of large physical files** (called haystacks).
+- It keeps a **compact in-memory index** mapping each photo's ID to its **offset and size** within the right physical file.
 
-Haystack also folded replication and fault tolerance into the design rather than relying on the filesystem or a separate layer for it: each photo is written to multiple physical machines, and a lightweight Haystack directory service tracks which physical volume holds which photo and routes requests accordingly. Because photos are immutable once written, there's no need for complex locking or update coordination. The system only has to handle appends of new photos and occasional deletes (handled as tombstone markers rather than reclaiming space immediately), which massively simplifies the operational model compared to a general read-write storage system.
+**Reading a photo becomes one disk seek** to the right offset, because the metadata needed to find it lives **in memory**, not in an on-disk filesystem lookup.
 
-## Operational gotchas of blob stores that skip the filesystem
+It's a classic trade:
 
-Haystack packed many photos into large files because filesystems choked on billions of inodes and directory entries. Mid-size companies hit a milder version: S3 is fine until listing prefixes, tiny objects, and request rates dominate the bill, or an NFS filer with one file per upload falls over at a million assets. The steal is packing small blobs, a compact index from photo id to offset, and never using directory trees as a database.
+- **Give up** general-purpose file semantics you don't need (arbitrary edits, fine-grained permissions).
+- **Gain** the removal of the metadata-lookup cost that generality was causing.
 
-The concrete failure mode is a packing file that is hard to compact. Deletes punch holes; the volume stays large; rebuilds take longer than the SLA for a CDN miss. Another gotcha is multi-datacenter replication of immutable blobs versus mutable metadata. Serving a photo from a cache that points at a volume that has not replicated yet produces broken images that look like application bugs. Steal immutability: new upload, new id, old bytes remain until a GC with a reference check from the metadata store. Do not invent Haystack if object storage plus a CDN already meets latency; do invent a metadata path that cannot scan a bucket to find a user's photos. Encryption and access control belong in the URL or token layer, because a packed volume is a shared disk and a single leaked offset map is every photo on the spindle. Measure GET latency on miss, not only cache hit, or you will ship a store that works in the office and fails on first-product-hunt traffic.
+## Built-in redundancy, and simple operations
 
-## What you can borrow
+Haystack also built **replication and fault tolerance** into the design, instead of relying on the filesystem or a separate layer:
 
-- When a general-purpose storage layer's overhead comes from features your workload never uses (fine-grained metadata, arbitrary mutation), a purpose-built format that drops those features can remove that overhead entirely rather than optimizing around it.
-- Keeping the index that maps logical IDs to physical location in memory, and paying a single disk seek only for the actual data, is a pattern worth considering whenever "metadata lookup before the real read" shows up in your latency profile.
-- Immutable-once-written data (photos, event logs, backups) can usually be stored far more simply than general read-write data: don't pay for update semantics you don't need.
-- Batch many small objects into fewer large physical files when the small-object count, not the total bytes, is what's stressing your storage layer.
+- Each photo is written to **several physical machines**.
+- A lightweight **Haystack directory** service tracks which physical volume holds which photo, and routes requests.
+
+**Photos are immutable** once written, so there's no need for complex locking or update coordination. The system only handles:
+
+- **appends** of new photos,
+- occasional **deletes**, handled as **tombstone markers** instead of reclaiming space immediately.
+
+That massively simplifies operations, compared with a general read-write storage system.
+
+## How blob stores that skip the filesystem go wrong
+
+Haystack packed many photos into large files because filesystems choked on **billions of inodes and directory entries**.
+
+Mid-size companies hit a milder version:
+
+- **S3** is fine, until listing prefixes, tiny objects and request rates dominate the bill.
+- **An NFS filer**, with one file per upload, falls over at a million assets.
+
+Worth borrowing:
+
+- **pack** small blobs together,
+- keep a **compact index** from photo ID to offset,
+- **never** use directory trees as a database.
+
+**Hard-to-compact packing files.** Deletes punch holes, the volume stays large, and **rebuilds** take longer than the target for a CDN miss.
+
+**Replication races.** Multi-data-centre replication of **immutable** blobs versus **mutable** metadata. Serving a photo from a cache that points at a volume that **hasn't replicated yet** produces broken images that look like application bugs.
+
+Borrow **immutability**: a new upload gets a **new ID**. Old bytes stay until garbage collection, which first checks for references in the metadata store.
+
+**Building Haystack when you don't need it.** Don't invent Haystack if object storage plus a CDN already meets your latency needs. **Do** build a metadata path that never has to **scan a bucket** to find a user's photos.
+
+**Security on a shared disk.** **Encryption and access control** belong in the URL or token layer. A packed volume is a **shared disk**, and one leaked offset map exposes every photo on the spindle.
+
+**Only measuring cache hits.** Measure GET latency on a **cache miss**, not just on a hit. Otherwise you'll ship a store that works in the office, and fails on its first big traffic spike.
+
+## What to take away
+
+- When a general-purpose storage layer's overhead comes from features your workload never uses (fine-grained metadata, arbitrary changes), a purpose-built format that drops those features can remove the overhead entirely, instead of optimizing around it.
+- Keep the index from logical IDs to physical locations in memory, and pay a single disk seek only for the actual data. Worth considering whenever "metadata lookup before the real read" shows up in your latency profile.
+- Data that's immutable once written (photos, event logs, backups) can usually be stored far more simply than general read-write data. Don't pay for update semantics you don't need.
+- Batch many small objects into fewer large physical files, when the *number* of small objects, not the total bytes, is what's stressing your storage.

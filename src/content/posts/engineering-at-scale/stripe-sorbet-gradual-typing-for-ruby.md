@@ -12,15 +12,51 @@ tags:
   - Developer Tools
 ---
 
-Stripe's core API and much of its backend were built in Ruby, a language chosen partly for developer productivity in the company's early years. That same productivity-focused dynamism became a liability as the codebase and engineering team grew into the millions of lines and hundreds of engineers: Ruby's dynamic typing meant a lot of classes of bugs (calling a method that doesn't exist on an object, passing the wrong type of argument) were only caught at runtime, sometimes in production, rather than before code ever shipped. For a payments company, a runtime error in the wrong code path isn't a minor inconvenience.
+Stripe's core API, and much of its backend, were built in **Ruby**, chosen partly for **developer productivity** in the company's early years.
+
+That same productivity-focused **dynamism** became a liability as the codebase grew into **millions of lines**, and the team into **hundreds of engineers**.
+
+Because Ruby is **dynamically typed**, whole classes of bugs were only caught **at runtime**, sometimes **in production**, instead of before code shipped:
+
+- calling a **method that doesn't exist** on an object,
+- passing the **wrong type of argument**.
+
+For a payments company, a runtime error in the wrong code path **isn't a minor inconvenience**.
 
 ## Why a rewrite wasn't the answer
 
-The obvious alternative (rewrite the codebase in a statically typed language) wasn't realistic for a company with a large, continuously evolving Ruby codebase supporting a live business. A rewrite of that scale would take years, freeze feature velocity, and introduce enormous risk of its own, all to solve a problem that a well-designed tool could address without touching most of the existing code at all. Stripe's engineering team instead built Sorbet, a type checker for Ruby that let existing code keep running unchanged while gradually adding type annotations where they provided the most value.
+The obvious alternative, **rewriting** the codebase in a **statically typed language**, wasn't realistic for a large, constantly evolving Ruby codebase supporting a live business.
+
+A rewrite of that scale would:
+
+- take **years**,
+- **freeze feature velocity**,
+- introduce **enormous risk** of its own,
+
+all to solve a problem a **well-designed tool** could address **without touching most of the existing code**.
+
+So Stripe built **Sorbet**: a **type checker for Ruby**.
+
+- Existing code **keeps running unchanged**.
+- **Type annotations** are added **gradually**, where they give the most value.
 
 ## Gradual typing as the adoption strategy
 
-Sorbet's central design choice was gradual typing: files and methods can be typed incrementally, at whatever level of strictness a team is ready for, rather than requiring the entire codebase to be fully typed before getting any benefit. A file could start completely untyped, move to a level where Sorbet checks it opportunistically, and eventually reach full strict typing, all without other, unrelated files needing to change at the same pace. This meant Stripe could start getting real value (catching a meaningful class of bugs at development time instead of runtime) from the parts of the codebase engineers chose to type first, typically the most critical or most bug-prone code, without blocking on a company-wide migration finishing first.
+Sorbet's central design choice is **gradual typing**.
+
+Files and methods can be typed **incrementally**, at whatever **strictness** a team is ready for. There's **no need** to type the entire codebase before getting any benefit.
+
+**A file's journey** might look like:
+
+1. **Completely untyped.**
+2. A level where Sorbet **checks it opportunistically**.
+3. Eventually, **full strict typing**.
+
+And **other, unrelated files** don't have to move at the same pace.
+
+So Stripe got **real value early** (catching a meaningful class of bugs **while developing**, not at runtime) from the parts engineers chose to type **first**: usually the **most critical** or **most bug-prone** code.
+
+No waiting for a **company-wide migration** to finish.
 
 ```ruby
 # typed: strict
@@ -32,17 +68,45 @@ end
 
 ## A fast checker built for a huge codebase
 
-Performance mattered as much as the gradual typing model. A type checker that takes minutes to run on every save is one engineers will route around. Sorbet was built for speed specifically because it needed to check millions of lines fast enough to run continuously in editors as engineers typed, not just as a slow CI-time gate run once per pull request. Stripe open sourced Sorbet in 2019, and it's since seen adoption at other companies with large Ruby codebases facing the same underlying tension between dynamic language productivity and static-typing safety.
+**Performance mattered as much as the typing model.**
 
-## What a mid-size team can steal from Stripe's Sorbet
+A type checker that takes **minutes** on every save is one engineers **route around**.
 
-Stripe's Sorbet work is gradual typing in a huge Ruby estate, with a culture that types the boundaries that money crosses. Mid-size steal: a checker in CI, strictness on new money files, and generated signatures for the HTTP layer so params are not `Hash`. Skip a rewrite in a typed language if the staff is Ruby-shaped.
+Sorbet was built for **speed**, because it had to check **millions of lines** fast enough to run **continuously in editors** while engineers type, not just as a **slow CI gate** once per pull request.
 
-The concrete failure mode is `T.untyped` at the kernel of charging, which makes the rest of the type system theater. Another is runtime type checks on a hot parser that show up as CPU in a peak you thought you had bought with Kubernetes. Measure. Operational gotcha: DSLs and metaprogramming that the solver cannot see; wrap them. Gem updates that ship broken RBIs will red the build; pin and vendor the interface files you rely on. Stripe staffs language tooling. You can adopt Sorbet or RBS on one package and expand. The steal is the same as Facebook's Hack: do not wait for a greenfield. If CI typecheck is optional, it will be ignored. Make it blocking for the paths you care about, and keep it fast. A ten-minute typecheck is a tax that teaches people to bypass. Incremental checking is part of the reliability of the type bet.
+Stripe **open-sourced** Sorbet in **2019**. It's since been adopted at other companies with large Ruby codebases facing the same tension between **dynamic-language productivity** and **static-typing safety**.
 
-## What you can borrow
+## How gradual typing goes wrong
 
-- When a language or platform limitation is causing real bugs, a rewrite is rarely the first thing worth reaching for. A tool that layers safety onto the existing codebase can deliver most of the benefit with a fraction of the risk and time.
-- Gradual, opt-in adoption lets teams get value from the highest-priority parts of a codebase immediately, instead of blocking any benefit on a full migration completing first.
-- Tooling that's slow enough to disrupt an engineer's flow gets bypassed in practice, however good it is in principle: invest in speed as a first-class requirement, not an afterthought.
-- Building an internal tool is worth open sourcing when your problem (dynamic language safety at scale, in this case) is shared widely enough that the maintenance cost gets spread across a broader community.
+Stripe's Sorbet work is gradual typing across a huge Ruby estate, with a culture that **types the boundaries money crosses**.
+
+A mid-size version:
+
+- a **type checker in CI**,
+- **strict** typing on **new money-handling files**,
+- **generated signatures** for the HTTP layer, so params aren't just a `Hash`.
+
+Skip a rewrite in a typed language if your **team is Ruby-shaped**.
+
+**Untyped at the core.** `T.untyped` **at the heart of charging**, which makes the rest of the type system **theatre**.
+
+**Expensive runtime checks.** **Runtime type checks** on a **hot parser** that show up as **CPU** during a peak you thought you'd paid for with Kubernetes. **Measure.**
+
+**Invisible metaprogramming.** **DSLs and metaprogramming** the checker can't see. **Wrap them.**
+
+**Broken interface files.** **Gem updates** that ship **broken RBI files** turn the build red. **Pin and vendor** the interface files you rely on.
+
+**Start small.** Stripe staffs **language tooling**. You can adopt **Sorbet or RBS on one package**, and expand.
+
+The lesson is the same as **Facebook's Hack**: **don't wait for a greenfield project**.
+
+**Optional checks.** **If the CI type check is optional, it will be ignored.** Make it **blocking** for the paths you care about.
+
+**Slow checks.** **Keep it fast.** A **ten-minute** type check is a tax that teaches people to **bypass it**. **Incremental checking** is part of what makes the type bet reliable.
+
+## What to take away
+
+- When a language or platform limitation causes real bugs, a rewrite is rarely the first thing to reach for. A tool that layers safety onto the existing codebase can deliver most of the benefit, with a fraction of the risk and time.
+- Gradual, opt-in adoption lets teams get value from the highest-priority code immediately, instead of blocking every benefit on a full migration finishing.
+- Tooling slow enough to break an engineer's flow gets bypassed, however good it is in principle. Treat speed as a first-class requirement.
+- An internal tool is worth open-sourcing when your problem (here, dynamic-language safety at scale) is shared widely enough that a broader community can share the maintenance.

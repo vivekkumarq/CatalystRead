@@ -21,63 +21,121 @@ sources:
     url: "https://research.google/pubs/pub27898/"
 ---
 
-Bigtable showed that a distributed tablet server could sit on GFS with an LSM-shaped log and SSTables. LevelDB took the local part of that idea and made a library: a process-embedded key-value store with a memtable, a log, immutable tables, and background compaction. Chrome's IndexedDB backend, early Riak bits, Bitcoin's chainstate, and RocksDB (Facebook's fork) all sat on that lineage. You do not need a cluster to inherit Bigtable's write path.
+**Bigtable** showed that a distributed tablet server could run on GFS, with an LSM-shaped log and SSTables.
+
+**LevelDB** took the **local** part of that idea and made it a **library**: a key-value store embedded inside your process, with:
+
+- a **memtable** (in memory),
+- a **log**,
+- **immutable table files**,
+- **background compaction**.
+
+It sits under a long lineage of software:
+
+- Chrome's IndexedDB backend,
+- early parts of Riak,
+- Bitcoin's chainstate,
+- **RocksDB**, Facebook's fork.
+
+You don't need a cluster to inherit Bigtable's write path.
 
 ## The local LSM
 
-Writes hit a log and a skiplist memtable. When the memtable fills, it flushes to a table file at level 0. Compaction merges overlapping files downward so reads do not touch a pile of L0 files forever. Snappy compression and a small block size were defaults aimed at latency on spinning disks and early SSDs, not at "maximum compression ratio."
+1. **Writes** go to a **log**, and to a **skiplist memtable** in memory.
+2. When the memtable fills, it's **flushed** to a table file at **level 0**.
+3. **Compaction** merges overlapping files down into lower levels, so reads don't have to check a growing pile of level-0 files forever.
 
-The API is tiny on purpose: `Put`, `Get`, `Delete`, snapshots, iterators. There is no SQL, no replication. Those belong in the application or in a system like RocksDB that added them later.
+The defaults (Snappy compression, small block sizes) were aimed at **latency** on spinning disks and early SSDs, not at the best possible compression ratio.
+
+**The API is tiny, on purpose**: `Put`, `Get`, `Delete`, snapshots and iterators.
+
+There's no SQL, and no replication. Those belong in the application, or in something like RocksDB, which added more later.
 
 ## Why RocksDB forked it
 
-LevelDB assumed a relatively gentle compaction thread and a single writer mindset that did not match Facebook's multi-threaded, write-heavy MySQL-replacement workloads. RocksDB added more compaction styles, column families, and a lot of stall-tuning knobs. The file format family stayed recognizable. That is a successful library: people fork the runtime without throwing away the on-disk idea.
+LevelDB assumed:
 
-## What broke when they scaled
+- a relatively gentle compaction thread,
+- a single-writer mindset.
 
-LevelDB's single-writer, gentle compaction model (Ghemawat and Dean's library, inheriting SSTable/LSM ideas from the Bigtable OSDI 2006 paper) stalls when many threads ingest at Facebook-scale write rates: hence RocksDB. Write amplification and space amplification are the LSM tax: too-aggressive compaction kills throughput; too-little compaction kills reads with a pile of L0 files. Embedded in Chrome or a Bitcoin node, that trade is local. Embedded on a network filesystem, you discover LevelDB never promised distributed locking.
+That didn't match Facebook's multi-threaded, write-heavy workloads, where it was replacing parts of MySQL.
 
-Process-crash safety depends on the log; a bug in fsync policy is data loss, not a "cache miss." Range tombstones and deletions that do not compact away create the "I deleted everything and disk is still full" incident. Forks added column families and stall-tuning because production workloads are not the LevelDB test suite.
+RocksDB added:
 
-## A smaller-team version of the same idea
+- more compaction styles,
+- column families,
+- lots of knobs for tuning write stalls.
 
-Use SQLite if you need SQL and one file. Use LevelDB/RocksDB when you need an ordered key-value store in-process and can budget compaction CPU and disk. Put a mutex around writers if you are not RocksDB. Never NFS. Read the LevelDB `doc/` notes before turning RocksDB knobs; the vocabulary is the same.
-
-## When an embedded LSM is the right product choice
-
-- You need ordered iteration and range scans, not only a hash map.
-- Write bursts should not stall on B-tree page splits.
-- You can operate compaction (disk headroom, thread pools) inside the same process that serves users.
-
-When you cannot, you wanted SQLite (one-file SQL, different trade-offs) or a hosted store. Putting LevelDB on a network share is a way to discover that the library never promised distributed consensus.
-
-Read a slice of the LevelDB `doc/` implementation notes if you are about to tune RocksDB. The vocabulary (levels, tables, version set) is the same conversation Google's storage engineers were already having after Bigtable, just without the cluster.
+The file format stayed recognizable. That's the mark of a successful library: people fork the runtime, without throwing away the on-disk idea.
 
 ## Compaction is the operator
 
-Writes are fast until L0 files pile up and compaction cannot keep up. Then reads open too many files and writers stall. LevelDB’s single compaction thread made that stall obvious. RocksDB’s multiple threads and leveled vs universal styles move the stall; they do not delete it. Disk headroom is part of the API: if the volume is 95% full, compaction has nowhere to write the output table.
+**Writes are fast, until compaction can't keep up.** Writes stay fast until level-0 files pile up faster than compaction can merge them. Then:
 
-MANIFEST / CURRENT files record which tables are live. Killing the process is fine; killing the process and deleting “those extra SST files” is how you lose a version. Treat the directory as one database, not a folder of independent files.
+- reads have to open too many files,
+- writers **stall**.
 
-## Failure modes
+LevelDB's single compaction thread made that stall obvious. RocksDB's multiple threads, and its leveled versus universal styles, **move** the stall. They don't delete it.
 
-**Shared filesystem.** NFS or a networked block device with weak fencing was never the design. Two processes opening one directory is corruption. One process, local disk.
+**Disk headroom is part of the API.** If the volume is 95% full, compaction has nowhere to write its output table.
 
-**Huge values.** LSM loves small keys and modest values. Multi-megabyte values bloat tables and compaction. Put blobs in object storage and store pointers.
+**The directory is one database.** The `MANIFEST` and `CURRENT` files record which tables are live.
 
-**Iterators and snapshots held too long.** They pin old versions; compaction cannot drop files. A long analytical scan inside the same process that serves writes will look like a space leak.
+- Killing the process is fine.
+- Killing the process and deleting "those extra SST files" is how you lose a version.
 
-**Checksums off in a fork.** LevelDB verifies block checksums by default for a reason. Turning them off for speed is a data-loss setting.
+Treat the directory as **one database**, not a folder of independent files.
 
-## When not to embed an LSM
+## What broke as people scaled it
 
-You need SQL, secondary indexes, and a well-understood backup story: SQLite or a hosted Postgres. You need multi-writer across hosts, not LevelDB. You need only a cache with TTL. An in-memory map or memcached. Chrome’s use of LevelDB is “embedded, single writer, local disk,” which is the original product.
+**Write rates outgrew it.** LevelDB's single-writer, gentle-compaction model (from Ghemawat and Dean's library, inheriting SSTable and LSM ideas from the Bigtable paper) **stalls** when many threads write at Facebook-scale rates. Hence RocksDB.
 
-If you are choosing RocksDB because “Google used LSM,” read the compaction stats you will have to page on. The library is small; the operational surface is the background merge.
+**The LSM tax.** Every LSM pays **write amplification** and **space amplification**:
+
+- Too-aggressive compaction kills throughput.
+- Too-little compaction kills reads, with a pile of level-0 files.
+
+Embedded in Chrome or a Bitcoin node, that trade-off is local. Embedded on a **network filesystem**, you discover LevelDB never promised distributed locking.
+
+**Crash safety depends on the log.** A bug in the fsync policy is **data loss**, not a cache miss.
+
+**Deletes that don't compact.** Range tombstones and deletions that never compact away create the "I deleted everything, and the disk is still full" incident.
+
+**Real workloads need more knobs.** Forks added column families and stall tuning, because production workloads aren't the LevelDB test suite.
+
+## How embedded LSMs go wrong
+
+**A shared filesystem.** NFS, or a networked block device with weak fencing, was never the design. Two processes opening one directory means **corruption**. One process, local disk.
+
+**Huge values.** LSMs love small keys and modest values. Multi-megabyte values bloat tables and compaction. Put blobs in object storage, and store pointers.
+
+**Iterators and snapshots held too long.** They pin old versions, so compaction can't drop files. A long analytical scan, inside the same process that serves writes, looks like a space leak.
+
+**Checksums turned off.** LevelDB verifies block checksums by default for a reason. Turning them off for speed is a data-loss setting.
+
+## When an embedded LSM is the right choice, and when it isn't
+
+**It fits when:**
+
+- you need **ordered iteration** and **range scans**, not just a hash map,
+- write bursts shouldn't stall on B-tree page splits,
+- you can run compaction (disk headroom, thread pools) inside the same process that serves users.
+
+**It doesn't fit when:**
+
+- you need SQL, secondary indexes, and a well-understood backup story: use **SQLite**, or a hosted Postgres,
+- you need **multiple writers across hosts**: that's not LevelDB,
+- you only need a **cache with a TTL**: use an in-memory map, or memcached.
+
+Chrome's use of LevelDB is "embedded, single writer, local disk". That's the original product.
+
+If you're choosing RocksDB because "Google used an LSM", look first at the compaction stats you'll be paged on. The library is small. The operational surface is the background merge.
+
+If you're about to tune RocksDB, read some of LevelDB's `doc/` implementation notes first. The vocabulary (levels, tables, version set) is the same conversation Google's storage engineers were already having after Bigtable, just without the cluster.
 
 ## Review checklist
 
-- Single process, local disk, backup of the whole directory.
-- Compaction and stall metrics on the same dashboard as QPS.
-- Values sized so tables stay reasonable; blobs live elsewhere.
-- Snapshots/iterators have bounded lifetimes.
+- One process, local disk, and backups of the whole directory.
+- Compaction and stall metrics on the same dashboard as query rate.
+- Values sized so tables stay reasonable. Blobs live elsewhere.
+- Snapshots and iterators have bounded lifetimes.

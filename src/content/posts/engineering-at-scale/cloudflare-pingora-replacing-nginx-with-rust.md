@@ -17,38 +17,75 @@ sources:
     url: "https://blog.cloudflare.com"
 ---
 
-For most of its life, Cloudflare's edge ran on NGINX, patched and extended with a large body of internal Lua and C modules. NGINX had served the company well for a decade, but at Cloudflare's scale (tens of millions of requests per second across a fleet handling a meaningful share of global HTTP traffic) the accumulated weight of that customization started to show. NGINX's request-processing model was built around a phase-based architecture that made some kinds of connection reuse and error handling awkward, its C codebase carried the usual memory-safety risks of C, and years of internal patches made every upgrade a bigger undertaking than it should have been.
+For most of its life, Cloudflare's edge ran on **NGINX**, patched and extended with a large body of internal Lua and C modules.
 
-## Why not just keep patching
+NGINX served the company well for a decade. But at Cloudflare's scale (tens of millions of requests per second, across a fleet handling a meaningful share of the world's HTTP traffic), the weight of all that customization started to show:
 
-The team's internal accounting found that a large share of their production incidents traced back to memory-safety bugs of the kind that C makes easy to write and hard to catch before deploy: use-after-free, buffer overruns, null pointer dereferences. NGINX's architecture also made it expensive to do what Cloudflare increasingly needed: hold a connection to an origin open and reuse it efficiently across many different downstream client requests, rather than the more traditional connection-per-request model. Patching around these limits indefinitely was possible, but each patch added more surface area to an already sprawling fork of someone else's codebase.
+- NGINX's **phase-based** request processing made some kinds of connection reuse and error handling awkward.
+- Its **C codebase** carried C's usual memory-safety risks.
+- Years of **internal patches** made every upgrade a bigger job than it should have been.
+
+## Why not just keep patching?
+
+The team's internal accounting found that a **large share of production incidents** came from memory-safety bugs: the kind C makes easy to write and hard to catch before deploy. Use-after-free, buffer overruns, null pointer dereferences.
+
+NGINX's architecture also made something Cloudflare increasingly needed expensive: **holding a connection to an origin open and reusing it** across many different client requests, rather than the traditional connection-per-request model.
+
+Patching around these limits forever was possible. But every patch added more surface area to an already sprawling fork of someone else's codebase.
 
 ## Building Pingora
 
-Cloudflare's answer was Pingora, a proxy framework written from scratch in Rust and open-sourced after years of internal production use. Rust's ownership model eliminates whole categories of memory-safety bugs at compile time, without needing a garbage collector. A meaningful property for software sitting directly in the hot path of every request. Pingora was designed around connection pooling as a first-class feature, letting Cloudflare multiplex many client requests over a smaller number of long-lived, reused connections to origin servers, cutting TCP and TLS handshake overhead at the scale of billions of daily requests.
+Cloudflare's answer was **Pingora**: a proxy framework written from scratch in **Rust**, and open-sourced after years of internal production use.
 
-Pingora is not a drop-in NGINX replacement in the config-file sense. It's a Rust framework/library that Cloudflare and others use to build proxies, giving engineers programmatic control over request handling rather than expressing everything through NGINX's directive-and-module system. That let Cloudflare's team express complex routing and failover logic as ordinary Rust code with the compiler checking it, instead of composing Lua scripts around NGINX's phases.
+**Rust's ownership model** removes whole categories of memory-safety bugs at compile time, without needing a garbage collector. That matters for software sitting directly in the hot path of every request.
+
+Pingora was designed with **connection pooling** as a first-class feature. Cloudflare can multiplex many client requests over a smaller number of long-lived, reused connections to origin servers, cutting TCP and TLS handshake overhead across billions of daily requests.
+
+Pingora **isn't a drop-in NGINX replacement** in the config-file sense. It's a Rust framework, or library, that Cloudflare and others use to *build* proxies. Engineers get programmatic control over request handling, instead of expressing everything through NGINX's directives and modules.
+
+That let Cloudflare write complex routing and failover logic as ordinary Rust code, checked by the compiler, instead of composing Lua scripts around NGINX's phases.
 
 ## The migration
 
-Rolling out a from-scratch replacement for the software sitting between the internet and a huge portion of Cloudflare's customer traffic required extreme caution: the team moved service by service, comparing Pingora's behavior against the existing NGINX layer under real production load before cutting traffic over, watching for subtle differences in header handling, timeout behavior, and edge-case error responses that could break customer configurations built over years around NGINX quirks. Cloudflare has reported that the migration delivered lower CPU and memory usage per request alongside the elimination of the memory-safety bug class entirely, once the majority of production HTTP traffic moved onto it.
+Replacing the software that sits between the internet and a huge share of Cloudflare's customer traffic needed extreme caution.
 
-## What broke when they scaled
+The team moved **service by service**, comparing Pingora's behaviour with the existing NGINX layer under real production load before cutting traffic over. They watched for subtle differences in:
 
-NGINX plus years of Lua/C modules becomes a private fork. Upstream upgrades merge like archaeology; a CVE in a module you barely remember still sits in the request path. Cloudflare's public Pingora posts cited memory-safety incidents as a large share of production pain. The class of bug C makes routine. At tens of millions of RPS, even rare use-after-frees are a weekly event somewhere in the fleet.
+- header handling,
+- timeout behaviour,
+- edge-case error responses,
 
-Connection semantics also fought the old process model. Cloudflare needed to reuse origin connections across many clients (HTTP/2, keepalive, coalescing) in ways that NGINX's phase machine made clumsy. Each extra handshake at this scale is real origin load and real latency. Pingora's design treats pooling as a first-class loop, not a module bolted onto a server that assumed short requests.
+any of which could break customer configurations built up over years around NGINX's quirks.
 
-The migration risk was protocol fidelity. Customers had accumulated dependencies on NGINX's header canonicalization, timeout defaults, and error pages. A "faster proxy" that alters `Transfer-Encoding` handling is an incident. Cloudflare's cutover compared behaviors under live traffic, service by service. The only way to retire a proxy that had become the de facto HTTP spec for a chunk of the web.
+Cloudflare has reported that, once most production HTTP traffic had moved over, the migration delivered **lower CPU and memory use per request**, and eliminated the memory-safety bug class entirely.
 
-## A smaller-team version of the same idea
+## What broke as they scaled
 
-If your edge is stock NGINX with a few Lua scripts and no multi-tenant nightmare, keep it. Add keepalive and an upstream pool before you rewrite. If you are writing substantial C in the request path, or you cannot upgrade because of a fork, consider a memory-safe proxy (Pingora is open source; Envoy is another mature option) for *new* paths first. Shadow traffic. Diff status codes and a sample of headers. Do not rewrite because Rust is fashionable.
+**NGINX plus years of modules becomes a private fork.** Upstream upgrades merge like archaeology. A CVE in a module you barely remember is still sitting in the request path.
 
-## What you can borrow
+Cloudflare's public Pingora posts cited memory-safety incidents as a large share of production pain. At tens of millions of requests per second, even a rare use-after-free happens somewhere in the fleet every week.
 
-- A rewrite is justified when the incident data points at a specific, structural class of bug (here, memory safety) that patching the existing system can only ever partially address.
-- Connection reuse and pooling are cheap wins at scale that are easy to underinvest in when working within an existing framework's constraints.
-- Choosing a memory-safe systems language for code sitting directly in the request path removes a category of production incidents before they can happen, not just after.
-- Stage a foundational infrastructure rewrite behind careful, service-by-service comparison against the system it replaces: don't cut over on trust alone.
-- Open-sourcing infrastructure you built for your own scale can validate its design against a wider set of use cases than your own traffic alone.
+**Connection semantics fought the old process model.** Cloudflare needed to reuse origin connections across many clients (HTTP/2, keepalive, coalescing) in ways NGINX's phase machine made clumsy. At this scale, every extra handshake is real origin load and real latency.
+
+Pingora treats pooling as a first-class loop, not a module bolted onto a server that assumed short requests.
+
+**The migration risk was protocol fidelity.** Customers had come to depend on NGINX's header canonicalization, timeout defaults and error pages. A "faster proxy" that changes how `Transfer-Encoding` is handled is an incident.
+
+Cloudflare's cutover compared behaviour under live traffic, service by service. That was the only way to retire a proxy that had become, in effect, the HTTP spec for a chunk of the web.
+
+## The same idea for a smaller team
+
+- If your edge is stock NGINX with a few Lua scripts, and no multi-tenant nightmare, **keep it**.
+- Add keepalive and an upstream connection pool before you even think about a rewrite.
+- If you're writing a lot of C in the request path, or can't upgrade because of a fork, consider a memory-safe proxy for *new* paths first. Pingora is open source, and Envoy is another mature option.
+- Shadow real traffic, and diff status codes plus a sample of headers.
+
+Don't rewrite just because Rust is fashionable.
+
+## What to take away
+
+- A rewrite is justified when incident data points to a specific, structural class of bug (here, memory safety) that patching the old system can only ever partly address.
+- Connection reuse and pooling are cheap wins at scale that are easy to underinvest in when you're working inside an existing framework's limits.
+- A memory-safe systems language in the request path prevents a whole category of incidents before they happen, not just after.
+- Stage a foundational rewrite behind careful, service-by-service comparison with the system it replaces. Don't cut over on trust.
+- Open-sourcing infrastructure built for your own scale tests its design against far more use cases than your own traffic alone.
