@@ -16,29 +16,92 @@ sources:
     url: "https://engineering.fb.com"
 ---
 
-Facebook's website was, for its first several years, a large and rapidly growing PHP codebase, and PHP as originally implemented was a problem at Facebook's scale in a very specific way: the standard Zend interpreter executed PHP by walking an abstract syntax tree at runtime, which is a reasonable design for a scripting language serving modest traffic but a genuinely expensive one when every page view across a massive user base re-interprets the same code paths. Rewriting the codebase in a different language wasn't realistic: too much institutional knowledge and working product logic lived in that PHP, and thousands of engineers already knew how to work in it. The problem had to be solved underneath the language, not around it.
+For its first several years, Facebook's website was a large, fast-growing **PHP** codebase.
 
-## HipHop and then HHVM: compiling PHP instead of interpreting it
+As originally implemented, PHP had a very specific problem at Facebook's scale.
 
-Facebook's first attempt, HipHop for PHP, compiled PHP source into C++ and then into a native binary ahead of time. A source-to-source transformation that sidestepped the interpreter entirely. It worked, but ahead-of-time compilation had real friction: the compile step was slow, and PHP's dynamic features didn't always translate cleanly into statically compiled C++. Facebook's next iteration, HHVM (the HipHop Virtual Machine), took a different approach borrowed from mature managed runtimes like the JVM: a just-in-time (JIT) compiler that translates PHP into machine code at runtime, compiling hot code paths as they're actually exercised rather than trying to predict everything ahead of time. This gave Facebook something closer to native execution speed while keeping PHP's dynamic, interpreted-language ergonomics intact for developers.
+The standard **Zend interpreter** executed PHP by **walking an abstract syntax tree at runtime**. That's reasonable for a scripting language serving modest traffic. It's genuinely expensive when **every page view**, across a huge user base, re-interprets the same code paths.
 
-## Hack: opt-in static typing on top of the same runtime
+**Rewriting** in another language wasn't realistic:
 
-Speeding up execution solved one problem; it didn't solve a second one that got worse as the codebase and engineering headcount grew: PHP's dynamic typing made it easy to introduce bugs that a type checker would have caught immediately, and those bugs got harder to track down the larger the codebase became. Facebook's answer was Hack, a programming language that added a static type system on top of the same HHVM runtime, letting engineers opt into type annotations incrementally rather than requiring a wholesale rewrite. Existing PHP code kept running unmodified on HHVM, while new or updated code could add type annotations and get compile-time checking. A gradual-typing approach that let Facebook capture much of the safety benefit of static types without stopping the org to do a big-bang migration.
+- too much institutional knowledge and working product logic lived in that PHP,
+- thousands of engineers already knew how to work in it.
 
-## Why gradual adoption mattered more than the language design itself
+The problem had to be solved **underneath** the language, not around it.
 
-The technical design of Hack's type system (generics, nullable types, collections) mattered, but the thing that made the whole effort actually land inside Facebook was that both HHVM and Hack were built to be adopted incrementally, on the existing codebase, by an organization that couldn't stop shipping product features to do a rewrite. That constraint shaped both projects as much as any language-design decision: performance and safety were treated as things to retrofit under and around a live, constantly changing codebase, not preconditions requiring a clean slate.
+## HipHop, then HHVM: compiling PHP instead of interpreting it
 
-## What a mid-size team can steal from Hack and HHVM
+**First attempt: HipHop for PHP.** It compiled PHP source into **C++**, and then into a native binary, **ahead of time**.
 
-Facebook could not stop writing PHP, so they made PHP fast and then gradually typed. Mid-size teams rarely need HHVM, but they often need the same sequence: keep the language the staff knows, invest in a runtime or JIT that is actually measured, and add types where the blast radius of a wrong array shape is production data loss. Sorbet at Stripe and Hack at Facebook are the same political move: do not wait for a greenfield rewrite.
+That source-to-source transformation sidestepped the interpreter entirely. It worked, but ahead-of-time compilation had real friction:
 
-The concrete failure mode is a gradual type system with too many "any" escapes. The checker goes green, the production types are fiction, and a refactor still ships notices. Steal a ratchet: new files must be strict, boundary APIs must be typed, and untyped calls from typed code are errors. Operational gotcha: a VM or JIT that is faster in synthetic benches and slower on real request shapes because of warmup, extension compatibility, or a library that pins an old interpreter. Run production-like traffic before a cutover. Another trap is splitting the org into "typed services" and "legacy PHP" without a shared request path; you then debug encoding bugs at the boundary forever. HHVM's lesson is that a huge codebase moves by mechanical migration and CI gates, not by inspiration. If you cannot parse the AST of your app, you are not ready for a language-level migration.
+- the **compile step was slow**,
+- PHP's **dynamic features** didn't always translate cleanly into statically compiled C++.
 
-## What you can borrow
+**Second attempt: HHVM** (the HipHop Virtual Machine). It took an approach borrowed from mature managed runtimes like the JVM: a **just-in-time (JIT) compiler**.
 
-- A JIT compiler that optimizes hot paths at runtime can close most of the performance gap with a compiled language, without giving up a dynamic language's development ergonomics.
-- Gradual, opt-in typing lets a codebase capture much of the value of static types incrementally, without requiring a disruptive full rewrite: worth considering before assuming a language migration is the only path to safety.
-- Performance and safety problems in a codebase you can't pause to rewrite are usually best solved underneath or around the existing code, not by replacing it wholesale.
-- Investing in your own runtime is a large undertaking that only pays off at genuine scale; most teams are better served adopting an existing fast, typed language rather than building one, but the underlying lesson (meet your codebase where it is) still applies broadly.
+- It translates PHP into machine code **at runtime**.
+- It compiles **hot code paths** as they're actually used, instead of trying to predict everything ahead of time.
+
+That gave Facebook something close to **native execution speed**, while keeping PHP's dynamic, interpreted-language ergonomics for developers.
+
+## Hack: opt-in static typing on the same runtime
+
+Faster execution solved one problem. It didn't solve a second one, which got worse as the codebase and engineering headcount grew.
+
+**PHP's dynamic typing** made it easy to introduce bugs a type checker would have caught immediately. And those bugs got harder to track down the larger the codebase became.
+
+Facebook's answer was **Hack**: a language that added a **static type system** on top of the **same HHVM runtime**.
+
+- **Existing PHP code** kept running, unmodified, on HHVM.
+- **New or updated code** could add **type annotations**, and get compile-time checking.
+
+That **gradual-typing** approach let Facebook capture much of the safety benefit of static types, **without stopping the organization** for a big-bang migration.
+
+## Why gradual adoption mattered more than the language design
+
+Hack's type system design mattered (generics, nullable types, collections).
+
+But what made the effort actually **land** inside Facebook was that both HHVM and Hack were built to be **adopted incrementally**:
+
+- on the **existing** codebase,
+- by an organization that **couldn't stop shipping** product features to do a rewrite.
+
+That constraint shaped both projects as much as any language-design decision. Performance and safety were treated as things to **retrofit** under and around a live, constantly changing codebase. Not preconditions that required a clean slate.
+
+## What a mid-size team can borrow
+
+Facebook couldn't stop writing PHP. So they **made PHP fast**, then **gradually typed** it.
+
+Mid-size teams rarely need HHVM. But they often need **the same sequence**:
+
+1. **Keep** the language the staff already knows.
+2. Invest in a runtime or JIT that's **actually measured**.
+3. **Add types** where the blast radius of a wrong data shape is production data loss.
+
+**Sorbet** at Stripe and **Hack** at Facebook are the same political move: **don't wait for a greenfield rewrite**.
+
+## How gradual typing goes wrong
+
+**Too many escapes to `any`.** A gradual type system with too many escapes to "any". The checker goes green, the production types are fiction, and a refactor still ships bugs.
+
+Borrow a **ratchet**:
+
+- **New files** must be strict.
+- **Boundary APIs** must be typed.
+- **Untyped calls** from typed code are errors.
+
+**Benchmarks that lie.** A VM or JIT that's faster in synthetic benchmarks, and slower on real request shapes, because of warm-up, extension compatibility, or a library pinned to an old interpreter. **Run production-like traffic** before a cutover.
+
+**A split organization.** Splitting the organization into "typed services" and "legacy PHP", without a shared request path. You'll debug encoding bugs at the boundary forever.
+
+HHVM's lesson is that a huge codebase moves through **mechanical migration and CI gates**, not inspiration.
+
+If you can't parse your app's syntax tree, you're not ready for a language-level migration.
+
+## What to take away
+
+- A JIT compiler that optimizes hot paths at runtime can close most of the performance gap with a compiled language, without giving up a dynamic language's ergonomics.
+- Gradual, opt-in typing lets a codebase capture much of the value of static types incrementally, without a disruptive full rewrite. Consider it before assuming a language migration is the only route to safety.
+- Performance and safety problems in a codebase you can't pause are usually best solved underneath or around the existing code, not by replacing it wholesale.
+- Building your own runtime only pays off at genuine scale. Most teams are better off adopting an existing fast, typed language. But the underlying lesson (meet your codebase where it is) applies broadly.
