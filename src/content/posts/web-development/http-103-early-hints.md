@@ -19,11 +19,13 @@ sources:
     url: "https://developer.chrome.com/docs/web-platform/early-hints"
 ---
 
-A server often knows which CSS and JS the HTML will need **before** the template finishes. Waiting for `200` plus `<link rel=preload>` wastes the think-time. **HTTP 103 Early Hints** (RFC 8297) sends an informational response with `Link` headers (`rel=preload`, `rel=preconnect`) while the final response is still cooking. Supporting CDNs (Cloudflare, some Google stacks, etc.) can forward 103 to the browser so it starts fetching on an idle connection.
+When a request comes in, the server often already knows which CSS and JavaScript files the page will need, long before it has finished building the HTML. Normally the browser only finds out about those files after the full `200` response arrives and it reads the `<link rel=preload>` tags. All the time the server spent thinking is wasted for the browser.
 
-This replaces a trendy `llms.txt` content-discovery idea with a **real HTTP performance mechanism**.
+**HTTP 103 Early Hints** (defined in RFC 8297) fixes this. While the real response is still being prepared, the server sends a quick early message with `Link` headers, such as `rel=preload` or `rel=preconnect`. The browser can start downloading those files right away, on a connection that would otherwise sit idle.
 
-## The sequence
+It is like a restaurant bringing your drinks and bread while the kitchen is still cooking your main course. CDNs that support it (Cloudflare, some Google stacks and others) pass the 103 through to the browser.
+
+## What the exchange looks like
 
 ```text
 client GET /product/42
@@ -35,18 +37,29 @@ content-type: text/html
 ...
 ```
 
-The browser must not assume the final status. 103 is a hint. If the final page would not have used `app.css`, you wasted bandwidth. Hints should match what HTML will definitely need: the main stylesheet, a critical font, a preconnect to the image CDN.
+A 103 is only a hint. The browser can't assume what the final response will be. If the final page doesn't actually use `app.css`, the download was wasted. So only hint things the HTML will definitely need:
 
-HTTP/2 and HTTP/3 can push; Early Hints is **not** push. Push was poorly adopted. 103 is "please request these" using ordinary caching.
+- the main stylesheet,
+- one critical font,
+- a preconnect to your image CDN.
 
-## Operational catches
+Early Hints is **not** HTTP/2 server push. Push sent the files themselves, and very few sites ended up using it. A 103 only says "please ask for these", and the browser fetches them normally, with normal caching.
 
-Origin must be allowed to emit 103 before the body. Many app servers buffer; you need an explicit flush of headers (Node, nginx `http2_push` is different). CDNs may generate 103 from a cache of known assets for a URL pattern when origin is slow: that is the Cloudflare-style product. If origin is fast, 103 helps less.
+## Practical catches
 
-Don't hint personalized URLs that leak. Don't hint 50 images. Measure LCP, not "we enabled Early Hints" as a checkbox.
+- **Your server has to send headers early.** Many app servers hold back the whole response until it's complete. You need to flush the 103 headers explicitly. (nginx `http2_push` is a different feature.)
+- **CDNs can do it for you.** Some CDNs remember which files a URL pattern needs and send the 103 themselves while waiting for a slow origin. That's how Cloudflare's version works.
+- **It helps most when the server is slow.** If your origin responds quickly, there is little waiting time to fill.
+- **Don't hint private URLs** that might leak information about the user.
+- **Don't hint 50 images.** Keep the list short.
+- **Measure LCP.** "We turned on Early Hints" is a checkbox, not a result.
 
-## Support
+## Browser support
 
-Browsers and hops vary. A client that ignores 103 still works. That is the right degradation.
+Support varies across browsers and across the proxies in between. A client that ignores 103 still gets the normal page. That's exactly the right fallback.
 
-Read RFC 8297 (it is short) and your CDN's Early Hints doc. Then compare a slow-TTFB HTML document with and without 103 for the main CSS. If LCP does not move, the bottleneck was not the stylesheet, or 103 never left the edge. The status code is only useful if a hop in the middle understands it. Confirm with `chrome://net-export` or CDN logs, not with hope.
+## Getting started
+
+Read RFC 8297 (it's short) and your CDN's Early Hints docs. Then take an HTML page with a slow time to first byte and compare it with and without a 103 for the main CSS.
+
+If LCP doesn't improve, either the stylesheet wasn't the bottleneck, or the 103 never made it past the CDN edge. It only helps if every hop in between understands it. Check with `chrome://net-export` or your CDN logs instead of assuming.

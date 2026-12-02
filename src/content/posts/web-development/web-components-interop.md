@@ -12,11 +12,22 @@ tags:
   - Frontend Engineering
 ---
 
-The pitch for Web Components has always been portability: build a custom element once, use it in React, Vue, Angular, or plain HTML, no framework lock-in. The pitch is mostly true. What it undersells is that each framework talks to the DOM slightly differently, and Web Components sit exactly on the seam where those differences show up: attribute versus property binding, event handling, and Shadow DOM styling each need explicit handling to work smoothly outside a plain HTML page.
+Web Components are custom HTML elements you define yourself, like `<product-card>`. The promise has always been portability: build it once, and use it in React, Vue, Angular or plain HTML, with no lock-in to one framework.
 
-## Attributes vs Properties: The First Wall Everyone Hits
+That promise is mostly true. What it leaves out is that each framework talks to the DOM in a slightly different way, and Web Components sit right where those differences show. Three things need deliberate handling before a custom element works smoothly inside a framework:
 
-HTML attributes are always strings. A custom element that only reads `attributeChangedCallback` for a complex value (an array, an object) receives a serialized string it has to parse, which is exactly backwards from how most frameworks want to pass data.
+- passing data in (attributes versus properties),
+- sending events out,
+- styling through the Shadow DOM.
+
+## Attributes versus properties
+
+This is the first wall everyone hits.
+
+- **Attributes** are what you write in HTML, like `title="Shoes"`. They are always strings.
+- **Properties** are values set from JavaScript, like `el.product = {...}`. They can be any type: objects, arrays, numbers.
+
+If your element only reads attributes (through `attributeChangedCallback`), complex data like an array or object arrives as a string that has to be parsed. That's the opposite of how most frameworks want to pass data.
 
 ```javascript
 class ProductCard extends HTMLElement {
@@ -36,11 +47,16 @@ class ProductCard extends HTMLElement {
 customElements.define('product-card', ProductCard);
 ```
 
-Well-behaved custom elements expose both: attributes for simple string/number values usable straight from HTML, and property setters/getters for complex data passed from JavaScript. Framework bindings matter here: React, before its native custom element support matured, bound everything as an HTML attribute rather than a DOM property, silently stringifying objects passed to a custom element unless you set the property manually via a ref. Confirm which path a given framework actually uses before assuming a complex prop will arrive correctly.
+A well-behaved custom element supports both:
 
-## React Now Sets Properties Correctly, But Verify
+- attributes for simple strings and numbers, so it works straight from HTML,
+- property setters and getters for complex data passed from JavaScript.
 
-Modern React versions detect when a target is a custom element and set matching properties instead of attributes for non-string values, which resolved most of the historical friction:
+How the framework binds matters here. Older versions of React set everything as an HTML attribute, not a property. Objects passed to a custom element were silently turned into strings unless you set the property yourself through a ref. Check which way your framework actually does it before you assume a complex value will arrive intact.
+
+## Modern React sets properties, but check
+
+Newer React versions notice when an element is a custom element and set properties instead of attributes for values that aren't strings. That fixed most of the old pain:
 
 ```jsx
 function ProductPage({ product }) {
@@ -48,7 +64,7 @@ function ProductPage({ product }) {
 }
 ```
 
-Older React versions, and other tooling in a build chain that hasn't updated, may still need an explicit ref-based property assignment as a fallback:
+With older React, or with other tools in your build that haven't caught up, you may still need to set the property yourself through a ref:
 
 ```jsx
 function ProductCardWrapper({ product }) {
@@ -60,9 +76,9 @@ function ProductCardWrapper({ product }) {
 }
 ```
 
-## Events Cross the Boundary With CustomEvent, Not Callback Props
+## Sending events out with CustomEvent
 
-Custom elements don't have props in the framework sense, and they signal outward with DOM events rather than callback functions, which means a framework's `onClick`-style prop naming convention doesn't automatically apply to a custom event a Web Component dispatches:
+Custom elements don't have callback props the way framework components do. They tell the outside world something happened by dispatching DOM events. So a framework's `onSomething` naming habit doesn't automatically hook up to an event your component sends:
 
 ```javascript
 class ProductCard extends HTMLElement {
@@ -76,11 +92,13 @@ class ProductCard extends HTMLElement {
 }
 ```
 
-`composed: true` is easy to forget and produces a specific, confusing failure: the event fires and does nothing outside the component, because by default custom events don't cross out of a Shadow DOM boundary at all. Listening from a framework typically means an explicit `addEventListener` (via a ref) rather than a JSX-style event prop, since most frameworks' synthetic event systems don't automatically pick up arbitrary custom event names.
+`composed: true` is easy to forget, and the bug it causes is confusing: the event fires, but nothing outside the component ever hears it. By default, custom events don't leave the Shadow DOM at all.
 
-## Shadow DOM Styling Needs Its Own Entry Point
+To listen from a framework, you usually need an explicit `addEventListener` through a ref. Most frameworks' event systems don't pick up arbitrary custom event names on their own.
 
-Shadow DOM's style encapsulation is the feature that makes Web Components portable across apps with conflicting global CSS, and the same encapsulation blocks a host page's styles from reaching in, which surprises teams expecting their design tokens to just apply.
+## Styling through the Shadow DOM
+
+The Shadow DOM keeps a component's styles sealed off from the page. That's what makes Web Components portable between apps whose global CSS would otherwise clash. But the same seal stops the page's styles from reaching in, which surprises teams who expect their design tokens to just apply.
 
 ```css
 :host {
@@ -98,18 +116,30 @@ Shadow DOM's style encapsulation is the feature that makes Web Components portab
 }
 ```
 
-CSS custom properties are the sanctioned bridge. They pierce Shadow DOM boundaries by design, so a host page setting `--card-radius` on the custom element (or an ancestor) reaches inside without breaking encapsulation. `::slotted()` is the other tool, letting the shadow tree apply limited styling to light-DOM content passed in via `<slot>`.
+- **CSS custom properties** (variables like `--card-radius`) are the official way through. They pass into the Shadow DOM by design. So the page can set `--card-radius` on the element, or on any parent, and it reaches inside without breaking the seal.
+- **`::slotted()`** lets the component style content that the page passed in through a `<slot>`, within limits.
+- **`:host`** styles the custom element itself, and `:host([disabled])` styles it when it has a given attribute.
 
-## The Realistic Integration Checklist
+## Checklist before you share a custom element
 
-Before shipping a custom element for cross-framework use: expose both attributes and properties for every input, dispatch `CustomEvent`s with `composed: true` for every output, and expose styling hooks through custom properties and `::part()` rather than assuming host styles will reach in. Skipping any one of these doesn't break the component in isolation. It breaks silently, exactly when someone tries to consume it from a framework other than the one it was tested in.
+- Every input works as both an attribute and a property.
+- Every output is a `CustomEvent` with `composed: true`.
+- Styling hooks are exposed through custom properties and `::part()`. Don't assume the page's styles will reach in.
 
-## A worked failure mode
+Skipping any of these won't break the component when you test it alone. It breaks silently, the first time someone uses it from a framework you didn't test.
 
-A shadow DOM component swallows events React cannot see; form data does not include the custom input because it is not form-associated. SSR HTML mismatches. Styles leak or do not apply. The failure is a component model that fights the host. Use `ElementInternals`, retarget events as needed, and test inside the real framework.
+## A real way this goes wrong
 
-## When this is the wrong tool
+- A component inside the Shadow DOM swallows events that React never sees.
+- A custom input's value isn't included when the form submits, because the element isn't form-associated.
+- Server-rendered HTML doesn't match what the browser renders.
+- Styles either leak out or don't apply.
 
-Web Components are the wrong tool for an app that is 100% one framework and will stay that way. They are the wrong choice if you need SSR of a rich tree without a plan. Use them at team or document boundaries.
+The root problem is a component fighting its host page. The fixes: use `ElementInternals` to make custom inputs take part in forms, re-dispatch events where needed, and test inside the real framework.
 
-When this pattern is stretched past its assumptions, the first outage looks like a mysterious performance cliff instead of a design limit. "Web Components Interop: Making Custom Elements Play Nice With Frameworks" fails that way when traffic mix, data shape, or team skill does not match the blog that sold the approach. Keep a kill switch: feature flag, smaller blast radius, or an older path that still works. Measure the thing the idea claims to improve, not a vanity graph. If you cannot name a workload where you would refuse to use it, you have not finished the design.
+## When not to use them
+
+- If your app is 100% one framework and will stay that way, a normal framework component is simpler.
+- If you need to server-render a large, rich tree of them, have a plan first.
+
+Web Components earn their keep at boundaries: between teams, or between apps built with different frameworks.

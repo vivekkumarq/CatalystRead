@@ -12,11 +12,13 @@ tags:
   - Frontend Engineering
 ---
 
-Alt text is the accessibility fix everyone knows about, which is exactly why it's rarely what's actually blocking a screen reader or keyboard user on a modern site. The failures that matter more, and get fixed far less often, live in focus management, semantic structure, and the assumption that a mouse is available at all.
+Alt text is the accessibility fix everyone has heard of. That is exactly why it is rarely the thing actually blocking screen reader or keyboard users on a modern site. The problems that hurt more, and get fixed far less often, are about where keyboard focus goes, how the page is structured, and the assumption that everyone uses a mouse.
 
-## Focus Management Is Where Interactive UI Actually Breaks
+## Focus management: where interactive UI breaks
 
-Opening a modal with JavaScript and leaving focus wherever it happened to be is the single most common accessibility failure on sites that otherwise "pass" an automated audit: automated tools can't detect that focus never moved into the dialog, because nothing about that is a markup violation.
+**Focus** is the element that currently receives keyboard input. Keyboard and screen reader users follow it to know where they are.
+
+The most common failure on sites that otherwise "pass" an automated check is this: you open a modal with JavaScript and leave focus wherever it was. The keyboard user is still tabbing through the page behind the modal. Automated tools can't spot this, because nothing in the markup is technically wrong.
 
 ```javascript
 function openModal(modalEl, triggerEl) {
@@ -32,11 +34,17 @@ function openModal(modalEl, triggerEl) {
 }
 ```
 
-The native `<dialog>` element handles a surprising amount of this for free: focus trapping, `Escape` to close, and the top layer for stacking, which is why reaching for it instead of a `div` with `role="dialog"` bolted on eliminates a category of hand-rolled bugs. Building a custom overlay doesn't change the requirements: move focus in on open, trap it within the dialog, and restore it to the trigger on close.
+The native `<dialog>` element does a lot of this for free: it keeps focus inside, closes on Escape, and sits above everything else on the page. Using it instead of a `div` with `role="dialog"` added on removes a whole set of homemade bugs.
 
-## Semantic Structure Is Navigation, Not Decoration
+If you do build your own overlay, the rules are the same:
 
-A screen reader user doesn't read a page top to bottom the way a sighted user scans it. They navigate by landmark and heading, jumping directly to the region or section they want. A page built entirely from `<div>`s with visual styling but no semantic structure removes that navigation entirely, even if every individual element has a perfectly reasonable `aria-label`.
+1. Move focus into it when it opens.
+2. Keep focus inside it while it's open.
+3. Send focus back to the button that opened it when it closes.
+
+## Page structure is how people navigate
+
+A screen reader user doesn't read a page top to bottom the way a sighted user scans it. They jump between landmarks (header, navigation, main content) and headings, straight to the part they want. A page built only from `<div>`s, styled to look right but with no real structure, takes that away. It doesn't matter how good each `aria-label` is.
 
 ```html
 <header>
@@ -53,11 +61,16 @@ A screen reader user doesn't read a page top to bottom the way a sighted user sc
 </main>
 ```
 
-This costs nothing visually: every one of these elements can be styled identically to a `<div>` — but it gives assistive technology a document outline to navigate by, the same way a sighted user visually scans for a bolded section heading.
+This costs nothing visually. Every one of these elements can be styled to look exactly like a `<div>`. But it gives assistive technology an outline of the page, just as a sighted user scans for bold section headings.
 
-## Keyboard Flow: Test by Unplugging Your Mouse
+## Keyboard testing: unplug your mouse
 
-The fastest accessibility audit that costs zero tooling is disconnecting your mouse and trying to complete a core task (adding an item to a cart, submitting a form, dismissing a notification) using only `Tab`, `Shift+Tab`, `Enter`, and `Escape`. Two failures show up almost immediately on most sites: a custom-styled control (a `div` acting as a button) that never receives focus at all, and a focus order that doesn't match visual order because of CSS positioning tricks.
+The quickest accessibility test, with no tools at all: unplug your mouse and try a core task using only `Tab`, `Shift+Tab`, `Enter` and `Escape`. Add something to the cart, submit a form, close a notification.
+
+Two problems show up almost immediately on most sites:
+
+- A custom control (a `div` pretending to be a button) that you can't reach with Tab at all.
+- A focus order that jumps around because CSS moved things visually away from their order in the HTML.
 
 ```html
 <!-- Fails: div is not in the tab order, has no keyboard activation -->
@@ -67,11 +80,13 @@ The fastest accessibility audit that costs zero tooling is disconnecting your mo
 <button class="btn" onclick="submit()">Submit</button>
 ```
 
-A `<div onclick>` needs `tabindex="0"`, a `role="button"`, and manual `keydown` handling for `Enter`/`Space` just to match what a native `<button>` gives you automatically. The actual argument for semantic HTML over generic elements with ARIA bolted on: less code, fewer chances to miss a case.
+To make a `<div onclick>` work like a button, you need `tabindex="0"`, `role="button"`, and your own `keydown` code for `Enter` and `Space`. A real `<button>` gives you all of that automatically. That is the real case for semantic HTML: less code, and fewer cases to forget.
 
-## Color Contrast and Motion, Not Just Color Blindness
+## Contrast and motion
 
-WCAG contrast ratios (4.5:1 for normal text, 3:1 for large text) catch more than color-blind users, low-contrast gray-on-white text fails for anyone in bright sunlight, on a low-quality display, or simply reading tired. `prefers-reduced-motion` deserves the same default-on treatment as contrast checking:
+WCAG, the main accessibility standard, asks for a contrast ratio of at least 4.5:1 for normal text and 3:1 for large text. This helps far more people than those with color blindness. Light gray text on white also fails for anyone in bright sunlight, on a cheap screen, or just reading while tired.
+
+Treat `prefers-reduced-motion` the same way, as something on by default:
 
 ```css
 @media (prefers-reduced-motion: reduce) {
@@ -82,16 +97,20 @@ WCAG contrast ratios (4.5:1 for normal text, 3:1 for large text) catch more than
 }
 ```
 
-## Automated Tools Catch a Third of the Problem
+## Automated tools find about a third of problems
 
-Axe, Lighthouse's accessibility audit, and similar tools reliably catch missing alt text, insufficient contrast, and missing form labels: genuinely useful, but by their own documentation's estimate, they catch roughly a third of WCAG success criteria. Focus order, whether a modal actually traps focus, whether an error message is announced to a screen reader, none of that is detectable by static analysis. Manual keyboard testing and, ideally, testing with an actual screen reader (VoiceOver on macOS, NVDA on Windows, both free) remain the only way to catch the failures that block real users most.
+Tools like axe and Lighthouse's accessibility audit reliably catch missing alt text, poor contrast and missing form labels. That's useful. But by their own documentation, they cover only around a third of WCAG's success criteria.
 
-## A worked failure mode
+They can't tell whether focus order makes sense, whether a modal actually keeps focus inside, or whether an error message is read out to a screen reader. For those, you need manual keyboard testing and, ideally, a real screen reader. VoiceOver on macOS and NVDA on Windows are both free.
 
-Alt text is present; the custom select is not keyboard operable; focus is lost on update; contrast fails in a dark theme. An axe run on the closed page is green. The failure is alt as a complete strategy. Keyboard, name/role/value, focus, contrast, and real assistive-tech passes on interactive states.
+## A real way this goes wrong
 
-## When this is the wrong tool
+Every image has alt text. But the custom dropdown can't be used with a keyboard, focus gets lost every time the list updates, and the dark theme fails contrast. An axe scan of the page with everything closed comes back green.
 
-An a11y overlay widget is the wrong tool. Do not ship inaccessible custom widgets when native exists. Accessibility is not a one-time audit. Build with native semantics first.
+The mistake is treating alt text as the whole strategy. Check keyboard use, each control's name, role and value, focus, contrast, and test with real assistive technology in the open and interactive states too.
 
-The wrong-tool test is easier with a concrete customer. If a user can lose money, lose access, or see someone else's data when "Accessibility Beyond Alt Text: What Actually Blocks Real Users" is slightly misapplied, do not let the pattern ride on defaults. Tighten the API, add an assertion in CI, and refuse silent fallbacks that look like success. Most production failures here are not exotic; they are a missing bound, a missing key, or a missing check that the original paper assumed a careful operator would have.
+## What not to do
+
+- Don't install an "accessibility overlay" widget. It doesn't fix the underlying problems.
+- Don't build custom widgets when a native element already exists.
+- Accessibility isn't a one-time audit. Build with native HTML elements first, and keep testing.

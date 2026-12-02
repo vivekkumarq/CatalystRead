@@ -12,11 +12,14 @@ tags:
   - JavaScript
 ---
 
-Interaction to Next Paint replaced First Input Delay as a Core Web Vital because FID only measured the delay before an event handler *started* running. It said nothing about how long the handler itself took, or the rendering work after it. A click that takes 400ms to actually update the screen passes FID with a great score and fails INP badly, which is a more honest number for what a user actually experiences as lag.
+Interaction to Next Paint (INP) replaced First Input Delay (FID) as a Core Web Vital. FID only measured how long it took before your click handler *started*. It ignored how long the handler took to run, and the drawing work after it. So a click that took 400 ms to update the screen could get a great FID score. INP catches that, which makes it a more honest measure of the lag users actually feel.
 
-## What INP actually measures
+## What INP measures
 
-INP tracks the full latency of an interaction (from input to the next frame the browser paints in response) across the entire page lifecycle, then reports roughly the worst one (technically, a high percentile, to avoid one anomalous outlier dominating the score). A "good" INP is under 200ms; anything over 500ms is flagged as poor by Core Web Vitals thresholds.
+For each interaction, INP measures the full time from the input (a click, tap or key press) to the next frame the browser draws in response. It does this for every interaction during the whole visit, then reports roughly the worst one. (Strictly, it uses a high percentile, so one freak outlier doesn't decide the score.)
+
+- **Good**: under 200 ms.
+- **Poor**: over 500 ms.
 
 ```javascript
 // PerformanceObserver for 'event' entries surfaces individual slow interactions
@@ -29,13 +32,19 @@ new PerformanceObserver((list) => {
 }).observe({ type: 'event', durationThreshold: 40, buffered: true });
 ```
 
-## Finding the actual bottleneck
+This snippet logs any interaction that takes longer than 200 ms, so you can see which ones are slow.
 
-Chrome DevTools' Performance panel records interactions directly and breaks each one into three phases: input delay (main thread busy with something else when the click happened), processing time (your handler actually running), and presentation delay (time to paint the result after processing finishes). Each phase points to a different fix: input delay means something unrelated is hogging the main thread at the wrong moment, processing time means the handler itself is slow, presentation delay usually means an expensive layout or paint triggered by the handler's DOM changes.
+## Finding the slow part
+
+The Performance panel in Chrome DevTools records interactions and splits each one into three parts. Each part has a different fix:
+
+1. **Input delay**: the main thread was busy with something else when the user clicked. Find what unrelated work was running at that moment.
+2. **Processing time**: your handler itself is slow. Make it do less, or split it up.
+3. **Presentation delay**: the time to draw the result after the handler finishes. This usually means the handler's DOM changes caused expensive layout or painting.
 
 ## Breaking up long handlers
 
-A synchronous handler that does everything in one go blocks the main thread from painting until it's completely finished, even if the visual update itself only needed the first few lines:
+A handler that does everything in one go stops the browser from drawing anything until it's completely finished, even if the user only needed to see the result of the first line:
 
 ```javascript
 // blocks the next paint until all of this finishes
@@ -46,7 +55,7 @@ button.addEventListener('click', () => {
 });
 ```
 
-`scheduler.yield()` (or `setTimeout(fn, 0)` as a widely-supported fallback) hands control back to the browser between chunks of work, letting it paint before continuing:
+`scheduler.yield()` hands control back to the browser for a moment, so it can draw before carrying on. `setTimeout(fn, 0)` does a similar job and works in more browsers:
 
 ```javascript
 button.addEventListener('click', async () => {
@@ -59,11 +68,11 @@ button.addEventListener('click', async () => {
 });
 ```
 
-Ordering matters as much as the yield itself: do the visually necessary work first, then yield, then do the rest. Yielding before the paint-critical update accomplishes nothing.
+The order matters as much as the yield. Do the visible work first, then yield, then do the rest. Yielding before the visible update achieves nothing.
 
-## Debouncing input-driven work
+## Debouncing work that runs on every key press
 
-For handlers that fire on every keystroke (filtering a list, live-validating a field) debounce the expensive part rather than trying to make every single keystroke's full handler fast:
+Some handlers run on every keystroke, like filtering a list or checking a form field as you type. Instead of trying to make the whole handler fast, show the typed text immediately and wait for a short pause before doing the expensive part. This is called debouncing:
 
 ```javascript
 let timeoutId;
@@ -74,17 +83,20 @@ input.addEventListener('input', (e) => {
 });
 ```
 
-## React and framework-specific culprits
+## React and other frameworks
 
-In component-based frameworks, a common INP killer is an event handler that triggers a state update cascading into a large re-render of unrelated UI. Splitting state so an interaction only re-renders what actually changed (rather than a shared parent forcing siblings to re-render too) often fixes INP issues that look like "the framework is slow" but are actually a re-render scope that's wider than it needs to be. Profile first, as with any performance problem: the fix for input delay, processing time, and presentation delay differ enough that guessing wastes the effort.
+In component frameworks, a common cause of bad INP is a click that updates state high up in the tree, so a large part of the page re-renders, including parts that didn't change. Split the state so a click only re-renders what actually changed. This often fixes problems that look like "the framework is slow" but are really "too much is re-rendering".
 
-## A worked failure mode
+As with any performance problem, profile first. The fixes for input delay, processing time and presentation delay are different enough that guessing wastes effort.
 
-INP is blamed on the network; a profiler shows a 180ms JSON.parse on the main thread after click. `requestAnimationFrame` work is piled into the same turn. A third-party script uses long tasks. The failure is not measuring the handler. Break up work, defer non-UI, and audit third parties.
+## A real way this goes wrong
 
-## When this is the wrong tool
+A team blames slow INP on the network. A profile shows the real cause: a 180 ms `JSON.parse` on the main thread right after the click. On top of that, `requestAnimationFrame` work is piled into the same turn, and a third-party script runs long tasks.
 
-INP tuning is the wrong tool if the click does a full navigation you wanted. Do not micro-yield a 2ms handler. Profile when field INP is actually bad.
+The mistake was not measuring the handler. The fix: split up the work, push anything not needed for the screen until later, and check what third-party scripts are doing.
 
-A second, quieter failure is operational: the idea is copied from a talk into a path that has no rollback, no owner, and no metric that would show the invariant breaking. For "Interaction to Next Paint: Profiling and Fixing Slow Interactions", that usually means a Friday deploy with production as the first realistic test. Write down the user-visible symptom, the invariant, and the revert before you scale the pattern. If revert is a data rewrite, you do not have a revert. You have a project. Practice the failure in staging with production-sized data at least once, or you will practice it on customers.
-If a dry-run in staging with production-like volume does not reproduce the benefit, do not scale the idea on a hope and a dashboard. Ship the smaller version that you can revert in one deploy.
+## When not to bother
+
+- If the click is meant to do a full page navigation, INP tuning isn't the point.
+- Don't add yields to a handler that only takes 2 ms.
+- Only start profiling when real-user (field) INP is actually bad.

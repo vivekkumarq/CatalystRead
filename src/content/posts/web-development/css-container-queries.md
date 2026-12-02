@@ -12,11 +12,13 @@ tags:
   - Frontend Engineering
 ---
 
-Media queries answer one question: how wide is the viewport? For page-level layout (should the sidebar collapse, should the nav become a hamburger) that's the right question. For a reusable component, it's frequently the wrong one, because a card component doesn't know or care how wide the browser window is; it cares how much space its parent container gave it. A card in a three-column grid and the same card as a full-width sidebar item need different internal layouts at the same viewport width. Container queries answer the question components actually have.
+A media query asks one question: how wide is the browser window? For page layout, that is the right question. Should the sidebar collapse? Should the menu turn into a hamburger icon?
 
-## Declaring a Containment Context
+For a reusable component, it is often the wrong question. A card doesn't care how wide the window is. It cares how much room its parent gave it. Picture the same card in a three-column grid and in a wide sidebar. The window is the same width, but the card needs a different layout in each place. Container queries let the card ask the question it actually cares about: "how much space do I have?"
 
-A container query only works inside an element explicitly marked as a query container. This is the piece people forget, and the reason a first attempt at a container query silently does nothing:
+## Mark the container first
+
+A container query only works inside an element that you have marked as a container. People forget this step, and their first container query silently does nothing.
 
 ```css
 .card-grid {
@@ -25,9 +27,9 @@ A container query only works inside an element explicitly marked as a query cont
 }
 ```
 
-`container-type: inline-size` tells the browser to track this element's inline-axis (width, in a horizontal writing mode) size and make it queryable by descendants. Without it, `@container` rules inside have nothing to attach to.
+`container-type: inline-size` tells the browser to track this element's width (its "inline" size, in normal left-to-right text) so that elements inside it can ask about it. Without this line, `@container` rules have nothing to look at.
 
-## Querying the Container, Not the Viewport
+## Ask about the container, not the window
 
 ```css
 .card {
@@ -52,11 +54,17 @@ A container query only works inside an element explicitly marked as a query cont
 }
 ```
 
-The same `.card` component now lays itself out based on the space actually available to it: stacked vertically in a narrow sidebar slot, laid out horizontally once its container crosses 480px, regardless of whether that happens because the viewport grew or because a grid gave it more columns. Drop this component into any layout and it adapts correctly without a single change to its CSS.
+Now the card lays itself out based on the space it really has:
 
-## Container Query Units
+- In a narrow sidebar, it stacks top to bottom.
+- Once its container is wider than 480px, it switches to side by side.
+- It doesn't matter whether the extra space came from a bigger window or from the grid giving it more columns.
 
-Alongside the `@container` at-rule, container query length units (`cqw`, `cqh`, `cqi`, `cqb`) let you size things relative to the container instead of the viewport, useful for typography that should scale with the component's own box:
+You can drop this card into any layout and it adjusts on its own, with no changes to its CSS.
+
+## Container query units
+
+There are also units that size things relative to the container instead of the window: `cqw`, `cqh`, `cqi` and `cqb`. They are handy for text that should grow and shrink with the component:
 
 ```css
 .card-title {
@@ -64,15 +72,20 @@ Alongside the `@container` at-rule, container query length units (`cqw`, `cqh`, 
 }
 ```
 
-`cqi` here means "percent of the container's inline size," so this heading scales smoothly as the card's own width changes, independent of the rest of the page.
+`cqi` means "one percent of the container's width". So this heading scales smoothly as the card gets wider or narrower, whatever the rest of the page is doing.
 
-## Container Queries Don't Replace Media Queries
+## You still need media queries
 
-The two solve different layers of the same problem, and most real layouts need both: media queries decide the page-level grid (how many columns, whether the sidebar exists), container queries decide how each component fills the space that grid gives it. Reaching for a container query to control page-level structure, or a media query to control an individual component's internal layout, both produce the coupling problem container queries exist to remove. A component whose correctness depends on knowing the outer viewport width, which breaks the moment that component gets reused somewhere else.
+The two work at different levels, and most real layouts use both:
 
-## Style Queries: The Newer, Less-Adopted Half
+- **Media queries** decide the page structure: how many columns, and whether there is a sidebar at all.
+- **Container queries** decide how each component fills the space that structure gives it.
 
-Beyond size, `@container` also supports style queries, reacting to a custom property's value on the container rather than its dimensions:
+Using them the other way round causes the exact problem container queries were made to fix. A component that depends on the window width breaks as soon as you reuse it somewhere else.
+
+## Style queries
+
+`@container` can also react to the value of a custom property on the container, not just its size:
 
 ```css
 @container style(--theme: dark) {
@@ -83,18 +96,20 @@ Beyond size, `@container` also supports style queries, reacting to a custom prop
 }
 ```
 
-This lets a component theme itself based on an ancestor's custom property without JavaScript or a class-based theming convention, though browser support and real-world adoption for style queries trail size queries by a wide margin: check current support before relying on it for anything beyond progressive enhancement.
+This lets a component change its theme based on a setting on some parent, with no JavaScript and no theme classes. But browser support for style queries is well behind size queries. Check current support, and only use them as an extra on top of something that already works.
 
-## Where This Changes How You Build Components
+## Why this changes how you build components
 
-The practical shift is architectural as much as syntactic: a component library built around container queries can genuinely be viewport-agnostic, tested once inside a few container widths rather than tested against every page-level breakpoint it might end up nested inside. That's the property media-query-only responsive design could never quite deliver for a true component system.
+You can now build components that truly don't care about the window. You test each one at a few container widths, instead of testing it against every page breakpoint it might end up inside. Media queries alone could never give a component library that.
 
-## A worked failure mode
+## Common mistakes
 
-A container query is on the viewport-sized parent, so it is a media query in disguise. A component is queried but the container is not `container-type`, so nothing applies. Nested containers surprise a team that thought "card" was the query root. The failure is missing container types and the wrong ancestor. Set `container-type` on the box that actually shrinks.
+- **Putting the container on a parent that is always as wide as the window.** Then your container query is just a media query in disguise.
+- **Forgetting `container-type`.** The query has nothing to attach to, so none of the rules apply.
+- **Nested containers.** The query uses the nearest matching container, which may not be the one you expected. Name your containers.
 
-## When this is the wrong tool
+The fix is the same each time: put `container-type` on the box that actually changes size.
 
-Container queries are the wrong tool if the layout only depends on the viewport. They are extra on a single-column form. Use them for reusable components that sit in sidebars and mains.
+## When you don't need them
 
-When this pattern is stretched past its assumptions, the first outage looks like a mysterious performance cliff instead of a design limit. "CSS Container Queries: Designing Components, Not Pages" fails that way when traffic mix, data shape, or team skill does not match the blog that sold the approach. Keep a kill switch: feature flag, smaller blast radius, or an older path that still works. Measure the thing the idea claims to improve, not a vanity graph. If you cannot name a workload where you would refuse to use it, you have not finished the design.
+If the layout only depends on the window size, a media query is simpler. A single-column form doesn't need container queries either. Use them for reusable components that can appear in both narrow and wide spots, like a sidebar and a main column.
