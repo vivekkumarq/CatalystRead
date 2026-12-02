@@ -19,29 +19,65 @@ sources:
     url: "https://techdocs.akamai.com"
 ---
 
-Akamai's edge is thousands of servers inside and beside ISP networks, holding cached objects and terminating TLS close to users. That part is the CDN everyone understands. SureRoute is the less visible half of acceleration: when the edge must fetch from an origin (or from a parent cache), the IP path that BGP would choose can be congested, circuitous, or blackholing a prefix. SureRoute (and related Akamai overlay techniques) probe alternate paths and assign a route that wins on measured latency and loss, not on AS-path length. The platform is therefore both a cache and a private-ish overlay on the public internet.
+Akamai's **edge** is thousands of servers inside and next to internet service providers' networks. They hold cached content, and terminate TLS close to users. That part is the CDN everyone understands.
 
-## Placement beats a bigger origin
+**SureRoute** is the less visible half of Akamai's acceleration.
 
-If the object is at the edge, SureRoute does not matter. Hit ratio is still the first optimization. Akamai's configuration model (metadata, behaviors, cache keys, purge) is notoriously powerful and notoriously easy to get wrong. The edge platform also does image transformation, WAF, bot management, and streaming, each a product that can accidentally `no-store` your cache. The systems lesson is that an edge is a composition of features sharing a request context. A WAF rule that hashes sessions onto unique cache keys will silently disable the CDN.
+When the edge has to fetch from your **origin** server (or from a parent cache), the path that internet routing (BGP) chooses can be congested, roundabout, or silently dropping traffic for some addresses.
 
-When the object is a miss, the cost is RTT to origin plus origin think time. Persistent connections from edge to origin, request collapsing, and parent/tiered cache hierarchies reduce duplicate misses. SureRoute then tries to make the remaining RTT the real best path.
+SureRoute, and related Akamai overlay techniques, **probe alternative paths**, and pick the route that actually wins on measured latency and packet loss, rather than the one with the shortest list of networks to cross.
 
-## Measurement, not a static tunnel
+So the platform is both a cache *and* a semi-private overlay network running on top of the public internet.
 
-Overlay routing only works if you keep measuring. A path that was good at 10 a.m. is saturated at 8 p.m. in another continent. Akamai's scale is what makes the measurements statistically useful. A smaller company copying "we built an overlay" with three probes will route on noise. The borrowable idea is: do not assume BGP is performance-aware; for a critical origin fetch, measure.
+## Serving from the edge beats a bigger origin
 
-SureRoute cannot fix an origin that is down or a certificate that is wrong. It can make a down origin fail slightly differently. Health of origin still needs failover among origin sites.
+If the object is already cached at the edge, SureRoute doesn't matter. **Hit ratio is still the first thing to optimize.**
 
-## Failure modes of a planetary edge
+Akamai's configuration model (metadata, behaviours, cache keys, purging) is famously powerful, and famously easy to get wrong.
 
-The concrete failure is a metadata change that disables caching globally, origin dies, SureRoute "helps" by finding many fast paths to the dying origin. Mid-size steal: canary a property, watch origin offload first.
+The edge platform also does image transformation, a web application firewall (WAF), bot management and streaming. Each of these is a product that can accidentally mark your content `no-store`.
 
-Operational gotcha: sure-route to an origin that is only advertised in one region, so the clever path still ends at a transatlantic last hop you cannot avoid. Put origins in more than one place or use a cloud origin near the edge's parent. Another is purge/cache-key mismatch after a site redesign (query strings, A/B cookies). Edge logs and cache-status headers should be in the app team's toolbox, not only the vendor portal. TLS versions and cipher mismatches between edge and origin cause intermittent misses that look like routing. If you use Akamai (or any overlay CDN), document who can change metadata. It is production routing for your company. Steal request collapsing and tiered caches even on a two-region setup. Do not steal a global overlay as a substitute for a healthy origin. Test origin failover without the CDN too, or you cannot tell who broke.
+The systems lesson: **an edge is a set of features sharing one request context.** A WAF rule that adds session data to the cache key will silently switch off the CDN.
 
-## What you can borrow
+When the object *isn't* cached (a **miss**), the cost is the round trip to origin, plus the origin's own processing time. Three things reduce duplicate misses:
 
-- Treat BGP as a reachability protocol, not a performance protocol; measure paths for origin fetches.
-- Maximize edge hit ratio before you tune overlay routing.
-- Canary CDN metadata; origin offload is the regression test.
-- Collapse concurrent misses and tier caches so a popular URL does not stampede origin.
+- persistent connections from edge to origin,
+- **request collapsing** (many simultaneous requests for one object trigger only one origin fetch),
+- parent or **tiered caches**.
+
+SureRoute then tries to make the remaining round trip use the genuinely best path.
+
+## Measurement, not a fixed tunnel
+
+Overlay routing only works if you **keep measuring**. A path that was good at 10 a.m. can be saturated at 8 p.m. on another continent.
+
+Akamai's scale is what makes its measurements statistically useful. A smaller company copying "we built an overlay" with three probes will be routing on noise.
+
+The idea worth borrowing: **don't assume BGP cares about performance.** For a critical fetch from origin, measure.
+
+SureRoute can't fix an origin that's down, or a certificate that's wrong. It can only make a dead origin fail slightly differently. Origin health still needs failover between origin sites.
+
+## How a planet-wide edge goes wrong
+
+**A metadata change disables caching everywhere.** The origin then collapses under the load, and SureRoute "helps" by finding lots of fast paths to the dying origin. The fix: canary each configuration change on one property, and watch **origin offload** (the share of traffic the edge absorbs) first.
+
+**Routing cleverly to an origin that only exists in one region.** The smart path still ends with a trans-Atlantic last hop you can't avoid. Put origins in more than one place, or use a cloud origin close to the edge's parent caches.
+
+**Purge or cache-key mismatches after a redesign**, often caused by query strings or A/B-testing cookies.
+
+**TLS version or cipher mismatches** between edge and origin, which cause intermittent misses that look like routing problems.
+
+Some habits that help:
+
+- Edge logs and cache-status headers belong in the application team's toolbox, not just the vendor's portal.
+- If you use Akamai (or any overlay CDN), document who's allowed to change the metadata. It's production routing for your company.
+- Request collapsing and tiered caches are worth copying, even with only two regions.
+- A global overlay is not a substitute for a healthy origin.
+- Test origin failover with the CDN taken out of the picture too. Otherwise, when something breaks, you can't tell who broke it.
+
+## What to take away
+
+- Treat BGP as a protocol for reachability, not performance. Measure paths for fetches from origin.
+- Maximize the edge hit ratio before tuning overlay routing.
+- Canary CDN configuration changes. Origin offload is your regression test.
+- Collapse simultaneous misses, and tier your caches, so one popular URL doesn't stampede the origin.

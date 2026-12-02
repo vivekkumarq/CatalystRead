@@ -12,35 +12,67 @@ tags:
   - Metrics
 ---
 
-A recurring failure mode at fast-growing data-driven companies is that two teams present two different numbers for what's supposedly the same metric ("active users" computed one way by the growth team and a subtly different way by the finance team) and nobody can say with confidence which one is right, or why they disagree. Airbnb hit this problem seriously enough that it became a named internal initiative: dashboards proliferated, each analyst wrote their own SQL to compute familiar-sounding metrics like bookings or nights booked, and small differences in filtering or date-boundary logic meant the same metric name quietly meant different things in different reports.
+A common problem at fast-growing, data-driven companies: two teams bring two different numbers for what's supposedly the same metric, and nobody can say with confidence which is right, or why they disagree.
 
-## The cost of ungoverned metric definitions
+For example, "active users" calculated one way by the growth team, and a subtly different way by finance.
 
-The practical damage wasn't abstract. Leadership meetings where two teams brought conflicting numbers to the same question burned time relitigating whose SQL was correct instead of discussing what the data meant. Trust in dashboards eroded, because a viewer had no way to know whether a given number came from a vetted, reviewed definition or from one analyst's ad hoc query written for a one-off analysis months earlier and never revisited. As more of the company's decisions leaned on data, this stopped being a nuisance and became a real risk to decision quality.
+Airbnb hit this badly enough that fixing it became a named internal project. Dashboards multiplied. Each analyst wrote their own SQL for familiar-sounding metrics like bookings or nights booked. Small differences in filtering, or in where a day starts and ends, meant the same metric name quietly meant different things in different reports.
 
-## Minerva's approach: centralize the definition, not just the data
+## The cost of metric definitions nobody governs
 
-Airbnb's response, described in its engineering blog as the Minerva platform, centered on separating metric definitions from the queries that compute them. Instead of every analyst writing their own SQL against raw tables, metrics were defined once (a metric's logic, its dimensions, its filters) in a central registry, and Minerva generated the actual queries and pipelines from that single definition. Anyone consuming "nights booked" anywhere in the company, whether in a dashboard, an experiment analysis, or an ad hoc query tool, was drawing from the same governed definition rather than a personally maintained copy of similar logic.
+The damage was concrete:
+
+- In leadership meetings, two teams arrived with conflicting numbers for the same question, and time went on arguing over whose SQL was correct instead of what the data meant.
+- Trust in dashboards wore away. A viewer couldn't tell whether a number came from a vetted, reviewed definition, or from one analyst's ad hoc query, written months ago for a one-off and never revisited.
+
+As more of the company's decisions leaned on data, this stopped being a nuisance, and became a real risk to the quality of decisions.
+
+## Minerva: centralize the definition, not just the data
+
+Airbnb's answer, described on its engineering blog, was the **Minerva** platform. Its core idea is to **separate a metric's definition from the queries that compute it**.
+
+- Instead of every analyst writing SQL against raw tables, each metric is defined **once** in a central registry: its logic, its dimensions, its filters.
+- Minerva **generates** the actual queries and pipelines from that one definition.
+
+Anyone using "nights booked" anywhere in the company, whether in a dashboard, an experiment analysis or an ad hoc query tool, draws from the same governed definition, not their own copy of similar logic.
 
 ## Certification as a trust signal
 
-Centralizing definitions alone doesn't guarantee correctness: someone still has to get the definition right and keep it right as the underlying data model evolves. Minerva introduced a certification process: a metric could carry a badge indicating it had been reviewed and approved by people with authority over that domain, distinguishing a trustworthy, governed metric from an exploratory one someone was still iterating on. This gave consumers a fast, visible signal about how much confidence to place in a number without needing to audit the underlying query themselves every time.
+Centralizing definitions doesn't guarantee they're correct. Someone still has to get each definition right, and keep it right as the underlying data model changes.
 
-## What broke when they scaled
+So Minerva added **certification**. A metric could carry a badge showing it had been reviewed and approved by people with authority over that area. That separates a trustworthy, governed metric from an exploratory one someone is still iterating on.
 
-Metric duplication is not only two SQL files. It is the same business concept computed in Airflow, in a dashboard, in an experiment tool, and in a spreadsheet the finance partner still trusts. Each copy accretes a slightly different filter: canceled bookings in or out, timezone of "booked at," whether experiences count as nights. Minerva's bet (generate compute from a registry) only works if consumption paths are forced through that registry. If a high-status team can still paste SQL into a one-off notebook that leadership screenshots, the source of truth is theater.
+Consumers get a fast, visible signal of how much to trust a number, without auditing the query themselves every time.
 
-Scale also hits the compiler. A centralized metric graph that expands into thousands of warehouse queries needs scheduling, incrementalization, and cost controls or it recreates the ungoverned warehouse bill you were trying to tame. Dimension explosion (every metric × every cut) is a combinatorial trap; Airbnb's public Minerva writing emphasizes curated dimensions and certified cores rather than "any join anyone wants."
+## What broke as they scaled
 
-Ownership is the human bottleneck. A certified metric whose owner left the company is a landmine. Certification has to expire, and underlying table changes have to page the owner, or the badge becomes a false guarantee: worse than no badge, because consumers stop checking.
+**Duplication is more than two SQL files.** The same business concept gets computed in Airflow, in a dashboard, in an experiment tool, and in a spreadsheet the finance partner still trusts. Each copy picks up a slightly different filter:
 
-## A smaller-team version of the same idea
+- are cancelled bookings in or out?
+- which timezone is "booked at" in?
+- do experiences count as nights?
 
-Pick the ten metrics that appear in leadership reviews. Put each in a versioned YAML or SQL file with an owner, a grain (user-day, booking), and a timezone. Run them in one scheduled job into one table. Point dashboards at that table only. When two teams disagree, they change the file, not their private queries. Add certification later; first kill the duplicate queries.
+Minerva's bet (generate the computation from a registry) only works if every way of consuming a metric is **forced** through that registry. If a high-status team can still paste SQL into a one-off notebook, and leadership screenshots it, the "source of truth" is theatre.
 
-## What you can borrow
+**Scale hits the compiler too.** A central metric graph that expands into thousands of warehouse queries needs scheduling, incremental computation and cost controls. Otherwise it recreates the runaway warehouse bill you were trying to tame.
 
-- If two teams routinely present conflicting numbers for the same metric name, the root cause is almost always duplicated, independently maintained logic. The fix is a shared, single definition, not better communication about whose number to trust.
-- Separating "what a metric means" from "how it's computed and where it's served" lets you change the computation (performance, backend) without touching what every downstream consumer relies on.
-- A visible certification or trust signal on a metric costs little to add and saves consumers from re-auditing a query's correctness every time they use it.
-- Metric governance is an ongoing process, not a one-time migration: definitions need owners who keep them correct as the underlying data model changes.
+Dimension explosion (every metric multiplied by every possible cut) is a combinatorial trap. Airbnb's public Minerva writing emphasizes curated dimensions and a certified core, not "any join anyone wants".
+
+**Ownership is the human bottleneck.** A certified metric whose owner has left the company is a landmine. Certification has to expire, and changes to the underlying tables have to alert the owner. Otherwise the badge becomes a false guarantee, which is worse than no badge, because people stop checking.
+
+## The same idea for a smaller team
+
+1. Pick the ten metrics that show up in leadership reviews.
+2. Put each one in a versioned YAML or SQL file, with an owner, a grain (per user per day, per booking) and a timezone.
+3. Compute them all in one scheduled job, into one table.
+4. Point dashboards at that table, and only that table.
+5. When two teams disagree, they change the file, not their private queries.
+
+Add certification later. First, get rid of the duplicate queries.
+
+## What to take away
+
+- If two teams regularly bring conflicting numbers for the same metric name, the cause is almost always duplicated logic maintained separately. The fix is one shared definition, not better communication about whose number to trust.
+- Separating "what a metric means" from "how and where it's computed" lets you change the computation (for performance, or a new backend) without touching what everyone downstream relies on.
+- A visible certification badge on a metric is cheap to add, and saves people re-checking a query every time they use it.
+- Metric governance is ongoing, not a one-time migration. Definitions need owners who keep them correct as the data model changes.
