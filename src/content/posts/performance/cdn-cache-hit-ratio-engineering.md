@@ -18,27 +18,42 @@ sources:
     url: "https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Cache-Control"
 ---
 
-A CDN **cache hit ratio** is hits / (hits + misses) at the edge (sometimes layered: POP vs regional shield). Product people treat 95% as a grade. Engineers treat it as a function of **cache key**, **TTL**, and **variance**. If every URL is unique (`?session=`), the ratio is near zero and origin dies. If you cache `Set-Cookie` personalized HTML as public, you leak users. The metric is only useful with a defined key.
+A CDN's **cache hit ratio** is hits divided by hits plus misses at the edge, sometimes measured per layer: edge location, then a regional "shield".
 
-## Keys are the product
+Product people treat 95% as a grade on a report card. Engineers treat it as the result of three things: the **cache key**, the **TTL**, and how much requests vary.
 
-Default keys often include the full query string. A tracking param (`utm_source`) shards the cache. Normalize: ignore known params, sort the rest, or drop query on static assets. `Vary: Accept-Encoding` is correct; `Vary: Cookie` on a page that sets a session cookie is "do not cache." Separate **static** (long TTL, immutable hashed names) from **HTML** (short TTL or cache at the app with surrogate keys).
+- If every URL is unique, say because it carries `?session=`, the ratio is near zero and your origin server dies.
+- If you cache personalised HTML that sets a cookie as public, you leak one user's page to another.
+
+The number only means something once you've defined the key.
+
+## The cache key is the product
+
+By default, many CDNs include the full query string in the key. A tracking parameter like `utm_source` then splits the cache into thousands of copies of the same page. So:
+
+- **Normalise the query string.** Ignore known tracking parameters, sort the rest, or drop the query string entirely for static files.
+- **Use `Vary` carefully.** `Vary: Accept-Encoding` is correct. `Vary: Cookie` on a page that sets a session cookie effectively means "never cache this".
+- **Separate static files from HTML.** Static files get long TTLs and immutable hashed names. HTML gets short TTLs, or caching inside the app with surrogate keys.
 
 ```text
 bad key:  /app.js?cb=Math.random()
 good key: /app.7f3a2c.js   Cache-Control: public, max-age=31536000, immutable
 ```
 
-Cookies on static hosts: don't. Move assets to a cookieless domain or strip cookies at the CDN. Authorization headers usually force miss unless you built a private cache design (signed URLs, not public POPs).
+Don't send cookies to static hosts. Serve assets from a cookieless domain, or strip cookies at the CDN. `Authorization` headers usually force a miss, unless you've built a private caching design with signed URLs rather than public edge caches.
 
-## TTLs, stale, and origin shield
+## TTLs, serving stale, and origin shield
 
-Short TTL + high QPS still helps if **revalidation** is cheap (`ETag`). `stale-while-revalidate` keeps the POP serving while one request goes to origin. An **origin shield** (regional cache) collapses thundering herds. Purging: wildcard purge of `/*` after every deploy is how you DDoS yourself; hashed filenames avoid purge.
+- **Short TTLs can still help** at high traffic if revalidation is cheap, using `ETag`s.
+- **`stale-while-revalidate`** lets the edge keep serving the old copy while one request fetches a fresh one from the origin.
+- **An origin shield**, a regional cache layer, merges a thundering herd of misses into a few requests.
 
-Hit ratio by **status** and **path prefix** beats a global average. APIs at `/v1/` might correctly be 10%; `/static/` should be 99%. A blended 70% hides a broken static config.
+On purging: wiping everything with `/*` after every deploy is a great way to DDoS yourself. Hashed filenames mean you don't need to purge at all.
 
-## Measurement
+Measure hit ratio **by status and by path prefix**, not as one global average. APIs under `/v1/` might rightly sit at 10%, while `/static/` should be 99%. A blended 70% can hide a broken static config.
 
-Use the CDN's analytics, not `curl` once. Compare byte hit ratio versus request hit ratio (large video vs tiny CSS). A miss that 304s is not an origin render.
+## Measuring it properly
 
-Read RFC 9111 for `Cache-Control` and `Vary`. Then dump the top 20 miss URLs. If they differ only by junk query params, you do not have a capacity problem. You have a key problem, and the hit ratio is telling the truth.
+Use the CDN's own analytics, not a single `curl`. Compare the **byte** hit ratio with the **request** hit ratio, since one large video counts very differently from a tiny CSS file. And remember that a miss answered with a `304 Not Modified` isn't the same as the origin rendering a full page.
+
+RFC 9111 defines `Cache-Control` and `Vary`. Then list your top 20 missed URLs. If they differ only by junk query parameters, you don't have a capacity problem. You have a key problem, and the hit ratio is telling you the truth.

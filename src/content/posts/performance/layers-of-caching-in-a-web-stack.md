@@ -12,21 +12,27 @@ tags:
   - Backend
 ---
 
-A request to a modern web application can pass through four or five distinct caching layers before it ever reaches a line of application logic, and each of those layers exists to solve a different problem with different failure modes. Treating "add caching" as one decision instead of a choice between layers is how teams end up with a Redis cache in front of data that barely changes and no browser caching on assets that never change at all.
+A request to a modern web app can pass through four or five separate caching layers before it reaches any application code. Each layer solves a different problem and fails in a different way.
 
-## Browser and CDN: caching what doesn't need your server at all
+Treating "add caching" as one decision, rather than a choice between layers, is how teams end up with a Redis cache in front of data that barely changes, and no browser caching at all on files that never change.
 
-The cheapest request is the one that never reaches your infrastructure. Browser caching, controlled by `Cache-Control` headers, keeps static assets (JS bundles, images, fonts) on the user's machine entirely, avoiding a network round trip on repeat visits. Content-hashed filenames (`app.a3f9e1.js`) make long, aggressive cache lifetimes safe, because a new deploy produces a new filename rather than requiring the old cached version to be invalidated.
+## Browser and CDN: caching that never touches your server
+
+The cheapest request is one that never reaches your infrastructure.
+
+**Browser caching**, controlled by `Cache-Control` headers, keeps static files like JavaScript bundles, images and fonts on the user's own machine, so repeat visits skip the network entirely.
+
+Content-hashed filenames, like `app.a3f9e1.js`, make long and aggressive cache lifetimes safe. A new deploy produces a new filename, so you never need to invalidate the old one.
 
 ```
 Cache-Control: public, max-age=31536000, immutable
 ```
 
-A CDN extends the same idea to first-time visitors by caching at edge locations close to the user, and it's worth using for more than static assets: API responses that are the same for every user, like a product catalog or public content, are good CDN candidates too, as long as you're deliberate about cache duration versus staleness tolerance.
+A **CDN** extends the same idea to first-time visitors, by caching copies at edge locations close to them. It's useful for more than static files. API responses that are the same for every user, like a product catalogue or public content, are good CDN candidates too, as long as you decide deliberately how long staleness is acceptable.
 
-## Application-level caching: the layer that needs the most care
+## Application caching: the layer that needs the most care
 
-This is the layer people mean by default when they say "add caching". An in-memory or Redis-backed cache sitting between application code and a slower data source. It's also the layer with the most ways to go wrong, because unlike browser and CDN caching, it's caching data that changes, which means invalidation is now your problem.
+This is what people usually mean by "add caching": an in-memory or Redis cache between your code and a slower data source. It's also the layer with the most ways to go wrong. Unlike browser and CDN caching, it holds data that **changes**, so invalidation is now your problem.
 
 ```javascript
 async function getUser(id) {
@@ -39,22 +45,32 @@ async function getUser(id) {
 }
 ```
 
-The failure mode worth designing around from the start is staleness that surprises someone. A five-minute TTL on a user's display name is invisible; a five-minute TTL on their account balance is a support ticket. Pick TTLs based on how bad it is for a specific piece of data to be wrong for that long, not a single default applied uniformly across the whole cache. Cache invalidation on write (explicitly deleting or updating the cache entry when the underlying data changes) is more reliable than relying on TTL expiry alone for anything where staleness is user-visible and annoying.
+Design for the staleness that would surprise someone. A five-minute TTL on a user's display name is invisible; a five-minute TTL on their account balance is a support ticket. So pick each TTL based on how bad it would be for **that** data to be wrong for that long, not one default for everything.
 
-## Database-level caching: the layer you get partly for free
+For anything where users would notice stale data, **invalidate on write**: delete or update the cache entry when the underlying data changes. That's more reliable than waiting for the TTL to expire.
 
-Databases cache aggressively on their own: query plan caches, buffer pools holding hot pages in memory, and in many systems a query result cache for identical repeated queries. This layer usually doesn't need direct management, but it's worth understanding because it explains a confusing pattern: a query that's slow the first time and fast on every subsequent run isn't necessarily well-optimized, it might just be warm. Benchmarking a query only after running it several times can hide a real performance problem that will resurface after a cache eviction or a database restart.
+## Database caching: the layer you get partly for free
+
+Databases cache heavily on their own: query plans, a buffer pool holding busy pages in memory, and, in many systems, results for identical repeated queries. You rarely manage this layer directly, but it's worth understanding, because it explains a confusing pattern.
+
+A query that's slow the first time and fast every time after isn't necessarily well optimised; it might just be **warm**. If you benchmark a query only after running it several times, you can hide a real problem that will come back after a cache eviction or a database restart.
 
 ## Choosing the right layer
 
-The layers compose, but they're not interchangeable substitutes for each other. If your bottleneck is repeated identical requests from many users, CDN caching solves it with the least operational overhead. If it's a slow query behind personalized data, application-level caching is the right tool, but it comes with the invalidation problem attached. If it's a query that's slow even on a warm database cache, no amount of caching upstream fixes that. The query itself, or the schema underneath it, needs attention. Reaching for Redis before ruling out the cheaper layers is a common way to add operational complexity for a problem a `Cache-Control` header would have solved.
+The layers work together, but they aren't substitutes for each other:
 
-## A worked failure mode
+- **Many users making the same identical requests?** CDN caching fixes it with the least operational effort.
+- **A slow query behind personalised data?** Application caching is the right tool, and the invalidation problem comes with it.
+- **A query that's slow even when the database cache is warm?** No caching upstream will fix that. The query, or the schema underneath it, needs work.
 
-Browser cache, CDN, Redis, and ORM cache all store a price. A correction hits Redis only. Users see four prices depending on path. There is no single invalidation key. The failure is n caches without one source of expiry. Prefer fewer layers, versioned keys, and a purge path you can run at 2am.
+Reaching for Redis before ruling out the cheaper layers often adds operational complexity for a problem a `Cache-Control` header would have solved.
 
-## When this is the wrong tool
+## A real way this goes wrong
 
-A cache layer is the wrong tool to hide a 2s query you can index. Do not cache personalized HTML at the CDN. Add a layer when you can name the key, the TTL, and the bust.
+The browser cache, the CDN, Redis and the ORM's cache all hold a product's price. A price correction only updates Redis, so users see four different prices depending on which path their request took. There's no single key that invalidates them all.
 
-A second, quieter failure is operational: the idea is copied from a talk into a path that has no rollback, no owner, and no metric that would show the invariant breaking. For "The Layers of Caching in a Web Stack", that usually means a Friday deploy with production as the first realistic test. Write down the user-visible symptom, the invariant, and the revert before you scale the pattern. If revert is a data rewrite, you do not have a revert. You have a project. Practice the failure in staging with production-sized data at least once, or you will practice it on customers.
+The mistake is several caches with no single source of expiry. Prefer fewer layers, use versioned keys, and have a purge procedure you can actually run at 2 a.m.
+
+## When caching is the wrong fix
+
+Don't add a cache layer to hide a 2-second query you could fix with an index. Never cache personalised HTML at the CDN. Add a layer only when you can name its key, its TTL, and how you'll clear it.

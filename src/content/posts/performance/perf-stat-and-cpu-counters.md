@@ -18,27 +18,42 @@ sources:
     url: "https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html"
 ---
 
-`perf stat` reads **hardware performance monitoring counters** for a process or a command. It answers whether you are CPU-bound, stalled on memory, or retiring few instructions per cycle **before** you argue about algorithm. A flame graph without counters can send you to optimize a function that is 5% of CPU while the real tax is LLC misses in a serializer you did not look at.
+`perf stat` reads the CPU's built-in **hardware performance counters** for a process or a command. It tells you whether your program is really busy computing, stalled waiting on memory, or getting little done per clock cycle, **before** you start arguing about algorithms.
 
-## The first five numbers
+A flame graph on its own can send you to optimise a function that's 5% of CPU time, when the real cost is cache misses in a serialiser you never looked at.
 
-**task-clock** versus **wall clock** tells you if you used multiple CPUs. **cycles** and **instructions** give **IPC** (instructions per cycle). Low IPC (well below 1 on a fat OoO core for integer code) often means stalls: cache, branch mispredicts, or dependencies. **cache-misses** and **branches** / **branch-misses** refine that. `perf stat -d` adds L1/LLC.
+## The first numbers to read
+
+- **task-clock versus wall-clock:** tells you whether you used more than one CPU.
+- **cycles and instructions:** together give **IPC**, instructions per cycle. Low IPC (well below 1 on a big modern core running integer code) usually means the CPU is stalling, on cache misses, branch mispredictions or dependencies between instructions.
+- **cache-misses, branches and branch-misses:** narrow down which of those it is.
+
+`perf stat -d` adds L1 and last-level cache (LLC) detail.
 
 ```bash
 perf stat -d -- java -jar app.jar
 # or: perf stat -p $PID sleep 30
 ```
 
-Compare two builds on the **same** machine, same governor, same CPU set. Turbo and SMT make naive comparisons noisy. Pin with `taskset` for microbenchmarks. VMs may virtualize or deny counters (`perf` permission, `kernel.perf_event_paranoid`).
+Compare two builds on the **same** machine, with the same CPU frequency governor and the same set of CPUs. Turbo boost and hyper-threading make casual comparisons noisy, so pin microbenchmarks to specific cores with `taskset`. Virtual machines may hide or block the counters entirely; check `perf` permissions and `kernel.perf_event_paranoid`.
 
-## What counters cannot say
+## What counters can't tell you
 
-They cannot name a line of Java until you use `perf record` with `--call-graph` and a JIT map (`perf-map-agent`, async-profiler in perf mode). `stat` is aggregate. A 30-second attach during a latency spike is still gold: did IPC drop? did cache-misses jump? That correlates with GC or a noisy neighbor.
+They can't point at a line of Java code. For that, use `perf record` with `--call-graph` and a JIT symbol map (`perf-map-agent`, or async-profiler in perf mode). `perf stat` only gives totals.
 
-Multiplexing: too many events, the PMU rotates, and `stat` estimates. Prefer a small event set. AMD and Intel event names differ; `perf list` is the catalog. Cloud instances sometimes offer limited PMU; then use what you have or a finer profiler.
+Even so, attaching for 30 seconds during a latency spike is gold. Did IPC drop? Did cache misses jump? That lines up with GC pauses or a noisy neighbour.
+
+Ask for too many events at once and the CPU can't count them all simultaneously. It rotates between them (**multiplexing**), and `perf stat` reports estimates. Keep the event list small.
+
+AMD and Intel name their events differently; `perf list` shows what your CPU supports. Some cloud instances expose only limited counters. Use what you have, or switch to a finer-grained profiler.
 
 ## A workflow
 
-Reproduce with a load test. `perf stat -p` the PID. If IPC is healthy and task-clock is low, you are waiting (I/O, locks), not a CPU micro-opt. If LLC misses dominate, look at data layout, allocation, and false sharing. Then record a profile.
+1. Reproduce the problem with a load test.
+2. Run `perf stat -p` on the process.
+3. Read the results:
+   - **IPC healthy but task-clock low:** the program is mostly **waiting**, on I/O or locks, so CPU micro-optimisation won't help.
+   - **Last-level cache misses dominate:** look at data layout, allocation patterns and false sharing.
+4. Then record a full profile.
 
-Read `man perf-stat` and your vendor's PMU chapter at a high level. Then run `stat` once on the service you were about to "optimize." If cycles are idle, the rewrite was a hobby.
+Skim `man perf-stat`, and your CPU vendor's chapter on performance counters. Then run `perf stat` once on the service you were about to "optimise". If the CPU is mostly idle, the rewrite would have been a hobby.

@@ -12,17 +12,23 @@ tags:
   - Databases
 ---
 
-N+1 query problems have a way of hiding until production load reveals them. A GraphQL resolver that fetches a list of orders, then loops over each order to fetch its customer, looks perfectly reasonable in a code review and perfectly disastrous under real traffic, because one API call quietly becomes 101 database round trips. Batching exists to collapse those round trips back into something the database and network can handle efficiently.
+N+1 query problems tend to hide until real production load exposes them.
 
-## Why N+1 happens so easily
+Picture a GraphQL resolver that fetches a list of orders, then loops over each order to fetch its customer. It looks perfectly reasonable in code review, and it's a disaster under real traffic: one API call quietly becomes 101 database round trips. **Batching** collapses those round trips back into something the database and network can handle.
 
-Resolver-based APIs and ORMs make N+1 patterns easy to write by accident because each individual fetch looks correct in isolation. A field resolver for `order.customer` that runs `SELECT * FROM customers WHERE id = ?` is fine on its own. The problem only appears when that resolver runs once per order in a list, and nobody notices until the list grows from 10 items in a demo to 500 in production, and the endpoint that used to take 40ms starts taking four seconds.
+## Why N+1 is so easy to write
 
-The fix isn't to avoid resolvers or ORMs, it's to defer execution and batch the deferred requests before they hit the database.
+Resolver-based APIs and ORMs make N+1 easy to write by accident, because each fetch looks correct on its own. A resolver for `order.customer` that runs `SELECT * FROM customers WHERE id = ?` is fine by itself.
+
+The problem only appears when it runs once per order in a list. Nobody notices until the list grows from 10 items in a demo to 500 in production, and an endpoint that took 40 ms starts taking four seconds.
+
+The fix isn't to stop using resolvers or ORMs. It's to **delay** the fetches slightly and **batch** them before they hit the database.
 
 ## The DataLoader pattern
 
-DataLoader, originally built at Facebook for GraphQL, solves this with two ideas: batching and per-request caching. Instead of executing a fetch immediately, each call registers a key and returns a promise. DataLoader collects all keys requested within the same tick of the event loop, then issues a single batched fetch for all of them.
+**DataLoader**, originally built at Facebook for GraphQL, solves this with two ideas: batching and per-request caching.
+
+Instead of running a fetch immediately, each call registers a key and gets back a promise. DataLoader collects every key requested within the same tick of the event loop, then makes **one** batched fetch for all of them.
 
 ```javascript
 const customerLoader = new DataLoader(async (customerIds) => {
@@ -40,24 +46,31 @@ const results = await Promise.all(
 );
 ```
 
-The batch function must return results in the same order as the input keys. That's the contract DataLoader relies on to map results back to the right caller. The per-request cache also means calling `.load(5)` twice within the same request returns the same promise instead of firing a second query, which matters when the same entity is referenced from multiple places in a response tree.
+The batch function **must** return results in the same order as the keys it was given. That's the contract DataLoader relies on to hand each result to the right caller.
+
+The per-request cache means that calling `.load(5)` twice in the same request returns the same promise instead of running a second query. That matters when the same record appears in several places in one response.
 
 ## Batching beyond GraphQL
 
-The same idea applies outside GraphQL. REST APIs can expose batch endpoints (`POST /customers/batch` with a list of IDs) so clients avoid firing N sequential requests. Internal service-to-service calls benefit from the same treatment. A microservice that needs pricing for 50 SKUs should call a batch pricing endpoint once, not loop 50 times over the network.
+The same idea works elsewhere:
+
+- **REST APIs** can offer batch endpoints, like `POST /customers/batch` with a list of ids, so clients don't fire N separate requests.
+- **Service-to-service calls** benefit too. A service that needs prices for 50 SKUs should call a batch pricing endpoint once, not make 50 network calls in a loop.
 
 ## When batching isn't the answer
 
-Batching adds a small amount of latency to the fastest individual request because it waits to collect a batch before firing. For latency-critical single-item lookups where batching opportunities are rare, that wait doesn't pay for itself. Batching also assumes the downstream system actually benefits from bulk requests. Some legacy APIs or poorly indexed tables perform batch queries no better than N individual ones, in which case you've added complexity without gains.
+Batching adds a tiny delay to the fastest single requests, because it waits to collect a batch. For latency-critical lookups of a single item, where there's rarely anything to batch, that wait doesn't pay off.
 
-The real signal that you need batching is a request pattern where the same expensive operation, keyed differently, executes many times within one logical request. Profile before adding a DataLoader layer everywhere; add it where the query counts actually spike with data volume, and measure the before-and-after query count, not just wall-clock time, since query count reduction is the leading indicator that the fix is actually working.
+Batching also assumes the downstream system handles bulk requests better. Some legacy APIs, or badly indexed tables, are no faster with a batch than with N separate queries. Then you've added complexity for nothing.
 
-## A worked failure mode
+The real sign you need batching is the same expensive operation running many times with different keys inside one logical request. Profile before adding DataLoader everywhere. Add it where query counts actually climb with data volume, and measure the **number of queries** before and after, not just response time. A drop in query count is the clearest sign the fix is working.
 
-A GraphQL page triggers 200 resolvers; each hits the DB. A DataLoader is added but keyed only on id, ignoring viewer ACL, so batching leaks a private row into another user's map. Another loader has no max batch size and builds a 10k-id `IN` that times out. Cache TTL is 5 minutes on a mutating object. The failure is batching without a key that includes auth and a bound. Include tenant and permission in the key, cap batches, and do not cache what you cannot invalidate.
+## A real way this goes wrong
 
-## When this is the wrong tool
+A GraphQL page triggers 200 resolvers, each hitting the database. A DataLoader is added, but its cache key is only the record id, ignoring the viewer's permissions, so batching leaks a private row to another user. Another loader has no maximum batch size and builds a 10,000-id `IN` list that times out. A third caches a record that changes for 5 minutes.
 
-DataLoader is the wrong tool for a single query you can write as one SQL join. It will not fix an N+1 to a remote API with no batch endpoint. Do not batch writes that must be independent transactions. Use it for per-request coalescing of identical reads.
+The fixes: include the tenant and permissions in the key, cap batch sizes, and don't cache what you can't invalidate.
 
-The wrong-tool test is easier with a concrete customer. If a user can lose money, lose access, or see someone else's data when "API Batching and the DataLoader Pattern" is slightly misapplied, do not let the pattern ride on defaults. Tighten the API, add an assertion in CI, and refuse silent fallbacks that look like success. Most production failures here are not exotic; they are a missing bound, a missing key, or a missing check that the original paper assumed a careful operator would have.
+## When DataLoader is the wrong tool
+
+If one SQL join would do the job, write the join. DataLoader won't fix N+1 calls to a remote API that has no batch endpoint. And don't batch writes that must be independent transactions. DataLoader is for combining identical reads within a single request.

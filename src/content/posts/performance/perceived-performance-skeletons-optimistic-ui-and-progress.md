@@ -12,13 +12,17 @@ tags:
   - Web Development
 ---
 
-Users don't experience milliseconds, they experience waiting. Two apps with identical server response times can feel wildly different depending on what happens on screen between the click and the result. That gap is where perceived performance lives, and it's often cheaper to fix than the underlying latency itself.
+Users don't experience milliseconds; they experience **waiting**. Two apps with identical server response times can feel completely different, depending on what happens on screen between the click and the result.
+
+That gap is **perceived performance**, and it's often cheaper to improve than the real latency.
 
 ## Skeleton screens beat spinners
 
-A spinner tells the user "something is happening" and nothing else. A skeleton screen tells them what is about to appear and roughly where it will land, which lets the brain start composing the layout before the data arrives. The trick is matching the skeleton's shape to the real content closely enough that the swap doesn't cause a jarring reflow. A card list skeleton with three lines and an avatar circle should map to a card list with three lines and an avatar circle, not a wall of gray rectangles that bears no resemblance to what loads.
+A spinner says "something is happening", and nothing more. A **skeleton screen**, grey placeholder shapes in the layout of the real content, shows what's about to appear and roughly where. That lets your brain start building the page before the data arrives.
 
-The failure mode is overdoing it. Skeletons for content that resolves in under 100ms just add flicker. A common pattern is to delay the skeleton's appearance by 150-300ms so fast responses render directly and only slow ones get the placeholder treatment.
+The trick is matching the skeleton to the real content closely, so the swap doesn't make things jump around. A card-list skeleton with three lines and a round avatar should turn into a card list with three lines and a round avatar, not a wall of grey rectangles that looks nothing like what loads.
+
+The failure mode is overdoing it. Skeletons for content that arrives in under 100 ms just add flicker. A common pattern is to wait 150 to 300 ms before showing the skeleton, so fast responses appear directly and only slow ones get a placeholder.
 
 ```javascript
 function useDelayedLoading(isLoading, delay = 200) {
@@ -37,40 +41,45 @@ function useDelayedLoading(isLoading, delay = 200) {
 }
 ```
 
-## Optimistic UI and honest rollback
+## Optimistic UI, with an honest way back
 
-Optimistic updates assume the mutation will succeed and update the UI immediately, reconciling with the server response afterward. A like button that toggles instantly, a comment that appears before the network round trip completes, a drag-and-drop reorder that commits visually before the backend confirms. These make an app feel instant because the user's action and the visual result are no longer separated by a network hop.
+**Optimistic updates** assume an action will succeed and update the screen straight away, checking with the server afterwards. Examples:
 
-The part teams skip is the rollback path. If the mutation fails, the UI has to revert cleanly and tell the user what happened, not just silently snap back and leave them confused about whether their action registered. Keep the previous state around long enough to restore it, and surface a toast or inline error rather than a silent failure. Optimistic UI without a rollback story is a bug generator, not a performance win.
+- a like button that toggles instantly;
+- a comment that appears before the network round trip finishes;
+- a drag-and-drop reorder that moves visually before the server confirms.
+
+These make an app feel instant, because the user's action and the visible result are no longer separated by a network hop.
+
+The part teams skip is **rollback**. If the action fails, the screen has to revert cleanly **and** tell the user what happened. It shouldn't just silently snap back, leaving them unsure whether their action counted. Keep the previous state around long enough to restore it, and show a toast or an inline error. Optimistic UI without a rollback plan is a bug generator, not a performance win.
 
 ## Progress indicators that don't lie
 
-Determinate progress bars are only honest when you actually know the total. Faking a progress bar that crawls to 90% and stalls trains users to distrust it. If you don't have real progress data (bytes transferred, steps completed) use an indeterminate indicator instead of fabricating numbers.
+A progress bar showing a percentage is only honest when you actually know the total. A fake bar that crawls to 90% and stalls teaches users not to trust it. If you don't have real progress data, like bytes transferred or steps completed, use an indeterminate indicator instead of inventing numbers.
 
-For genuinely long operations, break the work into stages and report which stage is active: "Uploading," then "Processing," then "Finalizing." Discrete stage labels give users a mental model of what's happening even without a precise percentage, and they make it obvious when something has stalled versus when it's just a naturally slow stage.
+For genuinely long operations, show which **stage** is running: "Uploading", then "Processing", then "Finalising". Stage labels give users a sense of what's happening even without a percentage. They also make it obvious when something has stalled, rather than just being in a naturally slow stage.
 
-The common thread across all three techniques is the same: perceived performance work is really about reducing uncertainty. Users tolerate waiting far better when they know something is happening, roughly how long it will take, and what to expect when it's done. Chasing that certainty is often a better return on effort than shaving another 50ms off a database query.
+What ties all three techniques together is **reducing uncertainty**. People tolerate waiting far better when they know something is happening, roughly how long it will take, and what to expect at the end. That's often a better return on effort than shaving another 50 ms off a database query.
 
 ## A worked example
 
-Article page: skeleton with reserved image height (no CLS), then content. Like button: optimistic increment, rollback on 409. Upload: determinate progress from `xhr.upload`. You never use a looping skeleton for a 200ms API. It flickers. Prefer showing stale cache (stale-while-revalidate) over a blank.
+- **Article page:** a skeleton with the image's height reserved, so nothing shifts (no CLS), then the real content.
+- **Like button:** an optimistic increment, rolled back if the server returns 409.
+- **Upload:** a real percentage from `xhr.upload` progress events.
 
-A/B: time-to-first-meaningful-paint vs completion rate, not only LCP.
+Never show a looping skeleton for a 200 ms API call; it just flickers. Prefer showing a cached, slightly old copy (stale-while-revalidate) over a blank screen. When testing changes, compare time to the first useful content against task completion rate, not just LCP.
 
-## Failure modes
+## Common mistakes
 
-Optimistic UI that cannot roll back (inventory). Skeletons that do not match layout. Spinners on every keystroke. Fake progress that jumps to 99% and sits. Disabling the whole page. Accessibility: not exposing `aria-busy`.
+- Optimistic UI for something that can't be rolled back, like stock levels.
+- Skeletons that don't match the real layout, causing layout shift.
+- Spinners on every keystroke, or for 50 ms operations, which makes the app **feel** slower.
+- Fake progress that jumps to 99% and sits there.
+- Disabling the whole page while one thing loads.
+- Forgetting accessibility: not setting `aria-busy`.
+- Optimistic state still cached after the user logs out.
+- Showing a payment as successful optimistically, then never reconciling when the API fails. The user leaves thinking they paid.
 
-Cached optimistic state after logout.
+## When these tricks are the wrong tool
 
-## When this is the wrong tool
-
-A bank transfer confirmation should wait for the server. Skeletons will not hide a 10s query forever: users need a message. Do not optimistic-delete a record with heavy side effects. Games and video have their own loading. If the issue is JS parse time, split the bundle; skeletons on a white screen of no JS do nothing. Avoid fake progress as a lie for legal operations.
-
-## A worked failure mode
-
-Optimistic UI marks a payment succeeded; the API fails; the UI never reconciles and the user leaves thinking they paid. A skeleton layout shifts when real content has a different size (CLS). A spinner is shown for 50ms operations, making the app feel slower. The failure is lying without a recovery, and chrome that hurts Core Web Vitals. Optimistic only when you can undo; reserve skeletons for known layouts; skip spinners below a threshold.
-
-Perceived-performance tricks are the wrong tool if the request is actually broken. Do not fake success on money. Use them to hide unavoidable waits you still measure honestly.
-
-A second, quieter failure is operational: the idea is copied from a talk into a path that has no rollback, no owner, and no metric that would show the invariant breaking. For "Perceived Performance: Skeletons, Optimistic UI, and Progress", that usually means a Friday deploy with production as the first realistic test. Write down the user-visible symptom, the invariant, and the revert before you scale the pattern. If revert is a data rewrite, you do not have a revert. You have a project. Practice the failure in staging with production-sized data at least once, or you will practice it on customers.
+A bank transfer confirmation should wait for the server. Never fake success on money. A skeleton can't hide a 10-second query forever; users need a message. Don't optimistically delete a record with heavy side effects. Games and video have their own loading patterns. If the problem is JavaScript parse time, split the bundle; a skeleton on a blank page with no JavaScript does nothing. And never use fake progress for legal operations. Use these techniques to make unavoidable waits feel better, while still measuring them honestly.

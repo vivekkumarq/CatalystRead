@@ -11,19 +11,19 @@ tags:
   - Networking
 ---
 
-Compression is one of the highest-leverage, lowest-risk performance changes available, and most teams enable it once and never revisit the choice. That's usually fine, but the gap between gzip, Brotli, and zstd is large enough that "just turn on gzip" leaves real bandwidth and latency on the table for high-traffic services.
+Compression is one of the cheapest, lowest-risk performance wins there is, and most teams switch it on once and never think about it again. That's usually fine. But the gap between gzip, Brotli and zstd is big enough that "just turn on gzip" leaves real bandwidth and speed on the table for busy services.
 
-## The three contenders
+## The three options
 
-Gzip has been the default for two decades because every client supports it and it's cheap to compute. Its compression ratio is decent but not great, and at higher compression levels the CPU cost climbs faster than the ratio improves, so most deployments cap it around level 6.
+**gzip** has been the default for two decades. Every client supports it and it's cheap to compute. Its compression ratio is decent but not great, and at higher levels the CPU cost climbs faster than the savings, so most setups cap it around level 6.
 
-Brotli, developed at Google, generally beats gzip on ratio by 15-25% for text content like HTML, CSS, and JSON, largely because it ships with a built-in static dictionary trained on common web content. The cost is compression time: at its highest quality levels Brotli is significantly slower than gzip, which is why it's often used with precompressed static assets rather than compressed on the fly for dynamic responses.
+**Brotli**, developed at Google, usually beats gzip by 15 to 25% on text like HTML, CSS and JSON. Much of that comes from a built-in dictionary trained on common web content. The cost is compression time: at its highest settings Brotli is much slower than gzip. That's why it's often used for files compressed ahead of time, rather than compressed on the fly for each response.
 
-Zstd (Zstandard), from Meta, is the newer entrant and the one worth paying attention to. It achieves compression ratios competitive with Brotli at much higher speed, and its ratio-to-CPU curve is unusually favorable. You can push zstd to higher compression levels without the steep CPU cliff gzip hits. Browser support for zstd content-encoding has been catching up, though it's still behind gzip and Brotli in universal availability, so it needs a fallback.
+**zstd** (Zstandard), from Meta, is the newer option and the one to watch. It compresses about as well as Brotli, but much faster, and you can push it to higher levels without hitting gzip's steep CPU cliff. Browser support for zstd has been catching up but still lags gzip and Brotli, so you need a fallback.
 
-## Static vs dynamic compression
+## Static versus dynamic responses
 
-For static assets (JS bundles, CSS, fonts) compress once at build time with the highest quality settings and serve the precompressed file. CPU cost is irrelevant here since it's paid once, not per request.
+For **static files** (JavaScript bundles, CSS, fonts), compress once at build time with the highest settings and serve the pre-compressed file. CPU cost doesn't matter here; you pay it once, not on every request.
 
 ```nginx
 # Serve precompressed files when available, fall back to on-the-fly gzip
@@ -36,36 +36,46 @@ location / {
 }
 ```
 
-For dynamic responses (API JSON, server-rendered HTML) compression happens per request, so CPU cost is a real operational concern. This is where zstd's speed advantage matters most: it lets you compress dynamic responses at a higher ratio than gzip without adding meaningful latency or CPU load under traffic.
+For **dynamic responses** (API JSON, server-rendered HTML), compression happens on every request, so CPU cost is a real concern. This is where zstd's speed matters most: it gives you better compression than gzip without adding noticeable latency or CPU load under traffic.
 
-## Choosing per content type
+## Choose by content type
 
-Already-compressed formats (JPEG, PNG, video, most modern archive formats) gain nothing from another compression pass and just waste CPU cycles; skip compression for these content types entirely. Text-based formats are where compression pays off, often shrinking payloads by 70-90%.
+Already-compressed formats, like JPEG, PNG, video and most modern archives, gain nothing from another pass; it just wastes CPU, so skip them. Text formats are where compression pays off, often shrinking payloads by 70 to 90%. It's like vacuum-packing clothes: it helps a lot for a sweater and does nothing for a brick.
 
-## A practical default
+## A sensible default
 
-Negotiate based on the client's `Accept-Encoding` header and serve the best available: Brotli or zstd for static precompressed assets, gzip as the universal fallback, and zstd for dynamic API responses if your CDN and clients support it. Set compression levels based on measured CPU headroom rather than defaults. A service already CPU-bound under load should stay conservative, while one with spare capacity can push higher ratios for meaningfully smaller payloads. Whatever you choose, validate the actual wire savings with real response payloads, not synthetic benchmarks; ratio gains on highly repetitive test data rarely match what you see on genuine, varied production JSON.
+Read the client's `Accept-Encoding` header and serve the best format it supports:
+
+- Brotli or zstd for pre-compressed static files;
+- gzip as the universal fallback;
+- zstd for dynamic API responses, if your CDN and clients support it.
+
+Set compression levels based on measured spare CPU, not defaults. A service that's already CPU-bound should stay conservative; one with headroom can use higher levels for noticeably smaller payloads.
+
+Whatever you choose, measure the real savings on real responses, not synthetic benchmarks. Gains on highly repetitive test data rarely match what you see on varied production JSON.
 
 ## A worked example
 
-Static assets precompressed as `.br` and `.gz` on the CDN; `Accept-Encoding` picks Brotli. Dynamic JSON: gzip or zstd at a modest level (4–6) to cap CPU. You skip compression under 1 KB and for already-compressed images. `Vary: Accept-Encoding`. Benchmark: CPU vs bytes on a 200 KB JSON.
+- Static files are pre-compressed as `.br` and `.gz` on the CDN, and `Accept-Encoding` picks Brotli.
+- Dynamic JSON uses gzip or zstd at a modest level, 4 to 6, to keep CPU in check.
+- Responses under 1 KB and already-compressed images are skipped.
+- Responses carry `Vary: Accept-Encoding`.
+- You benchmark CPU against bytes saved on a typical 200 KB JSON response.
 
-HTTP/3 + zstd where the stack supports it; fallback gzip.
+Use HTTP/3 plus zstd where your stack supports it, with gzip as the fallback.
 
-## Failure modes
+## Common mistakes
 
-Compressing JPEGs (bigger/slower). High Brotli quality on every dynamic request (latency). Missing Vary (wrong encoding cached). Double compression. BREACH-style compression of secrets next to user input: disable for those responses. Tiny buffers.
+- Compressing JPEGs, which makes them bigger and slower.
+- High-quality Brotli on every dynamic request, which adds latency.
+- Missing `Vary: Accept-Encoding`, so the wrong encoding gets cached.
+- Compressing twice.
+- Compressing responses that contain secrets next to user input. That allows BREACH-style attacks, so disable compression for those responses.
+- Buffers that are too small.
+- An nginx `gzip_types` list that forgets `application/json`.
+- gzip level 9 on a tiny 400-byte JSON API, burning more time in CPU than it saves in bytes.
+- A CDN that decompresses and recompresses with a worse algorithm.
 
-nginx `gzip_types` omitting `application/json`.
+## When compression isn't the answer
 
-## When this is the wrong tool
-
-Already-minified tiny files. End-to-end encrypted blobs the CDN cannot compress usefully. CPU-bound origin with huge JSON: consider a smaller payload first. Video uses its own codecs. Do not compress to hide an oversized API; paginate. If clients are IoT with no decoder, send identity encoding.
-
-## A worked failure mode
-
-gzip level 9 on a tiny JSON API burns CPU and adds latency worse than the byte savings on a 400-byte payload. Images are double-compressed. A CDN decompresses and recompresses with a worse algorithm. The failure is compressing everything at max level. Skip tiny and already-compressed bodies; pick brotli/zstd where clients and CPU allow; measure TTFB.
-
-Compression is the wrong tool for encrypted tiny messages you cannot share dictionaries for. Do not gzip JPEGs. Enable it for text at scale with a CPU budget.
-
-A second, quieter failure is operational: the idea is copied from a talk into a path that has no rollback, no owner, and no metric that would show the invariant breaking. For "Response Compression: gzip, Brotli, and zstd Trade-offs", that usually means a Friday deploy with production as the first realistic test. Write down the user-visible symptom, the invariant, and the revert before you scale the pattern. If revert is a data rewrite, you do not have a revert. You have a project. Practice the failure in staging with production-sized data at least once, or you will practice it on customers.
+Tiny, already-minified files gain little. End-to-end encrypted blobs can't be usefully compressed by a CDN. If your origin is CPU-bound and sends huge JSON, shrink the payload first; don't compress to hide an oversized API, paginate it. Video has its own codecs. And if your clients are IoT devices with no decoder, send responses uncompressed. Turn compression on for text at scale, within a CPU budget.
