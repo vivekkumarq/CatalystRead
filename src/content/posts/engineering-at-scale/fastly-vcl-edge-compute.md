@@ -19,27 +19,76 @@ sources:
     url: "https://varnish-cache.org"
 ---
 
-Classic CDNs uploaded files or cached GET URLs with a TTL. Fastly's bet was Varnish at the edge: a request hits a POP, VCL decides whether to look up a cache object, whether to pass to origin, how to hash the key, and whether to synthesize a response without a backend. That made the CDN a programmable proxy. Engineers could A/B, geo-route, shield origins, and normalize URLs in the POP rather than in every application. Compute (WASM) later extended what could run; VCL remains the cache-control language a lot of Fastly configurations still are.
+Classic CDNs did one of two things: host files you uploaded, or cache GET URLs for a TTL.
+
+Fastly's bet was **Varnish at the edge**. When a request hits a point of presence (POP), **VCL** (Varnish Configuration Language) decides:
+
+- whether to look the object up in the cache,
+- whether to **pass** the request straight to origin,
+- how to compute the **cache key**,
+- whether to **synthesize** a response without touching a backend at all.
+
+That turned the CDN into a **programmable proxy**. Engineers could A/B test, route by geography, shield origins, and normalize URLs **in the POP**, instead of in every application.
+
+**Compute** (WASM) later extended what can run at the edge. But VCL is still the cache-control language for a lot of Fastly configurations.
 
 ## The hash is the product
 
-`vcl_hash` defines the cache key. If you forget a header that changes the response (cookie, accept-language) you serve the wrong page. If you include a noisy cookie, you fragment the cache to dust. Fastly's clustering and clustering-aware hashing try to have one node in the POP own an object. Shielding (a designated inner POP) collapses origin requests so a miss storm does not equal N POPs × origin.
+`vcl_hash` defines the **cache key**.
 
-VCL subroutines (`recv`, `miss`, `hit`, `fetch`, `deliver`, `error`) are a state machine. `return(pass)` vs `return(lookup)` is the difference between a personalized API and a cache. Stale-while-revalidate and stale-if-error are first-class because origins die and Fastly would rather serve slightly old than nothing.
+- **Forget a header that changes the response** (a cookie, `accept-language`), and you'll serve someone the wrong page.
+- **Include a noisy cookie**, and you fragment the cache to dust.
 
-## Constraints are the language
+Fastly's clustering tries to make **one node in each POP own each object**.
 
-VCL is not a general-purpose app server. Time and memory in a request are bounded. That is why it is safe to put on every request at a POP. Teams that try to write a business app in VCL discover the walls: no long loops, careful regex, limited backend logic. Fastly's later Compute products exist for heavier code with different isolation. Mixing them without a clear split (VCL for cache policy, Compute for personalized HTML) creates two sources of routing truth.
+**Shielding** designates an inner POP that collapses origin requests, so a storm of misses doesn't become N POPs times your origin.
 
-## Failure modes of programmable CDNs
+**VCL is a state machine.** Its subroutines (`recv`, `miss`, `hit`, `fetch`, `deliver`, `error`) are the states.
 
-The concrete failure is a VCL deploy that hashes on `req.url` including a tracking query string, cache hit ratio collapses, origin melts. Mid-size steal: normalize query strings, and watch hit ratio and origin offload as the deploy's first metrics.
+`return(pass)` versus `return(lookup)` is the difference between a personalized API and a cache.
 
-Operational gotcha: `set req.http.Cookie` logic that accidentally passes all authenticated traffic, or worse, caches an authenticated page because you stripped cookies too late. Order of operations in VCL is load-bearing. Another is a synthetic error page that hides origin 5xx so you do not page, and you do not know you are down. Log origin status. Regex that backtracks on a URL will burn CPU across a POP; keep patterns simple. Shield misconfig can send Europe to a US shield and add 80ms to every miss. If you use Fastly, treat VCL like production code: review, test in a service clone, canary a POP if you can. Steal the hash-key design even on CloudFront-style systems: list the variance headers. Do not cache POST. Do not put secrets in VCL comments that are then visible to too many people in the account. Keep origin Host headers and TLS names explicit; a clever VCL that rewrites Host incorrectly will cache one tenant's HTML under another's key. Multi-tenant edges fail that way first.
+**Stale-while-revalidate** and **stale-if-error** are first-class, because origins die, and Fastly would rather serve something slightly old than nothing.
 
-## What you can borrow
+## The constraints *are* the language
 
-- Make the cache key explicit: vary on what changes the body, ignore what does not.
-- Shield origins so a global miss does not become a thundering herd.
-- Use stale-if-error; an empty error from the edge is still an outage.
-- Review edge config like application code, with hit-ratio as the test.
+VCL isn't a general-purpose app server. Time and memory per request are **bounded**. That's exactly why it's safe to run on every request at a POP.
+
+Teams that try to write a business app in VCL hit the walls:
+
+- no long loops,
+- careful regexes only,
+- limited backend logic.
+
+Fastly's later **Compute** products exist for heavier code, with different isolation.
+
+Mixing the two without a clear split creates **two sources of routing truth**. A sensible split: VCL for cache policy, Compute for personalized HTML.
+
+## How programmable CDNs go wrong
+
+**Hashing on tracking parameters.** A VCL deploy hashes on `req.url` including a tracking query string. The hit ratio collapses, and the origin melts.
+
+The fix: normalize query strings, and make **hit ratio and origin offload** the first metrics you watch after a deploy.
+
+**Cookie logic in the wrong order.** Cookie logic with `set req.http.Cookie` that accidentally passes all authenticated traffic. Or worse, caches an authenticated page because cookies were stripped too late. **Order of operations in VCL is load-bearing.**
+
+**Error pages that hide outages.** A synthetic error page that hides origin 5xx errors, so nobody gets paged, and you don't know you're down. Log the origin's status.
+
+**Backtracking regexes.** A regex that backtracks on URLs burns CPU across a whole POP. Keep patterns simple.
+
+**Misconfigured shields.** A misconfigured shield can send Europe to a US shield, adding 80 ms to every miss.
+
+**Host-header mistakes.** Keep origin `Host` headers and TLS names explicit. A clever VCL that rewrites `Host` wrongly will cache one tenant's HTML under another tenant's key. Multi-tenant edges fail that way first.
+
+Some habits that help:
+
+- Treat VCL like production code: review it, test it in a cloned service, and canary a POP if you can.
+- Borrow the **cache-key design** even on CloudFront-style systems: list every header the response varies on.
+- Don't cache POST.
+- Don't put secrets in VCL comments visible to too many people on the account.
+
+## What to take away
+
+- Make the cache key explicit: vary on what changes the response body, and ignore what doesn't.
+- Shield origins, so a global miss doesn't become a thundering herd.
+- Use stale-if-error. An empty error page from the edge is still an outage.
+- Review edge configuration like application code, with hit ratio as the test.
