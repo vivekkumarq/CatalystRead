@@ -12,11 +12,15 @@ tags:
   - Performance
 ---
 
-`@Cacheable` reads like a solved problem: annotate a method, get caching for free. It mostly works that way, right up until a subtle default catches you. A shared cache key across overloaded methods, a cached exception nobody expected, or a cache write that silently never happens because of the same proxy limitation that trips up `@Transactional`.
+`@Cacheable` looks like a solved problem: annotate a method and get caching for free. It mostly works that way, until a subtle default catches you out:
 
-## The Proxy Problem, Again
+- a shared cache key across overloaded methods;
+- an unexpected cached value;
+- a cache write that silently never happens, because of the same proxy limitation that trips up `@Transactional`.
 
-Like `@Transactional`, Spring's caching abstraction is implemented with a proxy around your bean. Calling a `@Cacheable` method from another method on the same bean bypasses the proxy and the cache entirely.
+## The proxy problem, again
+
+Like `@Transactional`, Spring's caching works through a **proxy** wrapped around your bean. If one method on a bean calls a `@Cacheable` method on the **same** bean, the call skips the proxy, and the cache, entirely.
 
 ```java
 @Service
@@ -35,11 +39,11 @@ public class ProductService {
 }
 ```
 
-If you see cache hit rates far lower than expected, check for exactly this pattern before assuming the cache configuration is broken.
+If your cache hit rate is far lower than expected, look for exactly this pattern before assuming the cache configuration is broken. The same goes for `@Cacheable` on a private method: it does nothing. Call through the proxy, by injecting the bean into itself or moving the method to another bean.
 
-## Keys Are Not as Obvious as They Look
+## Keys aren't as obvious as they look
 
-By default, `SimpleKeyGenerator` builds a key from the method's arguments. That's fine for a single-argument method, but it gets dangerous fast with overloaded methods or multiple parameters, because two different methods on the same cache name with the same argument types can collide.
+By default, `SimpleKeyGenerator` builds the cache key from the method's arguments. That's fine for one argument. It gets dangerous with overloaded methods, or several parameters, because two different methods sharing a cache name, with the same argument types, can collide.
 
 ```java
 @Cacheable(value = "products", key = "#id + '-' + #currency")
@@ -48,11 +52,13 @@ public ProductDto getProduct(Long id, String currency) {
 }
 ```
 
-Always write an explicit `key` (or `keyGenerator`) once a method takes more than one meaningful parameter, and never rely on the default when the same cache name is shared across methods with overlapping signatures. It's an easy way to serve the wrong currency's price to the wrong customer.
+Write an explicit `key` (or `keyGenerator`) once a method takes more than one meaningful parameter. Never rely on the default when one cache name is shared by methods with overlapping signatures. It's an easy way to show the wrong currency's price to the wrong customer. In multi-tenant apps, the tenant must be part of the key too.
 
-## Exceptions and Nulls Behave Differently Than You'd Guess
+## Exceptions and nulls don't behave as you'd guess
 
-By default, `@Cacheable` does **not** cache thrown exceptions. A failed lookup will re-execute the method on every call, which is usually desired but can hammer a struggling downstream service during an outage. It also caches `null` return values by default, which is usually *not* desired: a lookup that legitimately returns nothing gets treated the same as a cached miss for the entire TTL.
+By default, `@Cacheable` does **not** cache thrown exceptions. A failed lookup runs the method again on every call. That's usually what you want, but it can hammer a struggling service during an outage.
+
+It **does** cache `null` return values by default, which usually isn't what you want. A lookup that legitimately found nothing is remembered for the whole TTL.
 
 ```java
 @Cacheable(value = "products", unless = "#result == null")
@@ -63,11 +69,14 @@ public ProductDto getProduct(Long id) {
 }
 ```
 
-`unless` runs after the method executes and can inspect the result; `condition` runs before and can inspect only the arguments. Mixing the two up is a common source of "why is this still being cached" confusion.
+- `unless` runs **after** the method, and can look at the result.
+- `condition` runs **before** the method, and can only look at the arguments.
 
-## Eviction Is a Design Decision, Not an Afterthought
+Mixing them up is a common cause of "why is this still being cached?"
 
-Every `@Cacheable` needs a matching eviction strategy or it's a memory leak with a TTL as its only savior. `@CacheEvict` on the corresponding write path is the direct approach:
+## Eviction is a design decision, not an afterthought
+
+Every `@Cacheable` needs a matching way to remove stale entries. Otherwise it's a memory leak, with a TTL as its only rescue. `@CacheEvict` on the matching write path is the direct approach:
 
 ```java
 @CacheEvict(value = "products", key = "#product.id")
@@ -76,7 +85,7 @@ public void updateProduct(Product product) {
 }
 ```
 
-For caches backed by Redis or another external store, set an explicit TTL at the cache manager level rather than relying on `@CacheEvict` alone: writes from other services, batch jobs, or direct database changes won't go through your evict-annotated method and will leave stale entries behind indefinitely.
+For caches in Redis or another external store, also set a TTL on the cache manager, rather than relying on `@CacheEvict` alone. Writes from other services, batch jobs or direct database changes never go through your evicting method, and would leave stale entries behind forever.
 
 ```yaml
 spring:
@@ -86,30 +95,27 @@ spring:
       cache-null-values: false
 ```
 
-Caching pays off fastest on read-heavy, slow-changing data: reference tables, computed aggregates, third-party lookups. Applying `@Cacheable` reflexively to anything that "feels slow" without thinking through key uniqueness, null handling, and eviction is how caches become the thing on-call engineers distrust most.
+Caching pays off fastest on data that's read a lot and changes slowly: reference tables, computed totals, third-party lookups. Slapping `@Cacheable` on anything that "feels slow", without thinking about key uniqueness, nulls and eviction, is how caches become the thing on-call engineers trust least.
 
 ## A worked example
 
-`@Cacheable("orders")` on `find(id)` with key `#id`. `@CacheEvict` on update. Redis cache manager with JSON values and a TTL. A test uses `SimpleCacheManager`. Self-invocation: `this.find` does not hit the cache. You inject self or move to another bean.
+- `@Cacheable("orders")` on `find(id)`, with key `#id`.
+- `@CacheEvict` on update.
+- A Redis cache manager with JSON values and a TTL.
+- Tests use a `SimpleCacheManager`.
 
-Unless you set `sync=true`, two threads miss together.
+Remember that `this.find(...)` from inside the class skips the cache. And unless you set `sync=true`, two threads that miss at the same moment will both run the method.
 
-## Failure modes
+## Common mistakes
 
-Mutable cached entities shared across threads. Caching `null` forever. Unbounded Caffeine. Keys that omit tenant. `@CachePut` vs evict confusion. Serialization of JPA proxies. TTL longer than the correctness budget.
+- Mutable cached objects shared between threads.
+- Caching `null` forever.
+- An unbounded Caffeine cache.
+- Keys that leave out the tenant.
+- Confusing `@CachePut` with eviction.
+- Serialising JPA proxies into the cache.
+- A TTL longer than the data can safely be out of date, like a price cached forever.
 
-Calling cached methods from the same class.
+## When it's the wrong tool
 
-## When this is the wrong tool
-
-`@Cacheable` is awkward for lists with many filter params (key explosion). A dedicated cache service is clearer for complex invalidation. Do not cache security decisions without a plan. Local cache on 20 pods is 20 worlds: Redis or no cache. If the DB query is 1ms, skip it. HTTP caching may be the right layer for public GETs.
-
-## A worked failure mode
-
-`@Cacheable` on a private method does nothing (proxy). Keys omit tenant. Cache stores exceptions. TTL is forever on a price. The failure is annotations without proxy and key design. Call through the proxy, include tenant, and TTL mutating data.
-
-Cache annotations are the wrong tool for a distributed consistency problem you need a DB for. Do not cache without a bust. Use them for hot, safe-to-stale reads.
-
-The wrong-tool test is easier with a concrete customer. If a user can lose money, lose access, or see someone else's data when "Spring's Caching Annotations: Where They Bite" is slightly misapplied, do not let the pattern ride on defaults. Tighten the API, add an assertion in CI, and refuse silent fallbacks that look like success. Most production failures here are not exotic; they are a missing bound, a missing key, or a missing check that the original paper assumed a careful operator would have.
-
-Copy-paste from an internal success is still a failure mode. The last team had different traffic, a different datastore, and six months of scars. "Spring's Caching Annotations: Where They Bite" should be adopted with the scars attached: the dashboard they wished they had, the migration they feared, the incident that made the rule. If those artifacts are missing, you are adopting a slide. Spend a day interviewing the last on-call before you spend a quarter implementing their diagram.
+`@Cacheable` is awkward for lists with many filter parameters, because the number of keys explodes. A dedicated cache service is clearer when invalidation is complex. Don't cache security decisions without a plan. A local cache on 20 pods is 20 separate copies of the truth; use Redis, or no cache. If the query takes 1 ms, skip caching. For public GETs, HTTP caching may be the better layer. And caching can't solve a consistency problem that needs a database. Use it for hot reads that are safe to be slightly stale.

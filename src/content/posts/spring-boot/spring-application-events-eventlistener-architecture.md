@@ -12,11 +12,13 @@ tags:
   - Backend Engineering
 ---
 
-A service method that places an order shouldn't also know how to send a confirmation email, update a recommendation engine, and notify a fraud-detection service. Those are side effects of the order being placed, not part of placing it, and Spring's application event system is the built-in tool for keeping that distinction in the code, not just in your head.
+A service method that places an order shouldn't also know how to send a confirmation email, update a recommendation engine, and alert a fraud-detection service.
 
-## Publishing Without Knowing Who's Listening
+Those are **side effects** of placing the order, not part of placing it. Spring's application events are the built-in tool for keeping that separation in the code, not just in your head.
 
-The publisher only needs `ApplicationEventPublisher` and a plain event object. No dependency on any of the eventual listeners.
+## Publishing without knowing who's listening
+
+The publisher only needs an `ApplicationEventPublisher` and a plain event object. It doesn't depend on any of the listeners.
 
 ```java
 public record OrderPlacedEvent(Long orderId, String customerEmail, BigDecimal total) {}
@@ -35,7 +37,9 @@ public class OrderService {
 }
 ```
 
-Any number of listeners can react without `OrderService` changing at all. That's the entire value proposition. Adding a new side effect to order placement becomes "write a new listener," not "modify the order service and hope nothing else in that method depends on execution order."
+Any number of listeners can react without `OrderService` changing at all. That's the whole point. Adding a new side effect becomes "write a new listener", instead of "edit the order service and hope nothing else in that method depends on the order things run in".
+
+It works like a shop's announcement system: the till announces "order placed", and whoever cares (packing, email, fraud) acts on it.
 
 ```java
 @Component
@@ -48,11 +52,16 @@ public class OrderNotifications {
 }
 ```
 
-## The Transaction Timing Trap
+## The transaction timing trap
 
-By default, `@EventListener` methods run synchronously, in the same thread, as part of the same call stack as the publish, which means they also run inside the same transaction if one is active. That's a problem for `OrderPlacedEvent`: if the listener runs before the enclosing `@Transactional` method commits, and the order row hasn't actually persisted yet from another connection's point of view, a listener that queries the order back out can get stale or missing data, and if the listener throws, it can roll back the entire order placement over what should have been a non-critical side effect like a notification failure.
+By default, `@EventListener` methods run **synchronously**: on the same thread, as part of the same call as the publish. So if a transaction is active, they run inside it too.
 
-`@TransactionalEventListener` fixes both problems by deferring execution until the transaction reaches a specific phase:
+That causes two problems for `OrderPlacedEvent`:
+
+1. The listener runs **before** the transaction commits. The order isn't saved yet from any other connection's point of view, so a listener that reads it back may get stale or missing data.
+2. If the listener throws, it can roll back the **whole** order, just because something non-critical like a notification failed.
+
+`@TransactionalEventListener` fixes both, by waiting until the transaction reaches a chosen phase:
 
 ```java
 @Component
@@ -65,11 +74,13 @@ public class OrderNotifications {
 }
 ```
 
-`AFTER_COMMIT` is the right phase for the overwhelming majority of side effects. The listener only fires once the data is actually durable, and if there's no active transaction when the event is published, `@TransactionalEventListener` won't fire at all, which is worth testing for explicitly if a listener sometimes gets called outside a transactional context.
+`AFTER_COMMIT` is the right phase for nearly all side effects: the listener only runs once the data is safely saved.
 
-## Async When the Listener Shouldn't Block the Caller
+One catch: if there's **no** active transaction when the event is published, `@TransactionalEventListener` doesn't fire at all. Test for that explicitly if a publisher is sometimes called outside a transaction.
 
-A synchronous listener still runs on the caller's thread, so a slow email provider makes order placement slow. Combining `@Async` with `@TransactionalEventListener` moves the work off the request thread entirely.
+## Async, when the listener shouldn't block the caller
+
+A synchronous listener still runs on the caller's thread, so a slow email provider makes placing an order slow. Adding `@Async` to `@TransactionalEventListener` moves the work off the request thread entirely.
 
 ```java
 @Async
@@ -79,32 +90,34 @@ public void sendConfirmation(OrderPlacedEvent event) {
 }
 ```
 
-This requires `@EnableAsync` and a properly configured executor. The default `SimpleAsyncTaskExecutor` spins up an unbounded number of threads, which is fine for a demo and a resource leak under real load.
+This needs `@EnableAsync` and a properly configured executor. The default `SimpleAsyncTaskExecutor` creates an unlimited number of threads. That's fine for a demo, and a resource leak under real load.
 
-## Where Events Stop Being the Right Tool
+## Where events stop being the right tool
 
-Events are for side effects, not for orchestrating a multi-step business process where each step's success determines whether the next one should happen. If listener B's failure needs to affect whether listener A's work is considered complete, that's a workflow with a defined outcome, not a fire-and-forget notification: model it as an explicit sequence of calls instead. Reaching for events to avoid an awkward dependency between two services that are actually tightly coupled just hides the coupling instead of removing it.
+Events are for side effects. They're not for running a multi-step business process where each step's success decides whether the next should happen.
+
+If listener B failing should affect whether listener A's work counts as done, that's a workflow with a defined outcome, not a fire-and-forget notification. Model it as an explicit sequence of calls. Using events to dodge an awkward dependency between two pieces that really are tightly coupled just hides the coupling; it doesn't remove it.
 
 ## A worked example
 
-After commit, `OrderPlacedEvent` is published via `ApplicationEventPublisher`. A `@TransactionalEventListener(phase = AFTER_COMMIT)` sends email. In-transaction listeners that update a projection run `BEFORE_COMMIT` only if they must see the same TX. Tests use `ApplicationEvents` or a fake publisher.
+- After commit, `OrderPlacedEvent` is published through `ApplicationEventPublisher`.
+- A `@TransactionalEventListener(phase = AFTER_COMMIT)` sends the email.
+- A listener that updates a read model uses `BEFORE_COMMIT`, but only if it genuinely must be part of the same transaction.
+- Tests use `ApplicationEvents`, or a fake publisher.
 
-You keep the payload an id plus essentials, not a live entity.
+Keep the event payload to an id plus the essentials, never a live entity.
 
-## Failure modes
+## Common mistakes
 
-Listeners that throw and rollback unexpectedly (phase wrong). Sync listener doing HTTP. Events as a public API across JARs with no schema. `@Async` listener without an error handler. Publishing from a non-Spring thread. Circular events.
+- Listeners that throw and roll back the transaction unexpectedly, because the phase is wrong. A mail failure should never fail a payment.
+- A synchronous listener making HTTP calls.
+- An after-commit listener calling a remote API with no retry table, so the event is lost if the app crashes.
+- Events used as a public API between JARs, with no agreed schema.
+- An `@Async` listener with no error handler.
+- Publishing from a thread Spring doesn't manage.
+- Events that trigger each other in a circle.
+- Using an event in place of a simple method call within the same class, adding mystery for nothing.
 
-Using events to replace a method call in the same class.
+## When it's the wrong tool
 
-## When this is the wrong tool
-
-A method call is clearer for one consumer in the same module. For integration across services, a broker plus outbox, not in-process events. Do not use Spring events as an audit log (they vanish on crash). `@EventListener` is the wrong tool for high-volume domain storms: consider a queue. Transactional outbox if the listener is "publish to Kafka."
-
-## A worked failure mode
-
-A transactional listener runs after commit and calls a remote API without a retry table; the event is lost on crash. A listener is synchronous and rolls back the transaction on a mail failure. Events are used as a local method call with extra mystery. The failure is delivery semantics. Outbox for after-commit work; do not fail money on email.
-
-Application events are the wrong tool for cross-service integration. They are not a bus. Use them for in-process decoupling with explicit transaction phase.
-
-A second, quieter failure is operational: the idea is copied from a talk into a path that has no rollback, no owner, and no metric that would show the invariant breaking. For "Decoupling with Spring Application Events and @EventListener", that usually means a Friday deploy with production as the first realistic test. Write down the user-visible symptom, the invariant, and the revert before you scale the pattern. If revert is a data rewrite, you do not have a revert. You have a project. Practice the failure in staging with production-sized data at least once, or you will practice it on customers.
+For one consumer in the same module, a method call is clearer. For integration between services, use a message broker with a transactional **outbox**, not in-process events; the same applies if the listener's job is "publish to Kafka". Spring events vanish if the app crashes, so they're not an audit log. And for very high event volumes, a queue is a better fit. Use application events for decoupling inside one process, with the transaction phase chosen on purpose.

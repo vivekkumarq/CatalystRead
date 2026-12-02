@@ -12,11 +12,13 @@ tags:
   - Backend Engineering
 ---
 
-`@SpringBootTest` loads the entire application context: every bean, every auto-configuration, the works. That's correct for genuine end-to-end tests, but using it as the default for every test class is the single biggest reason test suites end up taking twenty minutes to run. Test slices exist to load exactly the beans a given layer needs, and using them deliberately is one of the highest-leverage habits in a Spring codebase.
+`@SpringBootTest` loads the **entire** application context: every bean and every auto-configuration. That's right for genuine end-to-end tests. But using it by default for every test class is the biggest reason test suites end up taking twenty minutes.
 
-## What a Slice Actually Loads
+**Test slices** load only the beans one layer needs. Using them on purpose is one of the most valuable habits in a Spring codebase.
 
-`@WebMvcTest` boots the web layer only: controllers, `@ControllerAdvice`, filters, Jackson configuration, Bean Validation, and explicitly excludes `@Service` and `@Repository` beans. Anything a controller depends on has to be mocked.
+## What a slice actually loads
+
+`@WebMvcTest` starts only the web layer: controllers, `@ControllerAdvice`, filters, Jackson setup and Bean Validation. It deliberately leaves out `@Service` and `@Repository` beans, so anything a controller depends on has to be mocked.
 
 ```java
 @WebMvcTest(OrderController.class)
@@ -37,9 +39,9 @@ class OrderControllerTest {
 }
 ```
 
-This test starts in a fraction of a second compared to a full context, because Hibernate, the connection pool, and every unrelated `@Service` never get instantiated. It's also a more honest unit test of the controller: it verifies request mapping, serialization, and validation without pretending to test the service layer at the same time.
+This test starts in a fraction of the time a full context takes, because Hibernate, the connection pool and every unrelated service are never created. It's also a more honest test of the controller: it checks request mapping, serialisation and validation, without pretending to test the service layer too.
 
-`@DataJpaTest` does the mirror image for persistence. It configures an embedded database (or a Testcontainers-backed real one, with the right setup), `@Entity` scanning, and Spring Data repositories, while skipping the web layer and most `@Service` beans entirely.
+`@DataJpaTest` is the mirror image, for persistence. It sets up an embedded database (or a real one through Testcontainers, with the right setup), `@Entity` scanning and Spring Data repositories, and skips the web layer and most services.
 
 ```java
 @DataJpaTest
@@ -60,34 +62,42 @@ class OrderRepositoryTest {
 }
 ```
 
-By default `@DataJpaTest` uses an in-memory database and rolls back each test in a transaction, which is fast but means it isn't exercising the actual SQL dialect your production database speaks. A query that works on H2 can fail on Postgres. Pairing it with `@Testcontainers` and a real Postgres container closes that gap at a modest cost in startup time.
+By default, `@DataJpaTest` uses an in-memory database and rolls back each test's transaction. That's fast, but it doesn't test the SQL dialect your production database actually speaks. A query that works on H2 can fail on Postgres. Adding `@Testcontainers` with a real Postgres container closes that gap, at a modest cost in start-up time.
 
-## Where Slices Stop Making Sense
+## Where slices stop making sense
 
-Slices earn their keep when a test genuinely only needs one layer. They stop being useful (and start actively hiding bugs) once a test's real purpose is to verify that layers work *together*: that a request through the full filter chain, into a real service, hitting a real transaction boundary, produces the right database state. Mocking the service in a `@WebMvcTest` can't catch a bug where the controller and service disagree about who owns validation, or where a `@Transactional` boundary is in the wrong place.
+Slices are worth it when a test genuinely needs only one layer. They stop helping, and start hiding bugs, once the real point of a test is that the layers work **together**: a request passing through the full filter chain, into a real service, across a real transaction boundary, leaving the right data in the database.
 
-A reasonable rule of thumb: use `@WebMvcTest` and `@DataJpaTest` for the bulk of your test suite, where each test has a narrow, single-layer responsibility, and reserve a smaller number of `@SpringBootTest(webEnvironment = RANDOM_PORT)` tests for the critical paths that need to prove the whole stack is wired correctly: checkout, authentication, payment capture. If most of your test suite is full-context tests "just to be safe," you're paying the startup cost on every test without getting proportionally more confidence, and the suite's runtime will eventually train the team to run it less often, which defeats the point of having it.
+Mocking the service in a `@WebMvcTest` can't catch a controller and service that disagree about who validates input, or a `@Transactional` boundary in the wrong place.
+
+A good rule of thumb:
+
+- use `@WebMvcTest` and `@DataJpaTest` for most of your suite, where each test checks one layer;
+- keep a smaller number of `@SpringBootTest(webEnvironment = RANDOM_PORT)` tests for the critical paths that must prove the whole stack is wired correctly, like checkout, login and payment capture.
+
+If most of your suite is full-context tests "just to be safe", you pay the start-up cost on every test without getting much more confidence. Eventually the slow suite trains the team to run it less often, which defeats the point of having it.
 
 ## A worked example
 
-`@WebMvcTest(OrderController.class)` + `@MockBean OrderService` tests JSON and status. `@DataJpaTest` + Testcontainers tests a repository query. One `@SpringBootTest` smoke loads the context. You do not use `@SpringBootTest` for every controller assertion.
+- `@WebMvcTest(OrderController.class)` with `@MockBean OrderService` checks the JSON and the status codes.
+- `@DataJpaTest` with Testcontainers checks a repository query against real Postgres.
+- One `@SpringBootTest` smoke test proves the whole context loads.
 
-`@Import` a security test config so slices still have the filter chain you care about.
+You don't use `@SpringBootTest` for every controller assertion. And you `@Import` a security test config, so slices still include the filter chain you care about.
 
-## Failure modes
+## Common mistakes
 
-Slices that miss a converter and pass in full tests only. `@MockBean` on everything until the slice is meaningless. Reusing a dirty `@DataJpaTest` context with leftover rows. `@Transactional` tests that never see commit-time constraints. Flaky time.
+- A slice that's missing a converter, so the test only passes in full-context runs.
+- `@MockBean` on everything, until the slice tests nothing meaningful. Sometimes the controller's mapping bugs are the only thing left untested.
+- Reusing a dirty `@DataJpaTest` context with rows left over from another test.
+- `@Transactional` tests that never commit, so they never hit commit-time constraints.
+- Flaky tests that depend on the current time.
+- A `@WebMvcTest` without security, followed by surprise 401s in production.
+- `@SpringBootTest` everywhere, and a 40-minute CI run.
+- `@DataJpaTest` on H2 while production relies on Postgres-specific SQL.
 
-`@WebMvcTest` without security and then wondering why prod 401s.
+## When slices are the wrong tool
 
-## When this is the wrong tool
+A unit test of a pure function doesn't need Spring at all. End-to-end tests are the wrong default for a mapper. If the wiring **is** the product, with many auto-configurations, a narrower `@SpringBootTest` may be the honest choice. Skip slices when they keep fighting a custom `WebMvcConfigurer` you always need, and document a reusable `@Import` instead.
 
-A unit test of a pure function does not need Test slices. E2E is the wrong default for a mapper. If wiring is the product (many auto-configs), a narrower `@SpringBootTest` with a test slice of config may be honest. `@DataJpaTest` will not catch SQL that only fails on MySQL if you use H2: use Testcontainers. Skip slices when they fight a custom `WebMvcConfigurer` you always need; document a composable `@Import`.
-
-## A worked failure mode
-
-`@SpringBootTest` is used for everything; CI is 40 minutes. `@WebMvcTest` mocks the service so thoroughly the controller’s mapping bugs are the only thing not tested. `@DataJpaTest` uses H2 while prod is Postgres-specific SQL. The failure is slice choice vs fidelity. Slices for speed with contract tests on Testcontainers for the SQL you depend on.
-
-Slices are the wrong tool if you never test the wiring. Full tests are the wrong default for every PR. Mix them.
-
-Copy-paste from an internal success is still a failure mode. The last team had different traffic, a different datastore, and six months of scars. "Test Slices: @WebMvcTest, @DataJpaTest, and Knowing When to Skip Them" should be adopted with the scars attached: the dashboard they wished they had, the migration they feared, the incident that made the rule. If those artifacts are missing, you are adopting a slide. Spend a day interviewing the last on-call before you spend a quarter implementing their diagram.
+Mix them: slices for speed, Testcontainers tests for the SQL you depend on, and a few full tests for the wiring.

@@ -18,11 +18,19 @@ sources:
     url: "https://docs.spring.io/spring-cloud-gateway/reference/spring-cloud-gateway/gatewayfilter-factories.html"
 ---
 
-Spring Cloud Gateway is a WebFlux application that routes HTTP and applies a **filter chain** per route. Predicates pick the route (`Path`, `Host`, `Header`). Filters rewrite the request, call the downstream, then rewrite the response. If you treat it as "nginx in Java," you will put too much domain logic on the event loop and discover that a blocking JDBC call in a filter stalls everyone.
+Spring Cloud Gateway is a WebFlux application that routes HTTP requests and runs a **filter chain** for each route:
 
-## Global filters versus per-route factories
+- **predicates** pick the route, using things like `Path`, `Host` or `Header`;
+- **filters** rewrite the request, call the downstream service, then rewrite the response.
 
-`GlobalFilter` instances run for every request (security headers, access logs, correlation ids). `GatewayFilter` factories are attached in YAML or Java DSL per route (`AddRequestHeader`, `Retry`, `CircuitBreaker`, `RequestRateLimiter`). Order is explicit: `Ordered` and the `GatewayFilter` chain's `filter(exchange, chain)` continuation. Mis-ordered auth versus routing is how unauthenticated requests leak to a backend or how CORS preflights die.
+If you treat it as "nginx in Java", you'll end up putting too much business logic on the event loop, and discover that one blocking JDBC call in a filter stalls everybody.
+
+## Global filters versus per-route filters
+
+- **`GlobalFilter`s** run for every request: security headers, access logs, correlation ids.
+- **`GatewayFilter` factories** are attached to individual routes, in YAML or the Java DSL: `AddRequestHeader`, `Retry`, `CircuitBreaker`, `RequestRateLimiter`.
+
+The order is explicit, set through `Ordered` and the chain's `filter(exchange, chain)` continuation. Getting authentication and routing in the wrong order is how unauthenticated requests reach a backend, or how CORS preflight requests die.
 
 ```yaml
 spring:
@@ -40,18 +48,28 @@ spring:
                 statuses: BAD_GATEWAY
 ```
 
-`StripPrefix` is the filter you forget, then the backend 404s. `Retry` on **POST** is how you double-charge; retries want idempotent methods or idempotency keys. `RequestRateLimiter` needs a `KeyResolver` (IP versus user) and Redis; a mis-keyed limiter either does nothing or locks a whole NAT.
+Watch for these:
 
-## Mutation is copy-on-write
+- **`StripPrefix`** is the filter you forget, and then the backend returns 404.
+- **`Retry` on a POST** is how you charge someone twice. Retries need methods that are safe to repeat, or idempotency keys.
+- **`RequestRateLimiter`** needs a `KeyResolver` (by IP or by user) and Redis. A badly chosen key either limits nothing, or blocks a whole office behind one NAT address.
 
-The `ServerWebExchange` is immutable-ish: you `mutate()` to change path, headers, or principal. Filters that cache the body (`ReadBodyPredicate`, caching request filters) must buffer. Buffering unbounded JSON is a memory incident. Set limits. For streaming uploads, do not install a filter that needs the full body.
+## Changes are copy-on-write
 
-Downstream timeouts (`Netty` connect/response) belong in the HTTP client config, not as hope. Circuit breakers wrap the proxy call; they do not fix a slow app.
+The `ServerWebExchange` is mostly immutable. To change the path, headers or principal, you call `mutate()` and get a new copy.
+
+Filters that read the request body, like `ReadBodyPredicate` or caching request filters, have to buffer it in memory. Buffering unbounded JSON is a memory incident waiting to happen, so set limits. For streaming uploads, don't install any filter that needs the whole body.
+
+Downstream timeouts, Netty's connect and response timeouts, belong in the HTTP client configuration; don't leave them to hope. Circuit breakers wrap the proxied call, but they won't fix a slow app.
 
 ## What not to put in the gateway
 
-Full OAuth token introspection that calls a slow IdP on every request without cache. Business validation that duplicates the service. Aggregating three backends into one response (BFF): possible, but you now own a composition layer with fan-out failure modes. Keep the gateway a **policy and routing** layer: TLS, authn/z, rate limits, path rewrite, canary predicates.
+- **Full OAuth token introspection** that calls a slow identity provider on every request, with no cache.
+- **Business validation** that duplicates what the service already does.
+- **Combining three backends into one response** (a backend-for-frontend). It's possible, but now you own a composition layer with all the failure modes of fanning out.
 
-Reactive code in custom filters must not block. `publishOn`/`subscribeOn` with a bounded elastic pool is an escape hatch, not an architecture.
+Keep the gateway a **policy and routing** layer: TLS, authentication and authorisation, rate limits, path rewriting, and canary routing.
 
-Read the filter factory list, then `DEBUG` log the route id and filter order on one request. If you cannot explain the chain, you do not have a gateway design. You have a YAML file.
+Custom reactive filters must never block. Using `publishOn` or `subscribeOn` with a bounded elastic pool is an escape hatch, not an architecture.
+
+Read the list of filter factories. Then turn on `DEBUG` logging and trace the route id and filter order for one request. If you can't explain the chain, you don't have a gateway design; you have a YAML file.

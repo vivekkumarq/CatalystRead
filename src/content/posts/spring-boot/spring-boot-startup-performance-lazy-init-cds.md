@@ -12,17 +12,19 @@ tags:
   - DevOps
 ---
 
-Startup time didn't matter much when Spring Boot apps ran as long-lived processes on a handful of dedicated servers. It matters a lot more now, with autoscaling replacing instances constantly and CI pipelines spinning up the application repeatedly for integration tests. The good news is there are real, measurable wins available without going all the way to a native image; the trap is applying an optimization that sounds right without confirming it actually helped your specific application.
+Start-up time didn't matter much when Spring Boot apps ran for months on a few dedicated servers. It matters a lot more now: autoscaling replaces instances constantly, and CI pipelines start the app again and again for integration tests.
 
-## Measure Before You Optimize
+The good news: there are real, measurable wins without going all the way to a native image. The trap is applying an optimisation that sounds right, without checking it actually helped **your** app.
 
-Spring Boot logs startup time on every boot, split into JVM startup and application context startup: read it before touching anything.
+## Measure before you optimise
+
+Spring Boot logs its start-up time on every boot, split into JVM start-up and application context start-up. Read it before touching anything.
 
 ```
 Started OrderServiceApplication in 4.812 seconds (process running for 5.103)
 ```
 
-Actuator's startup endpoint goes further, breaking down the timeline by individual bean initialization step, which is where the actual bottleneck usually lives, often one or two specific beans doing expensive work at startup (a connection pool eagerly warming connections, a cache pre-loading from a slow source), not "Spring is just slow."
+Actuator's `startup` endpoint goes further, with a timeline for each bean's initialisation. That's usually where the real bottleneck is. It's often one or two specific beans doing expensive work at start-up, like a connection pool opening connections eagerly, or a cache preloading from a slow source. It's rarely "Spring is just slow".
 
 ```yaml
 management:
@@ -31,9 +33,9 @@ management:
       access: unrestricted
 ```
 
-## Lazy Initialization: A Real Win, With a Real Trade-Off
+## Lazy initialisation: a real win, with a real cost
 
-`spring.main.lazy-initialization=true` defers bean creation until first use instead of eagerly creating every bean at startup. For applications with a lot of beans that aren't on the critical path of the first request, this measurably reduces time-to-ready.
+`spring.main.lazy-initialization=true` creates beans only when they're first used, instead of all at start-up. For apps with lots of beans that aren't needed for the first request, this measurably cuts the time until the app is ready.
 
 ```yaml
 spring:
@@ -41,11 +43,16 @@ spring:
     lazy-initialization: true
 ```
 
-The trade-off is real: the *first* request to touch a lazily-initialized bean pays its creation cost inline, turning a fast-looking startup into a slow-looking first request. A problem if you measure "time to first response" rather than "time to process start." It also means a misconfigured bean that would normally fail loudly at startup can instead fail on the first real request that needs it, a worse time to discover a configuration error. For latency-sensitive services, pair lazy init with a startup-time warm-up call to the endpoints that matter, so the cost is paid before real traffic arrives.
+The cost is real, though:
 
-## Class Data Sharing: Free JVM-Level Speedup
+- The **first** request to touch a lazy bean pays for creating it, so a fast start-up turns into a slow first request. That matters if you measure "time to first response" rather than "time until the process starts".
+- A misconfigured bean that would normally fail loudly at start-up can instead fail on the first real request that needs it. That's a worse moment to discover a configuration error.
 
-CDS lets the JVM pre-parse and cache class metadata in a shared archive, so subsequent starts skip re-parsing classes from scratch. Since Spring Boot 3.3, application class data sharing is straightforward to generate as part of the build.
+For latency-sensitive services, pair lazy init with a warm-up call to the important endpoints at start-up, so the cost is paid before real traffic arrives.
+
+## Class Data Sharing: a free JVM speed-up
+
+**Class Data Sharing** (CDS) lets the JVM parse class metadata once and save it in a shared archive, so later starts skip that work. Since Spring Boot 3.3, generating the archive as part of the build is straightforward.
 
 ```bash
 java -Dspring.context.exit=onRefresh -XX:ArchiveClassesAtExit=app.jsa -jar app.jar
@@ -55,26 +62,29 @@ java -Dspring.context.exit=onRefresh -XX:ArchiveClassesAtExit=app.jsa -jar app.j
 java -XX:SharedArchiveFile=app.jsa -jar app.jar
 ```
 
-Unlike lazy initialization, CDS has essentially no runtime behavioral trade-off. It doesn't change when beans get created, only how fast the JVM gets through class loading to do it. That makes it close to a strictly-better win once the build pipeline generates the archive, and it's worth adopting before reaching for lazy init, which does change behavior.
+Unlike lazy init, CDS doesn't change how the app behaves. It doesn't change when beans are created, only how fast the JVM gets through class loading. That makes it close to a pure win once your build produces the archive, so adopt it before lazy init, which does change behaviour.
 
-## What Doesn't Move the Needle, and What Order to Try Things In
+## What doesn't help much
 
-A few "optimizations" that show up in startup-tuning advice are worth being skeptical of without measuring your own application:
+Be sceptical of a few common tips until you've measured them on your own app:
 
-- **Trimming auto-configuration classes manually** via `@SpringBootApplication(exclude = ...)` rarely saves meaningful time unless you're excluding something genuinely heavy (a full embedded database auto-configuration you don't use, for instance). Most auto-configuration classes are cheap conditional checks, not expensive work.
-- **Component scan narrowing** (`@ComponentScan` with a tight base package) helps more on very large codebases with thousands of classes than on a typical service, where scanning itself is a small fraction of total startup time compared to actual bean instantiation.
-- **Reducing logging configuration complexity** at startup is negligible compared to database connection pool warm-up or cache pre-loading, which are usually the actual dominant cost once you look at the Actuator startup breakdown.
+- **Excluding auto-configuration classes by hand** with `@SpringBootApplication(exclude = ...)` rarely saves much, unless you exclude something genuinely heavy, like an embedded database you don't use. Most auto-configurations are cheap conditional checks.
+- **Narrowing component scanning** to a tight base package helps on huge codebases with thousands of classes. On a typical service, scanning is a small slice of start-up compared with actually creating beans.
+- **Simplifying logging setup** at start-up is negligible next to connection-pool warm-up or cache preloading, which are usually the real costs once you look at the Actuator timeline.
 
-### A Reasonable Order of Operations
+### What to try, in order
 
-Start with CDS: it's close to free and has no behavioral downside. Check the Actuator startup timeline next and fix whichever specific bean is actually slow, usually a bigger win than any general-purpose flag. Reach for lazy initialization only after that, and only if time-to-first-request still matters for your deployment pattern. Native image is the last step, reserved for workloads where startup time is a hard requirement, not a nice-to-have. The migration cost is real and wasted if CDS plus a fixed slow bean would have gotten you close enough.
+1. **CDS.** It's close to free and has no downside.
+2. **The Actuator start-up timeline.** Fix whichever specific bean is slow; that's usually a bigger win than any general flag.
+3. **Lazy initialisation,** only if time to first request still matters for how you deploy.
+4. **Native image,** last, for workloads where start-up time is a hard requirement, not a nice-to-have. The migration cost is real, and wasted if CDS plus one fixed slow bean would have been close enough.
 
-## A worked failure mode
+## A real way this goes wrong
 
-`lazy` initialization hides a broken bean until the first request in prod. CDS is built from a different classpath. Actuator is excluded in the training run. The failure is startup tricks that change behavior. Measure, keep eager for critical beans, train CDS on the same bits you ship.
+Lazy initialisation hides a broken bean until the first production request. The CDS archive is built from a different classpath than the one that ships. The training run for the archive excludes Actuator.
 
-## When this is the wrong tool
+The mistake is start-up tricks that change behaviour. Measure, keep critical beans eager, and build the CDS archive from exactly the same artefacts you ship.
 
-CDS/AOT is the wrong first step if you create 400 beans you do not need. Lazy is the wrong tool to hide wiring errors. Trim dependencies first; then use CDS/native if startup SLOs demand it.
+## When it's the wrong tool
 
-Copy-paste from an internal success is still a failure mode. The last team had different traffic, a different datastore, and six months of scars. "Spring Boot Startup Performance: Lazy Init, CDS, and What Actually Helps" should be adopted with the scars attached: the dashboard they wished they had, the migration they feared, the incident that made the rule. If those artifacts are missing, you are adopting a slide. Spend a day interviewing the last on-call before you spend a quarter implementing their diagram.
+CDS or AOT isn't the first step if you create 400 beans you don't need. Lazy init is the wrong way to hide wiring errors. Trim dependencies first, then reach for CDS or native images if your start-up targets demand it.

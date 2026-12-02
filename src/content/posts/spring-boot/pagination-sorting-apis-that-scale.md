@@ -12,22 +12,26 @@ tags:
   - Performance
 ---
 
-Spring Data's `Pageable` makes offset pagination so easy that almost nobody questions it until a customer with a large dataset hits page 400 and the request takes eleven seconds. The mechanism behind that slowdown is worth understanding, because the fix isn't a bigger connection pool. It's a different pagination strategy.
+Spring Data's `Pageable` makes offset pagination so easy that hardly anyone questions it. Then a customer with a large dataset reaches page 400, and the request takes eleven seconds.
 
-## Why Offset Pagination Gets Slower With Every Page
+It's worth understanding why, because the fix isn't a bigger connection pool. It's a different way of paginating.
 
-`Pageable` with `PageRequest.of(400, 20)` translates into `LIMIT 20 OFFSET 8000`. The database still has to scan and discard the first 8,000 rows before it can return the 20 you asked for: offset doesn't skip work, it does the work and throws away the result. The deeper into a result set a client pages, the more rows the database walks past on every single request, even though the response size never changes.
+## Why offset pagination gets slower with every page
+
+`PageRequest.of(400, 20)` turns into `LIMIT 20 OFFSET 8000`. The database still has to read and throw away the first 8,000 rows before it can return the 20 you asked for. OFFSET doesn't skip the work; it does the work and discards the result.
+
+The deeper a client pages, the more rows the database walks past on every request, even though the response is always the same size. It's like finding page 400 of a book by counting every page from the start.
 
 ```java
 Page<Order> orders = orderRepository.findByStatus(
         OrderStatus.SHIPPED, PageRequest.of(400, 20, Sort.by("createdAt").descending()));
 ```
 
-For small tables or shallow pagination (page 1 through maybe 20), this is entirely fine. The cost is negligible and the API is simple to reason about and simple for clients to consume, including "jump to page 12" style UI. The problem is specific to deep pagination over large tables, not offset pagination in general.
+For small tables, or shallow paging (say pages 1 to 20), this is perfectly fine. The cost is tiny, the API is easy to understand, and clients can build "jump to page 12" UIs. The problem is specifically **deep** paging over **large** tables.
 
-## Keyset Pagination: Pay a Constant Cost
+## Keyset pagination: the same cost on every page
 
-Keyset (also called cursor) pagination replaces "skip this many rows" with "give me rows after this specific point," expressed as a `WHERE` clause on the sort column instead of an offset.
+**Keyset** pagination, also called cursor pagination, replaces "skip this many rows" with "give me the rows after this point". It's written as a `WHERE` condition on the sort columns instead of an offset. It's like using a bookmark instead of counting pages.
 
 ```sql
 SELECT id, status, created_at
@@ -52,13 +56,18 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
 }
 ```
 
-The compound `(created_at, id)` comparison, rather than sorting on `created_at` alone: exists to break ties deterministically. Without a unique tiebreaker column in the sort, two rows with an identical timestamp can be skipped or duplicated across page boundaries, which is a subtle bug that only shows up under real concurrent write volume.
+Why compare `(created_at, id)` together, instead of just `created_at`? To break ties reliably. Without a unique column in the sort, two rows with exactly the same timestamp can be skipped or repeated across a page boundary. That subtle bug only shows up under real write traffic.
 
-With the right composite index (`(status, created_at, id)` here), this query costs roughly the same whether it's page 1 or page 4,000, because the database seeks directly to the cursor position via the index instead of scanning everything before it.
+With the right composite index, here `(status, created_at, id)`, this query costs about the same on page 1 as on page 4,000. The database jumps straight to the cursor position through the index, instead of scanning everything before it.
 
-## The API Trade-Off Clients Need to Accept
+## The trade-off clients must accept
 
-Keyset pagination gives up two things offset pagination has for free: jumping directly to an arbitrary page number, and a reliable total-row count without a separate (and separately expensive) `COUNT(*)` query. Most APIs handle this by exposing a cursor-based contract explicitly rather than pretending it's still page-number pagination:
+Keyset pagination gives up two things offset pagination gets for free:
+
+- jumping straight to any page number;
+- a reliable total count, without a separate (and also expensive) `COUNT(*)` query.
+
+Most APIs handle this by being honest: they expose a cursor-based contract, rather than pretending it's still page numbers.
 
 ```json
 {
@@ -68,30 +77,29 @@ Keyset pagination gives up two things offset pagination has for free: jumping di
 }
 ```
 
-That's a real constraint for UIs built around numbered page links, and it's worth having that conversation with API consumers early rather than discovering it after the contract has shipped. In practice, a hybrid approach works well: offer offset pagination for the first handful of pages where it's cheap and the numbered-page UX is valuable, and require or strongly steer clients toward a cursor once they're paging deep enough that the offset cost starts to matter, feed and export-style endpoints are the ones that benefit most from going straight to keyset from day one.
+That's a real constraint for UIs built around numbered page links, so talk to your API's consumers early, before the contract ships.
+
+In practice, a mix works well. Offer offset pagination for the first few pages, where it's cheap and numbered pages are useful. Steer clients towards a cursor once they page deep enough for offset to hurt. Feeds and export-style endpoints benefit most from using keyset from day one.
 
 ## A worked example
 
-`GET /orders?cursor=eyJpZCI6MTIzfQ&limit=20` keyset pagination on `(created_at, id)`. You reject `sort=random_sql`. Offset `page=50000` is documented as admin-only. Total count is optional (`X-Total-Count` on first page only) because `COUNT(*)` over filtered rows is the expensive part.
+`GET /orders?cursor=eyJpZCI6MTIzfQ&limit=20` uses keyset pagination on `(created_at, id)`, backed by an index on `(created_at, id)`.
 
-An index on `(created_at, id)` matches the cursor.
+- A sort like `sort=random_sql` is rejected.
+- Offset paging as deep as `page=50000` is documented as admin-only.
+- The total count is optional, sent as `X-Total-Count` on the first page only, because `COUNT(*)` over filtered rows is the expensive part.
 
-## Failure modes
+## Common mistakes
 
-`OFFSET 10e6`. Client-controlled sort columns mapped to SQL identifiers without an allowlist. Cursors that leak PII. Inconsistent sort when `created_at` ties without id. Changing filters between cursor pages. Returning page size 0 forever on a bug.
+- `OFFSET 10e6`, timing out.
+- Client-chosen sort columns pasted into SQL without an allow-list, which is an injection risk.
+- Cursors that leak personal data.
+- Unstable ordering when `created_at` ties and there's no `id` tie-breaker.
+- Filters that change between cursor pages.
+- A bug that returns empty pages forever.
+- Calculating the total count on every request against a huge table.
+- Loading every page on the server to "simplify" things.
 
-Loading all pages in the server to "simplify."
+## When it's the wrong tool
 
-## When this is the wrong tool
-
-Keyset is awkward for jumping to page 50 in a UI; offset may be OK with a cap. Search engines (OpenSearch) have their own search_after. If the set is tiny, `findAll` is fine. Realtime feeds may want since_id. Do not paginate an export: stream or async file. GraphQL connections have a spec; do not invent a third cursor format in the same app.
-
-## A worked failure mode
-
-`OFFSET 1000000` pages time out. Sort is a user string concatenated into SQL. Total count is computed every request on a huge table. The failure is offset pagination and unvalidated sort. Keyset pagination, whitelist sort columns, and approximate or cached totals.
-
-Offset pages are the wrong tool for infinite scroll on huge tables. Do not return unbounded lists. Use cursor pagination when deep pages are possible.
-
-Copy-paste from an internal success is still a failure mode. The last team had different traffic, a different datastore, and six months of scars. "Pagination and Sorting APIs That Actually Scale" should be adopted with the scars attached: the dashboard they wished they had, the migration they feared, the incident that made the rule. If those artifacts are missing, you are adopting a slide. Spend a day interviewing the last on-call before you spend a quarter implementing their diagram.
-
-A second, quieter failure is operational: the idea is copied from a talk into a path that has no rollback, no owner, and no metric that would show the invariant breaking. For "Pagination and Sorting APIs That Actually Scale", that usually means a Friday deploy with production as the first realistic test. Write down the user-visible symptom, the invariant, and the revert before you scale the pattern. If revert is a data rewrite, you do not have a revert. You have a project. Practice the failure in staging with production-sized data at least once, or you will practice it on customers.
+Keyset is awkward for "jump to page 50" in a UI; capped offset paging may be fine there. Search engines like OpenSearch have their own `search_after`. If the data set is tiny, `findAll` is fine. Real-time feeds may want a `since_id`. Don't paginate an export; stream it, or build the file asynchronously. GraphQL has its own connection spec, so don't invent a third cursor format in the same app. And never return unbounded lists.

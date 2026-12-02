@@ -12,11 +12,13 @@ tags:
   - REST APIs
 ---
 
-Stateless JWT auth is popular because it removes server-side session storage from the equation, which simplifies horizontal scaling and gets you out of the sticky-session business. It also introduces a set of problems session-based auth never had (token revocation chief among them) so it's worth building the mechanics correctly and being honest about the trade-off up front.
+Stateless JWT authentication is popular because it removes server-side session storage. That makes it easy to add servers, and you no longer need sticky sessions.
 
-## Wiring the Filter Chain
+It also creates problems session-based auth never had, the biggest being **revocation**: how do you cancel a token before it expires? So build the mechanics carefully, and be honest about that trade-off from the start.
 
-The core idea is a custom filter that runs before Spring Security's built-in authentication filters, extracts a bearer token, validates it, and populates the `SecurityContext` if it checks out.
+## Wiring the filter
+
+The core idea is a custom filter that runs before Spring Security's built-in authentication filters. It pulls out the bearer token, validates it, and fills in the `SecurityContext` if it checks out.
 
 ```java
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
@@ -44,7 +46,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 }
 ```
 
-Registering it correctly matters as much as writing it: it needs to run before `UsernamePasswordAuthenticationFilter`, and the security configuration needs to disable session creation entirely so nothing accidentally falls back to a session-backed context.
+Registering it correctly matters as much as writing it. It has to run before `UsernamePasswordAuthenticationFilter`, and the configuration must switch off session creation completely, so nothing quietly falls back to a session.
 
 ```java
 @Bean
@@ -60,11 +62,13 @@ SecurityFilterChain filterChain(HttpSecurity http, JwtAuthenticationFilter jwtFi
 }
 ```
 
-If Spring Security's own OAuth2 resource server support fits your setup, `spring-boot-starter-oauth2-resource-server` with `.oauth2ResourceServer(oauth2 -> oauth2.jwt(...))` does most of this for you and is worth preferring over a hand-rolled filter unless you have a specific reason not to.
+If it fits your setup, Spring's own resource-server support, `spring-boot-starter-oauth2-resource-server` with `.oauth2ResourceServer(oauth2 -> oauth2.jwt(...))`, does most of this for you. Prefer it over a hand-written filter unless you have a specific reason.
 
-## Claims Worth Keeping Small
+## Keep the claims small
 
-Resist the urge to stuff a full user profile into the token. Keep it to what authorization decisions actually need (subject, roles, tenant ID, expiry) and fetch anything else from a database or downstream service using the subject claim as the lookup key. Every byte in the JWT rides along on every request header, and a bloated token is a habit that's hard to walk back once clients depend on its shape.
+Resist the urge to stuff a whole user profile into the token. Include only what authorisation decisions need: subject, roles, tenant id and expiry. Fetch anything else from a database or another service, using the subject as the lookup key.
+
+Every byte in the JWT travels in the header of every request. And a bloated token is a habit that's hard to undo once clients depend on its shape.
 
 ```java
 String token = Jwts.builder()
@@ -77,36 +81,42 @@ String token = Jwts.builder()
         .compact();
 ```
 
-## The Revocation Problem You Still Have to Solve
+## You still have to solve revocation
 
-Statelessness cuts both ways: the server can't force-expire a token it never stored a reference to. If an account is compromised or a user is deactivated, a JWT issued five minutes ago remains valid until it naturally expires, regardless of what the database says. Three practical mitigations, usually combined:
+Being stateless cuts both ways: the server can't cancel a token it never kept a record of. If an account is compromised or a user is deactivated, a JWT issued five minutes ago stays valid until it expires, whatever the database says.
 
-- **Short access-token lifetimes** (5–15 minutes) paired with a refresh token, so the blast radius of a leaked access token is small.
-- **A denylist** for the rare but real case of a token that must die immediately: store revoked token IDs (`jti` claim) in Redis with a TTL matching the token's remaining lifetime, and check it in the filter.
-- **A `tokenVersion` claim** tied to the user record: bump it on password change or deactivation, and reject any token whose version doesn't match current state.
+Three practical defences, usually combined:
 
-None of these bring back true statelessness, but they bound the damage without reintroducing a full session store, which is usually the actual goal behind choosing JWTs in the first place.
+- **Short-lived access tokens**, 5 to 15 minutes, paired with a refresh token, so a leaked access token can't do much damage for long.
+- **A deny-list** for the rare token that must die immediately. Store revoked token ids (the `jti` claim) in Redis, expiring when the token would, and check the list in the filter.
+- **A `tokenVersion` claim** tied to the user record. Increase it on a password change or deactivation, and reject any token whose version doesn't match.
+
+None of these makes you truly stateless again. But they limit the damage without bringing back a full session store, which is usually why you chose JWTs in the first place.
 
 ## A worked example
 
-Resource server: `oauth2ResourceServer().jwt()`. JWKs from the issuer. `sub` as principal. Authorities from a `roles` claim converter. No session. Tests use `jwt()` postprocessor. Rotation: two keys in the JWK set.
+- Use the resource server: `oauth2ResourceServer().jwt()`.
+- Fetch signing keys (JWKs) from the issuer.
+- Use `sub` as the principal, and convert a `roles` claim into authorities.
+- Create no session.
+- In tests, use the `jwt()` post-processor.
+- For key rotation, keep two keys in the JWK set.
 
-A 401 when `exp` is past; a 403 when role missing.
+An expired `exp` gives a 401; a missing role gives a 403.
 
-## Failure modes
+## Common mistakes
 
-HS256 with a shared secret in every microservice. Accepting `alg: none`. Storing JWTs in localStorage on a web XSS-prone app without thought. Fat tokens with PII. No `aud` check. Long-lived access tokens without refresh. Using JWT as a database (state that must be revoked, but you cannot).
+- HS256 with one shared secret copied into every microservice.
+- Accepting `alg: none`, or trusting whatever algorithm the token claims.
+- Keeping the secret in the repo.
+- Storing JWTs in `localStorage` in an app open to XSS, without thinking about it.
+- Fat tokens full of personal data.
+- No audience (`aud`) or issuer (`iss`) check.
+- Long-lived access tokens with no refresh.
+- Using the JWT as a database: state that needs revoking, but can't be.
+- Clock differences between servers causing `nbf` (not-before) failures.
+- "Logout" that only deletes the token on the client, while it stays valid for 24 hours.
 
-Clock skew `nbf` failures.
+## When JWTs are the wrong tool
 
-## When this is the wrong tool
-
-First-party browser apps often want BFF + cookie session. Service-to-service may want mTLS. If you need instant revoke, a session store or token introspection beats a 12h JWT. Opaque tokens plus introspection at the gateway can be simpler. Do not JWT-encode a shopping cart. Login for humans is OIDC; do not hand-roll JWT password grants.
-
-## A worked failure mode
-
-A JWT filter trusts `alg` and a symmetric secret in a repo. There is no audience check. Logout is a client delete while the token is valid for 24h. The failure is stateless as unrevocable. Short TTL, rotate, pin alg, validate iss/aud, and a denylist if you must kill tokens.
-
-JWTs are the wrong session for a simple server-rendered app. Do not put roles you cannot revoke for a day in a token without a plan. Use opaque sessions when you need instant kill.
-
-Copy-paste from an internal success is still a failure mode. The last team had different traffic, a different datastore, and six months of scars. "Building Stateless JWT Authentication with Spring Security" should be adopted with the scars attached: the dashboard they wished they had, the migration they feared, the incident that made the rule. If those artifacts are missing, you are adopting a slide. Spend a day interviewing the last on-call before you spend a quarter implementing their diagram.
+Browser apps you build yourself are often better served by a backend-for-frontend and a cookie session. Service-to-service calls may suit mutual TLS. If you need instant revocation, a session store or token introspection beats a 12-hour JWT; opaque tokens checked at the gateway can be simpler. Don't encode a shopping cart in a JWT. For human login, use OIDC rather than hand-rolling a password grant. And a simple server-rendered app should just use normal sessions.

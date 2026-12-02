@@ -18,11 +18,17 @@ sources:
     url: "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1"
 ---
 
-Spring Authorization Server (SAS) is a Spring Security project that implements an **authorization server**: registered clients, authorization code with PKCE, refresh tokens, OIDC userinfo, and introspection. You already know the resource-server side (`spring-boot-starter-oauth2-resource-server`). SAS is the other half, for when the identity provider is **your** app, not a vendor tenant.
+Spring Authorization Server (SAS) is a Spring Security project for building your own **authorisation server**: the service that logs users in and hands out tokens. It covers registered clients, the authorisation code flow with PKCE, refresh tokens, OIDC userinfo and token introspection.
 
-## What you must implement even when SAS is "just a starter"
+You probably know the other half already: the resource server (`spring-boot-starter-oauth2-resource-server`), which **checks** tokens. SAS is for when the identity provider is **your own** app, not a tenant at a vendor.
 
-A `RegisteredClientRepository` (JDBC in real deployments). A user store and an `AuthenticationProvider` for the login page. Consent if third-party clients exist. Token settings: access token TTL, rotation of refresh tokens, reuse detection. **Keys**: a `JWKSource` with rotation. If you sign JWTs with a key in `application.yml` committed to git, you have a souvenir, not a provider.
+## What you must build, even though SAS is "just a starter"
+
+- A `RegisteredClientRepository`, backed by JDBC in real deployments, listing the apps allowed to ask for tokens.
+- A user store and an `AuthenticationProvider` for the login page.
+- A consent screen, if third-party clients exist.
+- Token settings: how long access tokens live, refresh-token rotation, and detection of reused refresh tokens.
+- **Signing keys:** a `JWKSource` with key rotation. If you sign JWTs with a key sitting in `application.yml` committed to git, you have a souvenir, not a provider.
 
 ```java
 RegisteredClient.withId("spa")
@@ -36,16 +42,18 @@ RegisteredClient.withId("spa")
   .build();
 ```
 
-Public clients: `requireProofKey(true)`. Confidential clients: hashed secrets, not `{noop}`. Authorization code is the grant; password grant is gone for good reasons.
+**Public clients**, like browser apps that can't keep a secret, must use `requireProofKey(true)`, which turns on PKCE. **Confidential clients** need hashed secrets, never `{noop}` plain text. Use the authorisation code grant; the password grant has been removed, for good reasons.
 
-## Customization points
+## Customisation points
 
-`OAuth2TokenCustomizer` adds claims (`tenant_id`, `roles`) that resource servers will trust. Do not stuff PII into JWTs you cannot revoke except by expiry. Prefer opaque tokens plus introspection if you need kill switches, at the cost of a round trip.
+An `OAuth2TokenCustomizer` adds claims, like `tenant_id` and `roles`, that your resource servers will trust. Don't stuff personal data into JWTs, which can only be "revoked" by waiting for them to expire. If you need a kill switch, prefer opaque tokens checked by introspection, at the cost of an extra round trip.
 
-Session correlation between the login form and the OAuth dance is SAS plus Spring Security sessions. Horizontal scale needs session persistence (`Spring Session`) or a sticky login host. Multi-issuer setups need care with `iss` claims.
+Linking the login form to the OAuth flow relies on SAS plus Spring Security sessions. To run several instances, you need shared sessions (Spring Session) or a sticky login host. Setups with several issuers need care with the `iss` claim.
 
 ## When not to run SAS
 
-If you need social login, passkeys, threat detection, and a compliance questionnaire tomorrow, a commercial IdP or Keycloak with a team is cheaper than a staff engineer reinventing recovery email. SAS shines for **first-party** microservices in a company that already runs Spring, wants GitOps for clients, and can own key rotation and availability of the authz box (it is a critical path).
+If you need social login, passkeys, threat detection and a compliance questionnaire by tomorrow, a commercial identity provider, or Keycloak run by a team, is cheaper than a staff engineer reinventing password-recovery emails.
 
-Read the SAS how-to samples for JDBC and OIDC, then draw the failure mode when SAS is down: no logins, or cached tokens until TTL. That availability story is why identity is often bought. If you still build it, treat SAS like a payments service: multi-AZ, backups of registered clients, and a runbook for key compromise.
+SAS shines for **first-party** microservices, in a company that already runs Spring, wants client registrations managed through GitOps, and can own key rotation and the uptime of the authorisation server. That server is on the critical path of everything.
+
+Read the SAS how-to samples for JDBC and OIDC. Then sketch what happens when SAS is down: nobody can log in, and existing tokens only work until they expire. That availability story is why identity is often bought rather than built. If you do build it, treat SAS like a payments service: run it across several availability zones, back up the registered clients, and keep a runbook for a leaked signing key.

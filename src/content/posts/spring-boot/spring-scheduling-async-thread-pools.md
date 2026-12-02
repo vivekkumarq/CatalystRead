@@ -12,11 +12,15 @@ tags:
   - Backend Engineering
 ---
 
-`@Scheduled` and `@Async` are two of the easiest annotations in Spring to misuse, because they work correctly in development with a single scheduled job or a handful of async calls, and the default configuration only reveals itself as wrong once concurrency shows up for real. Both default to executors that are the wrong shape for almost any production workload.
+`@Scheduled` and `@Async` are two of the easiest Spring annotations to misuse. They work fine in development with one scheduled job or a few async calls. The defaults only show themselves as wrong once real concurrency arrives.
 
-## @Scheduled: One Thread for Every Job, By Default
+Both default to executors that are the wrong shape for almost any production workload.
 
-Without explicit configuration, all `@Scheduled` methods in an application share a single-threaded scheduler. That's fine when you have one cron job. It's a quiet outage waiting to happen once you have three: if the first scheduled task runs long, every other scheduled task (regardless of its own cron expression) waits behind it, because there's only one thread to run any of them.
+## @Scheduled: one thread for every job, by default
+
+Without explicit configuration, **all** `@Scheduled` methods in an app share a **single-threaded** scheduler.
+
+That's fine with one cron job. With three, it's a quiet outage waiting to happen. If the first job runs long, every other job waits behind it, whatever its own cron expression says, because there's only one thread to run any of them. It's like a single checkout lane: one slow customer holds up the whole queue.
 
 ```java
 @Configuration
@@ -34,7 +38,9 @@ public class SchedulingConfig {
 }
 ```
 
-The error handler matters more than it looks: by default, an uncaught exception in a `@Scheduled` method is logged once and then that job simply stops being scheduled again: silently, with no alert. An explicit `ErrorHandler` at minimum gets the failure into your logs and metrics predictably; wiring it to increment a counter your alerting watches is what actually catches the regression instead of discovering it a week later when someone asks why a report stopped generating.
+The error handler matters more than it looks. An uncaught exception in a scheduled job can go by with almost no trace. An explicit `ErrorHandler` at least gets every failure into your logs and metrics reliably.
+
+Better still, have it increment a counter your alerting watches. That way you catch the problem straight away, not a week later when someone asks why a report stopped being generated.
 
 ```java
 @Scheduled(cron = "0 0 2 * * *")
@@ -43,9 +49,11 @@ public void reconcileNightlyLedger() {
 }
 ```
 
-## @Async: The Default Is Unbounded, Which Is Its Own Failure Mode
+## @Async: the default is unbounded
 
-`@Async` without a configured executor falls back to `SimpleAsyncTaskExecutor`, which doesn't pool threads at all. It spins up a brand-new thread for every single invocation and never reuses or limits them. Under a traffic spike, that's effectively an unbounded thread creation loop, and it will exhaust memory or hit the OS thread limit well before anything else in your application does.
+`@Async` with no configured executor falls back to `SimpleAsyncTaskExecutor`, which doesn't pool threads at all. It creates a brand-new thread for **every** call, and never reuses or limits them.
+
+Under a traffic spike, that's an unlimited thread-creation loop. It will run out of memory, or hit the OS thread limit, long before anything else in your app breaks.
 
 ```java
 @Configuration
@@ -71,11 +79,11 @@ public class AsyncConfig implements AsyncConfigurer {
 }
 ```
 
-`CallerRunsPolicy` is a deliberate choice here: when the queue fills and the pool is maxed out, the task runs on the calling thread instead of being silently dropped or throwing a rejection exception the caller may not handle. It applies backpressure, the caller slows down, rather than failing invisibly.
+`CallerRunsPolicy` is a deliberate choice. When the queue is full and the pool is maxed out, the task runs on the **calling** thread, instead of being silently dropped or throwing a rejection the caller may not handle. That creates **backpressure**: the caller slows down, rather than failing invisibly.
 
-## Naming Multiple Executors for Different Workloads
+## Separate executors for separate workloads
 
-A single executor tuned for one workload is often wrong for another running in the same application. A burst of short email-send tasks and a handful of long-running report-generation tasks don't belong in the same pool, because the long tasks can starve the short ones of threads. Named executors solve this:
+One executor tuned for one kind of work is often wrong for another. A burst of short email-sending tasks and a few long report-generation tasks don't belong in the same pool, because the long tasks can starve the short ones of threads. Named executors solve this:
 
 ```java
 @Bean("reportExecutor")
@@ -95,15 +103,17 @@ Executor reportExecutor() {
 public CompletableFuture<Report> generateQuarterlyReport(Long accountId) { ... }
 ```
 
-Sizing either kind of pool starts from the same question: is the work CPU-bound or I/O-bound? I/O-bound work (HTTP calls, database queries) tolerates a larger pool because threads spend most of their time waiting, not computing; CPU-bound work should stay close to the number of available cores, since more threads than that just adds context-switching overhead without more throughput.
+Sizing any pool starts with one question: is the work **CPU-bound** or **I/O-bound**?
 
-## A worked failure mode
+- **I/O-bound** work, like HTTP calls and database queries, can use a bigger pool, because threads spend most of their time waiting rather than computing.
+- **CPU-bound** work should stay close to the number of CPU cores. More threads than that just add context-switching overhead, not throughput.
 
-`@Scheduled` and `@Async` share the default single-thread executor; a stuck job blocks all async controller work. An unbounded async pool grows on a slow dependency. There is no error handler; failures vanish. The failure is default pools. Separate schedulers, bound queues, and log failures.
+## A real way this goes wrong
 
-## When this is the wrong tool
+Scheduled and async work share one tiny default executor, so a stuck job blocks async work for the controllers. Elsewhere, an unbounded async pool keeps growing while a dependency is slow. There's no error handler, so failures vanish.
 
-`@Async` is the wrong tool for a workflow you should put on a queue. Scheduling is the wrong HA story without a lock (jobs run on every pod). Use a real scheduler/queue when work must be once-only.
+The mistake is trusting the default pools. Give schedulers their own pool, bound your queues, and log every failure.
 
-Copy-paste from an internal success is still a failure mode. The last team had different traffic, a different datastore, and six months of scars. "@Scheduled and @Async: The Thread Pools You Can't Leave on Default" should be adopted with the scars attached: the dashboard they wished they had, the migration they feared, the incident that made the rule. If those artifacts are missing, you are adopting a slide. Spend a day interviewing the last on-call before you spend a quarter implementing their diagram.
-If a dry-run in staging with production-like volume does not reproduce the benefit, do not scale the idea on a hope and a dashboard. Ship the smaller version that you can revert in one deploy.
+## When it's the wrong tool
+
+`@Async` is the wrong tool for a workflow that belongs on a real queue. And `@Scheduled` alone isn't a high-availability story: without a lock, the job runs on **every** pod. When work must happen exactly once, use a proper scheduler or a queue.

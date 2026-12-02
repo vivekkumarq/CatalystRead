@@ -12,11 +12,13 @@ tags:
   - Databases
 ---
 
-Networks retry. Clients retry. A mobile app that times out waiting for a response has no way to know whether the request succeeded on the server before the connection dropped, so it sends it again. For a `GET`, that's harmless. For a `POST` that charges a card or places an order, a naive retry means doing it twice, and "add a unique constraint and catch the exception" only gets you partway to a correct solution.
+Networks retry. Clients retry. A mobile app that times out waiting for a response can't know whether the server finished the request before the connection dropped, so it sends it again.
 
-## The Contract: Same Key, Same Result, Every Time
+For a `GET`, that's harmless. For a `POST` that charges a card or places an order, a naive retry means doing it **twice**. "Add a unique constraint and catch the exception" only gets you part of the way.
 
-An idempotency key is a client-generated unique token, typically a UUID, sent with a mutating request, that the server uses to recognize a retry and return the original result instead of repeating the operation.
+## The contract: same key, same result, every time
+
+An **idempotency key** is a unique token, usually a UUID, that the client generates and sends with a request that changes something. The server uses it to recognise a retry and return the original result, instead of doing the work again.
 
 ```java
 @PostMapping("/payments")
@@ -28,11 +30,17 @@ public ResponseEntity<PaymentResult> createPayment(
 }
 ```
 
-The key comes from the client, not the server, because the client is the only party that knows whether two requests represent the same logical intent or two genuinely separate ones. Generating the key server-side defeats the purpose entirely.
+The key must come from the **client**, not the server. Only the client knows whether two requests are the same intent sent twice, or two genuinely separate actions. A key generated on the server defeats the whole point.
 
-## Storage: A Record Per Key, With Enough State to Detect a Race
+Think of it like a cheque number: the bank won't cash the same cheque twice, however many times it's presented.
 
-The simplest correct implementation stores three things per key: the request fingerprint (to detect the same key reused for a different payload, which should be rejected), the current status, and the result once known.
+## Storage: one record per key, with enough state to spot a race
+
+The simplest correct design stores three things for each key:
+
+- a **fingerprint** of the request, so you can catch the same key being reused for a different payload, which should be rejected;
+- the current **status**;
+- the **result**, once it's known.
 
 ```sql
 CREATE TABLE idempotency_keys (
@@ -70,24 +78,28 @@ public <T> ResponseEntity<T> executeOnce(String key, Object request, Supplier<T>
 }
 ```
 
-`findByIdForUpdate` — a `SELECT ... FOR UPDATE` — matters more than it looks like it should: without a row lock, two concurrent requests carrying the same key can both see "no existing record" and both proceed to execute the operation, which is exactly the double-charge scenario the whole mechanism exists to prevent. The insert-in-progress row before running the operation is what closes that race. The second concurrent request finds a row already there and waits or rejects, rather than racing past the check.
+`findByIdForUpdate`, a `SELECT ... FOR UPDATE`, matters more than it looks. Without a row lock, two requests arriving at the same moment with the same key can both see "no record yet" and both run the operation. That's exactly the double charge the whole mechanism exists to prevent.
 
-## What to Return, and When Keys Expire
+Inserting an "in progress" row **before** running the operation closes that race. The second request finds the row already there, and waits or is rejected, instead of slipping past the check.
 
-A replayed request should get back exactly what the original request would have returned (same status code, same body) because from the client's perspective it's the same request, and returning a different shape on retry breaks any client logic written against the original response contract. Reject a reused key with a mismatched payload with a `409 Conflict`; that's a client bug (a key got reused across two logically different requests) worth surfacing loudly rather than silently accepting.
+## What to return, and when keys expire
 
-Keys don't need to live forever. A retention window of 24–72 hours covers realistic retry scenarios (client timeout and retry, mobile app backgrounded and resumed, load balancer failover) without the table growing without bound. A scheduled job (or a database TTL, where the store supports one) sweeping expired rows keeps the table small enough that the lookup on every request stays fast.
+A replayed request should get back **exactly** what the original got: the same status code and the same body. From the client's point of view it's the same request, and a different shape on retry breaks any client code written against the original response.
 
-## Idempotency Keys Are Not a Substitute for Database Constraints
+If a key comes back with a **different** payload, reject it with `409 Conflict`. That's a client bug, a key reused for two different actions, and it should be loud, not silently accepted.
 
-Treat the idempotency layer as a fast-path optimization that catches the overwhelming majority of retries cleanly, not as the only correctness guarantee. Keep a real unique constraint on the underlying business data too. An `order_number` or a payment's provider transaction ID, as the last line of defense for the rare gap the idempotency table doesn't catch, such as a key that legitimately expired between a client's first attempt and its retry.
+Keys don't need to live forever. Keeping them for 24 to 72 hours covers realistic retries: a client timeout, a mobile app put in the background and resumed, a load-balancer failover. A scheduled job, or a database TTL where the store supports one, clears expired rows so the lookup on every request stays fast.
 
-## A worked failure mode
+## Keys don't replace database constraints
 
-Idempotency keys are stored in memory per pod. Retries hit another pod and double-charge. Keys expire in 10 seconds while the client retries in 30. The key is derived from user id only, colliding unrelated payments. The failure is a key store that is not shared and a key that is not unique per intent. Shared TTL store, client-generated keys per attempt bundle, same request hash.
+Treat the idempotency layer as a fast path that catches almost all retries cleanly, not as your only guarantee. Keep a real unique constraint on the business data too, such as an `order_number` or the payment provider's transaction id. That's the last line of defence for the rare gap the key table misses, like a key that legitimately expired between a client's first attempt and its retry.
 
-## When this is the wrong tool
+## A real way this goes wrong
 
-Idempotency keys are the wrong tool for GET. They will not fix a non-atomic downstream. Do not key only on user. Use them on money and create endpoints clients retry.
+Keys are stored in memory on each pod, so a retry lands on a different pod and the customer is charged twice. Keys expire after 10 seconds, but the client retries after 30. The key is built from the user id alone, so two unrelated payments collide.
 
-Copy-paste from an internal success is still a failure mode. The last team had different traffic, a different datastore, and six months of scars. "Designing Idempotent Endpoints: Keys, Storage, and Semantics" should be adopted with the scars attached: the dashboard they wished they had, the migration they feared, the incident that made the rule. If those artifacts are missing, you are adopting a slide. Spend a day interviewing the last on-call before you spend a quarter implementing their diagram.
+The mistake is a key store that isn't shared, and a key that isn't unique to one intent. Use a shared store with a sensible TTL, keys generated by the client for each action, and the same request hash check.
+
+## When it's the wrong tool
+
+`GET` requests don't need idempotency keys; they're already safe to repeat. Keys won't fix a downstream system that isn't atomic. And never build the key from the user alone. Use them on payment and create endpoints that clients retry.

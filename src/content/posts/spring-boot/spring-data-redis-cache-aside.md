@@ -18,29 +18,47 @@ sources:
     url: "https://docs.spring.io/spring-framework/reference/integration/cache/annotations.html"
 ---
 
-Cache-aside is the pattern: read cache, on miss load DB, write cache. Spring's `@Cacheable` plus a Redis `CacheManager` is that pattern with AOP. It is easy to ship and easy to stampede. A TTL of 5 minutes on a hot key that expires at the same instant for every replica is a coordinated DB spike, not a cache.
+**Cache-aside** is a simple pattern: look in the cache first; on a miss, load from the database and write the result into the cache. Spring's `@Cacheable` plus a Redis `CacheManager` gives you exactly that, through AOP.
 
-## Aside, not write-through by default
+It's easy to ship, and easy to **stampede**. A 5-minute TTL on a hot key that expires at the same instant on every replica isn't a cache; it's a scheduled database spike.
 
-`@Cacheable` loads on miss. `@CachePut` / `@CacheEvict` are how writes stay coherent. If you update Postgres and forget eviction, Redis serves the ghost. Transactional listeners (`@TransactionalEventListener(AFTER_COMMIT)`) should own eviction so a rollback does not leave a new cache value. Two-phase thinking: DB is source of truth; Redis is a hint with a TTL.
+## Cache-aside, not write-through
+
+`@Cacheable` loads on a miss. `@CachePut` and `@CacheEvict` are how writes keep the cache in step. If you update Postgres and forget to evict, Redis keeps serving the old value, a ghost.
+
+Let a transactional listener (`@TransactionalEventListener(AFTER_COMMIT)`) own eviction, so a rolled-back transaction doesn't leave a new value in the cache. Think of it in two parts: the **database is the truth**, and Redis is a hint with an expiry date.
 
 ```java
 @Cacheable(cacheNames = "user", key = "#id")
 public User get(long id) { return repo.findById(id).orElseThrow(); }
 ```
 
-Serialization: JDK serialization is a footgun. Prefer JSON or a typed codec and a **versioned key prefix** (`user:v2:`) so deploys do not decode garbage. Key design: include tenant. `user:42` on a shared Redis is a cross-tenant bug.
+**Serialisation:** Java's built-in serialisation is a trap. Prefer JSON or a typed codec, plus a **versioned key prefix** like `user:v2:`, so a new deploy doesn't try to decode data written by the old one.
 
-## Misses, nulls, and herds
+**Key design:** include the tenant. `user:42` on a shared Redis is a cross-tenant bug waiting to happen.
 
-`@Cacheable` unless configured will cache **null** (unless `unless="#result == null"`). Caching nulls (negative caching) protects you from hammering the DB for missing ids; it also caches "not found" through a create. Choose TTL for negatives shorter than positives.
+## Misses, nulls and herds
 
-Stampede: 200 pods miss together. Options: randomized TTL jitter, single-flight (a per-key lock in Redis with `SET NX` plus wait), or a request coalescer in-process. Spring does not do this for you. `sync=true` on `@Cacheable` only syncs **one JVM**.
+Unless you configure it otherwise, `@Cacheable` caches **null** results (add `unless="#result == null"` to stop that).
 
-Redis Cluster: keys that must be atomic together need hash tags `{user42}profile`. Pipelines and MGET across slots fail. Timeouts: a slow Redis plus a huge Hikari pool is a deadlock-shaped outage; fail open or closed **on purpose**. Fail open means DB load; fail closed means errors.
+Caching "not found" on purpose, called **negative caching**, stops repeated lookups for missing ids from hammering the database. But it also keeps saying "not found" after the item has been created. Give negative entries a shorter TTL than positive ones.
+
+**Stampedes:** when 200 pods miss at the same moment, they all hit the database together. Your options:
+
+- **TTL jitter:** add a little randomness to each expiry, so keys don't all expire at once.
+- **Single-flight:** a per-key lock in Redis (`SET NX`, then wait), so only one caller reloads.
+- **An in-process request coalescer.**
+
+Spring doesn't do this for you. `sync=true` on `@Cacheable` only coordinates threads inside **one** JVM.
+
+**Redis Cluster:** keys that must be handled together atomically need hash tags, like `{user42}profile`. Pipelines and `MGET` across different slots fail.
+
+**Timeouts:** a slow Redis plus a huge Hikari pool is an outage shaped like a deadlock. Decide **on purpose** whether to fail open (fall back to the database, adding load) or fail closed (return errors).
 
 ## When not to use @Cacheable
 
-Huge objects, per-request uniqueness, or methods that are not functions of their arguments (time, security context). Also methods called from `this` — AOP will not intercept. Use `RedisTemplate` explicitly when you need `SET` with NX/PX or scan-unfriendly large collections.
+Avoid it for huge objects, for results unique to each request, and for methods whose result depends on more than their arguments, such as the current time or the security context. It also does nothing for methods called on `this`, because AOP can't intercept those.
 
-Read Spring Data Redis' cache chapter and then add jitter to TTLs on your hottest keys. Cache-aside is correct and incomplete. The incomplete part is always the herd and the eviction.
+Use `RedisTemplate` directly when you need `SET` with NX/PX options, or when you're dealing with large collections that are awkward to scan.
+
+Read the cache chapter of the Spring Data Redis docs, then add jitter to the TTLs of your hottest keys. Cache-aside is correct, but incomplete. The incomplete part is always the herd and the eviction.

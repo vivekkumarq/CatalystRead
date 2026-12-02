@@ -12,11 +12,13 @@ tags:
   - Backend Engineering
 ---
 
-Nothing erodes trust in an API faster than inconsistent errors: a stack trace here, a bare 500 there, three different JSON shapes for the same class of failure. The good news is that Spring Boot gives you everything needed to define **one error contract** and enforce it everywhere.
+Nothing damages trust in an API faster than inconsistent errors: a stack trace here, a bare 500 there, three different JSON shapes for the same kind of failure.
 
-## Start With the Contract
+The good news: Spring Boot gives you everything you need to define **one error contract** and use it everywhere.
 
-Since Spring Framework 6, the built-in `ProblemDetail` type implements [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) (Problem Details for HTTP APIs). Adopting it means your errors follow a public standard instead of a house dialect:
+## Start with the contract
+
+Since Spring Framework 6, the built-in `ProblemDetail` type implements [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457), the standard format for HTTP API errors (Problem Details). Using it means your errors follow a public standard instead of a home-made format:
 
 ```json
 {
@@ -32,9 +34,9 @@ Since Spring Framework 6, the built-in `ProblemDetail` type implements [RFC 9457
 }
 ```
 
-## One Advice to Rule Them All
+## One place handles every error
 
-A single `@RestControllerAdvice` class is the choke point where every exception becomes a response. Nothing else in the codebase should build error responses.
+A single `@RestControllerAdvice` class is the one place where every exception becomes a response. Nothing else in the codebase should build error responses.
 
 ```java
 @RestControllerAdvice
@@ -69,11 +71,14 @@ public class ApiExceptionHandler {
 }
 ```
 
-Two details matter here. First, the catch-all handler logs everything but *returns* almost nothing: internals such as exception messages from deep in the stack are an information leak. Second, business exceptions like `ResourceNotFoundException` are part of your domain vocabulary; controllers throw them and never think about HTTP.
+Two details matter here:
 
-## Let Validation Do the Heavy Lifting
+1. **The catch-all handler logs everything but returns almost nothing.** Internal details, like exception messages from deep in the stack, are an information leak.
+2. **Business exceptions like `ResourceNotFoundException` are part of your domain's vocabulary.** Controllers throw them and never think about HTTP.
 
-Bean Validation moves input rules out of imperative code and into declarations:
+## Let validation do the heavy lifting
+
+Bean Validation moves input rules out of `if` statements and into declarations:
 
 ```java
 public record CreateOrderRequest(
@@ -84,11 +89,11 @@ public record CreateOrderRequest(
 }
 ```
 
-With `@Valid` on the controller parameter, invalid requests never reach your service layer. They short-circuit into the advice above, producing the standard error shape automatically.
+With `@Valid` on the controller parameter, invalid requests never reach your service layer. They go straight to the advice above and come out in the standard error shape automatically.
 
-## Map Exceptions Deliberately
+## Map exceptions on purpose
 
-A useful discipline is a small, fixed taxonomy. Every failure in the system falls into one of a handful of buckets:
+A useful discipline is a small, fixed set of categories, so every failure falls into one of a few buckets:
 
 | Bucket | HTTP status | Thrown as |
 | ------ | ----------- | --------- |
@@ -101,37 +106,38 @@ A useful discipline is a small, fixed taxonomy. Every failure in the system fall
 
 If a new exception doesn't fit a bucket, that's a design conversation, not an excuse for a new response shape.
 
-## Takeaways
+## In short
 
-- Use `ProblemDetail` so your error format is a standard, not an invention.
-- Centralize every exception-to-response mapping in one `@RestControllerAdvice`.
-- Keep 500 responses opaque; keep 4xx responses actionable.
-- Treat your exception taxonomy as part of the API contract and document it.
+- Use `ProblemDetail`, so your error format is a standard, not an invention.
+- Put every exception-to-response mapping in one `@RestControllerAdvice`.
+- Keep 500 responses vague; make 4xx responses actionable.
+- Treat your set of exceptions as part of the API contract, and document it.
 
-An API with boring, predictable errors is a joy to integrate against, and it takes about one afternoon to set up.
+An API with boring, predictable errors is a joy to integrate with, and it takes about an afternoon to set up.
 
 ## A worked example
 
-`@RestControllerAdvice` maps `MethodArgumentNotValidException` to 400 with field errors, `EntityNotFoundException` to 404, `AccessDeniedException` to 403, unknown to 500 with a correlation id. Body: `{ "code": "ORDER_NOT_FOUND", "message": "...", "requestId": "..." }`. You do not leak stack traces. A test with MockMvc expects JSON and status.
+The `@RestControllerAdvice` maps:
 
-Domain exceptions, not HTTP exceptions, in the service layer.
+- `MethodArgumentNotValidException` to 400, with field errors;
+- `EntityNotFoundException` to 404;
+- `AccessDeniedException` to 403;
+- anything unknown to 500, with a correlation id.
 
-## Failure modes
+The body looks like `{ "code": "ORDER_NOT_FOUND", "message": "...", "requestId": "..." }`, and stack traces never leak. A MockMvc test checks both the JSON and the status. The service layer throws domain exceptions, never HTTP ones.
 
-Swallowing exceptions. Different shapes per controller. 200 with an error flag. i18n messages that help attackers enumerate users. Advice order vs Security. Not handling `AsyncRequestTimeoutException`. Logging PII in the error payload.
+## Common mistakes
 
-`@ExceptionHandler(Exception)` that hides 404s.
+- Swallowing exceptions.
+- Different JSON shapes from different controllers.
+- Returning 200 with an error flag inside.
+- Error messages that help attackers work out which users exist.
+- Advice ordering clashing with Spring Security.
+- Not handling `AsyncRequestTimeoutException`.
+- Logging personal data inside the error response.
+- An `@ExceptionHandler(Exception.class)` that swallows 404s too.
+- A global handler returning 500s with full stack traces.
 
 ## When this is the wrong tool
 
-gRPC and GraphQL have their own error models. HTML apps may want a view, not JSON. Do not use REST advice for Kafka consumers. Validation libraries that already render RFC 7807: use that instead of a custom parallel schema if you can. If the client is internal and you have a typed SDK, still keep a stable code enum.
-
-## A worked failure mode
-
-A global handler returns 500 with stack traces. Validation errors are 200. Different controllers return different JSON shapes. The failure is no error contract. Map exceptions to stable codes, never leak stacks, test the advice.
-
-A huge exception hierarchy is the wrong tool for a 3-endpoint service. Do not 200 your errors. Use a small problem+json style contract.
-
-A worked anti-pattern: the team ships the architecture, then staffs it like a toy. "Consistent Error Handling in Spring Boot REST APIs" needs boring operations: backups, timeouts, ownership, and a budget for the tax the idea always charges (compaction, replay, dual writes, extra latency, extra types). Unstaffed taxes come due at 2am. Put the tax in the design doc's cost section. If leadership wants the benefit without the tax, the honest answer is a smaller idea, not a heroic on-call rotation.
-
-The wrong-tool test is easier with a concrete customer. If a user can lose money, lose access, or see someone else's data when "Consistent Error Handling in Spring Boot REST APIs" is slightly misapplied, do not let the pattern ride on defaults. Tighten the API, add an assertion in CI, and refuse silent fallbacks that look like success. Most production failures here are not exotic; they are a missing bound, a missing key, or a missing check that the original paper assumed a careful operator would have.
+gRPC and GraphQL have their own error models. Apps that render HTML may want an error page, not JSON. Don't use REST advice for Kafka consumers. If your validation library already produces RFC 7807-style responses, use that rather than a parallel custom format. Even for internal clients with a typed SDK, keep a stable enum of error codes. And a three-endpoint service doesn't need a huge exception hierarchy; a small problem+json-style contract is plenty.
