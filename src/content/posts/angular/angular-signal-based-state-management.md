@@ -12,11 +12,13 @@ tags:
   - Architecture
 ---
 
-Before signals, most Angular apps ended up with some flavor of NgRx or a service full of `BehaviorSubject`s just to get change detection to behave predictably. Signals remove a lot of that necessity (fine-grained reactivity is now built into the framework) but that also means teams are re-litigating a question that used to have one obvious answer: do you still need a store, and if so, what does it actually buy you now?
+Before signals, most Angular apps ended up with NgRx, or a service full of `BehaviorSubject`s, just to make change detection behave predictably.
 
-## The floor: a service with writable signals
+Signals removed much of that need, because fine-grained reactivity is now built into the framework. But that means teams are re-arguing a question that used to have one obvious answer: do you still need a store, and if so, what does it actually give you now?
 
-For most feature-level state, a plain injectable service holding writable signals is enough, and it's dramatically simpler than the machinery it replaces:
+## The baseline: a service with writable signals
+
+For most feature-level state, a plain injectable service holding writable signals is enough. It's far simpler than the machinery it replaces:
 
 ```typescript
 @Injectable({ providedIn: 'root' })
@@ -39,11 +41,23 @@ export class CartStore {
 }
 ```
 
-Exposing `asReadonly()` instead of the raw signal is the load-bearing detail here. It lets any component inject `CartStore` and read `cartItems()` reactively, while write access stays funneled through `add`/`remove`, which is where you'd add validation or logging. This gets you 90% of what a store framework gives you: single source of truth, computed derived state, and no manual subscription cleanup, since signals unsubscribe themselves when the reading context is destroyed.
+The key detail is **`asReadonly()`**. Any component can inject `CartStore` and read `cartItems()` reactively, but all writes have to go through `add` and `remove`. That's where you'd add validation or logging.
 
-## When a plain service starts to strain
+This gives you about 90% of what a store framework does:
 
-The pattern breaks down once state needs things a service alone doesn't provide cleanly: time-travel debugging across a whole app, a serializable action log for support tooling, or coordinated updates across many independent slices that need to happen atomically. That's the point where `@ngrx/signals` earns its keep. It keeps the signal-based API surface but adds structure for larger state trees:
+- one source of truth,
+- derived values with `computed`,
+- no manual subscription cleanup, because signals clean themselves up when whatever reads them is destroyed.
+
+## When a plain service starts to struggle
+
+The pattern starts to strain when you need things a service alone can't provide cleanly:
+
+- time-travel debugging across the whole app,
+- a log of actions that can be saved, for support tools,
+- updates across many independent slices that must all happen together.
+
+That's when **`@ngrx/signals`** earns its place. It keeps the signal-based API, but adds structure for larger state trees:
 
 ```typescript
 export const CartStore = signalStore(
@@ -60,32 +74,44 @@ export const CartStore = signalStore(
 );
 ```
 
-Functionally this is close to the hand-rolled version, but `signalStore` standardizes the shape across a codebase. Every store looks the same to a new team member, which matters more as the number of stores grows than as any single store grows.
+It does nearly the same as the hand-written version. But `signalStore` gives every store in a codebase the same shape. Every store looks familiar to a new team member, and that matters more as the *number* of stores grows than as any one store grows.
 
-## Don't put everything behind a store
+## Don't put everything in a store
 
-The most common signal-era mistake is treating every piece of state as global by default. Local UI state (whether a dropdown is open, which tab is active, form-in-progress values) belongs in `signal()` calls inside the component itself, not hoisted into a shared store. Promoting state to shared scope should be a deliberate decision made when a second, unrelated component genuinely needs to read it, not a default. Signals made state management cheap enough that the discipline now has to come from where you draw the boundary, not from the tooling enforcing it for you.
+The most common mistake in the signal era is treating every piece of state as global by default.
 
-## A worked example
+Local UI state (whether a dropdown is open, which tab is active, a form in progress) belongs in `signal()` calls inside the component itself, not hoisted into a shared store.
 
-A `CartStore` injectable holds `items = signal<Line[]>([])`, `total = computed(() => ...)`, and methods `add`, `remove` that update with immutable copies. Components inject the store and read signals in templates. For server state, the store calls `resource` or a repository, not HTTP in each component.
+Moving state into shared scope should be a deliberate decision, made when a second, unrelated component genuinely needs to read it. Signals made state management cheap. So now the discipline has to come from where you draw the boundaries, because the tools won't enforce it for you.
 
-A test instantiates `CartStore` with a fake repo and asserts `total()` after `add`.
+## An example
 
-## Failure modes
+- A `CartStore` service holds `items = signal<Line[]>([])`, `total = computed(() => ...)`, and `add` and `remove` methods that update with immutable copies.
+- Components inject the store and read its signals in templates.
+- For server data, the store uses `resource` or a repository. Components don't make HTTP calls themselves.
+- A test creates `CartStore` with a fake repository, and checks `total()` after calling `add`.
 
-Deep mutable updates (`items()[0].qty++`) that skip notifications. Giant stores that become god objects. Duplicating server cache in the store and in Query. Putting every local input in a global store. Effects that sync signals to `localStorage` on every keystroke without debounce.
+## Common mistakes
 
-Multiple instances of a store that should be `providedIn: 'root'` vs component-scoped: two carts.
+- **Changing nested values in place**, like `items()[0].qty++`, which skips notifications.
+- **Giant stores** that turn into "god objects".
+- **Duplicating server data** in the store *and* in a query library.
+- **Putting every local input in a global store.**
+- **Effects that save to `localStorage` on every keystroke**, without debouncing.
+- **Accidentally having two instances** of a store that should be `providedIn: 'root'`, so you get two separate carts.
+- **A "store" that's just a file of exported signals**, changed from anywhere. Two features both increment the cart count. A computed tax never updates because it captured a value once instead of reading the signal. An effect writes back into the same signal and loops until the page stutters.
 
-## When this is the wrong tool
+The root mistake is global, changeable signals with no API around them. Put all writes inside functions, keep effects for interop and logging, and group related state so updates happen together.
 
-NgRx is still reasonable for event-sourced audit-heavy apps with many reducers already paid for. Do not invent a store for a widget with two signals. Signals are the wrong tool to persist a 5 MB editor document on every computed. If the team is not zoneless/OnPush, a store will not by itself fix CD. URL state belongs in the router, not a parallel store.
+## When a signal store is the wrong tool
 
-## A worked failure mode
+- NgRx is still reasonable for event-sourced, audit-heavy apps that already have many reducers.
+- A widget with two signals doesn't need a store.
+- Don't save a 5 MB editor document from a computed signal.
+- If the team isn't using zoneless or `OnPush`, a store alone won't fix change detection.
+- URL state belongs in the router, not a parallel store.
+- Server data with stale-while-revalidate caching belongs in a query library.
+- Undo and redo for complex graphs needs events modelled properly.
+- For a tooltip, a local component signal beats a global store.
 
-A "store" is a file of exported `signal`s mutated from anywhere. Two features increment the same cart count; a computed tax never updates because it closed over `.value` once instead of reading the signal. An effect writes back into the same signal and loops until the page janks. There is no single transaction for "add line + recompute coupon." The failure is global mutable signals without an API. Encapsulate writes in functions, keep effects for interop and logging, and group related state so updates are atomic.
-
-A signal store is the wrong tool for server cache with stale-while-revalidate; use a query library. It is the wrong tool for undo/redo of graphs unless you model events. Do not replace the router with signals. Local component signals beat a global store for a tooltip. Use shared signal state when multiple features truly share a live model and you can name the mutations.
-
-The wrong-tool test is easier with a concrete customer. If a user can lose money, lose access, or see someone else's data when "State Management Patterns in Modern Signal-Based Angular" is slightly misapplied, do not let the pattern ride on defaults. Tighten the API, add an assertion in CI, and refuse silent fallbacks that look like success. Most production failures here are not exotic; they are a missing bound, a missing key, or a missing check that the original paper assumed a careful operator would have.
+Use shared signal state when several features really share one live model, and you can name every way it changes.

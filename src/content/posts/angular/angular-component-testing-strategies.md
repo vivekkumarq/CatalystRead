@@ -12,11 +12,15 @@ tags:
   - Frontend Engineering
 ---
 
-The fastest way to make a team stop writing tests is to give them tests that break every time they touch unrelated code. Angular component tests earn that reputation when they reach into internals: calling private methods, asserting on component instance state, mocking every dependency down to the last method. The alternative is testing through the same interface a user does: render, interact, assert on what's visible.
+The fastest way to make a team stop writing tests is to give them tests that break every time someone touches unrelated code.
 
-## Query by What the User Sees, Not by CSS Class
+Angular component tests get that reputation when they reach into internals: calling private methods, checking the component instance's state, mocking every dependency down to the last method. The alternative is to test through the same interface a user has: **render it, interact with it, and check what's visible.**
 
-`fixture.debugElement.query(By.css('.submit-btn'))` couples the test to a class name that has nothing to do with behavior: rename the class for a styling refactor and the test breaks despite nothing meaningful changing. Prefer semantic queries:
+## Find elements by what the user sees, not by CSS class
+
+`fixture.debugElement.query(By.css('.submit-btn'))` ties the test to a class name that has nothing to do with behaviour. Rename the class during a styling refactor, and the test breaks even though nothing meaningful changed.
+
+Query by meaning instead, like the button's type or the input's name:
 
 ```typescript
 it('disables submit until the form is valid', () => {
@@ -38,11 +42,13 @@ it('disables submit until the form is valid', () => {
 });
 ```
 
-This test would survive a complete internal rewrite of `SignupForm` (new validators, a different form library, restructured template) as long as the observable behavior (disabled button, enabled after valid email) stays the same.
+This test would survive a complete internal rewrite of `SignupForm` (new validators, a different form library, a restructured template), as long as the visible behaviour stays the same: the button is disabled, then enabled after a valid email.
 
-## Stop Mocking Everything
+## Stop mocking everything
 
-A common failure mode is a `TestBed.configureTestingModule` with ten `provide` overrides, each a hand-rolled spy object. This produces tests that verify your mocks behave as you configured them, not that the component behaves correctly. Mock at the boundary (HTTP, browser APIs, third-party SDKs) and let everything else run for real:
+A common failure is a `TestBed.configureTestingModule` call with ten `provide` overrides, each one a hand-made spy object. Those tests mostly check that your mocks do what you told them to, not that the component works.
+
+**Mock only at the boundary** (HTTP, browser APIs, third-party SDKs), and let everything else run for real:
 
 ```typescript
 TestBed.configureTestingModule({
@@ -54,11 +60,11 @@ TestBed.configureTestingModule({
 });
 ```
 
-`HttpTestingController` lets you assert on the actual request the component made and flush a controlled response, which catches real bugs (wrong URL, missing header, unparsed query param) that a hand-mocked service silently hides.
+`HttpTestingController` lets you check the *actual* request the component made, then send back a response you control. That catches real bugs, like a wrong URL, a missing header or a forgotten query parameter, which a hand-mocked service would quietly hide.
 
-## Test the Signal, Not the Change Detection Cycle
+## Test what's rendered, not the signal
 
-With signal-based components, avoid asserting on internal signal values directly: that couples the test to implementation the same way private method calls do. Assert on rendered output instead:
+With signal-based components, avoid checking internal signal values directly. That ties the test to implementation details, just like calling private methods. Check the rendered output instead:
 
 ```typescript
 it('shows the empty state with no items', () => {
@@ -71,11 +77,15 @@ it('shows the empty state with no items', () => {
 });
 ```
 
-`setInput` is the important detail here. It goes through Angular's actual input-binding path (triggering `ngOnChanges` and signal-based input updates correctly), unlike setting a component property directly, which can produce false positives for `OnPush` components that a real parent binding would never trigger.
+The important detail is **`setInput`**. It goes through Angular's real input-binding path, so `ngOnChanges` and signal-based inputs update correctly.
 
-## Harnesses for Anything Backed by Angular Material
+Setting a component property directly skips that path. For `OnPush` components, it can make a test pass in a way a real parent binding never would.
 
-Querying Material component internals by CSS class is especially fragile because Material's DOM structure changes between versions. Component test harnesses solve this by exposing a stable, version-independent API:
+## Use harnesses for Angular Material
+
+Finding Angular Material components by CSS class is especially fragile, because Material's internal DOM changes between versions.
+
+**Component test harnesses** fix this. They give you a stable API that doesn't depend on the version:
 
 ```typescript
 it('selects an option from the dropdown', async () => {
@@ -90,22 +100,36 @@ it('selects an option from the dropdown', async () => {
 });
 ```
 
-## What to Leave Untested at the Component Level
+## What not to test at the component level
 
-Business logic that doesn't depend on the DOM (pricing calculations, date formatting, validation rules) belongs in plain unit tests against extracted functions or services, not component tests. A component test that re-verifies a pure function's math on every render path is redundant coverage that slows the suite down without catching anything a focused unit test wouldn't already catch faster.
+Logic that doesn't need the DOM, like pricing calculations, date formatting or validation rules, belongs in plain unit tests of extracted functions or services.
 
-## A worked example
+A component test that re-checks a pure function's maths through every render path is redundant. It slows the suite down without catching anything a focused unit test wouldn't catch faster.
 
-A `PriceTag` component takes `amount` input and formats currency. A shallow test sets the input, `detectChanges`, and asserts text. A `CartLine` that fetches is tested with a fake `CartApi` token, not `HttpClient` real calls. One component harness test clicks "remove" and expects `removed` to emit the line id. You avoid asserting class names that CSS modules will hash.
+## Examples
 
-When the template switches from `*ngIf` to `@if`, the tests that queried by role still pass; tests that queried `By.css('.legacy')` fail: that is the signal to query by role.
+- A `PriceTag` component takes an `amount` input and formats it as currency. A small test sets the input, runs `detectChanges` and checks the text.
+- A `CartLine` that fetches data is tested with a fake `CartApi` provider, not real `HttpClient` calls.
+- One harness test clicks "remove" and expects the `removed` output to emit the line's ID.
+- Don't check class names that CSS modules will hash.
 
-## Failure modes
+When a template moves from `*ngIf` to `@if`, tests that found elements by role still pass. Tests that used `By.css('.legacy')` fail. That's your signal to query by role.
 
-`NO_ERRORS_SCHEMA` hiding missing child bindings. Full `TestBed` for a pure pipe. Timeouts waiting for `setTimeout` in zoneless mode. Snapshotting entire HTML. Testing private methods. Shared `TestBed` compile across files with leftover providers.
+## Common mistakes
 
-Flaky `fixture.whenStable` because a timer from a toast library never completes.
+- `NO_ERRORS_SCHEMA` hiding missing child component bindings.
+- A full `TestBed` setup to test a pure pipe.
+- Timeouts waiting for a `setTimeout` in a zoneless app.
+- Snapshotting the entire HTML.
+- Testing private methods.
+- Sharing one compiled `TestBed` across files, with leftover providers.
+- Flaky `fixture.whenStable` calls, because a toast library's timer never finishes.
 
-## When this is the wrong tool
+## When a component test is the wrong tool
 
-E2E is the wrong default for a button label. Do not TestBed a function you can unit-test as a function. Visual regression is better than DOM snapshots for CSS. If a bug is in the service, test the service. Component tests are the wrong tool to prove routing integration: use a Router testing module or a small e2e. Skip testing generated CDK internals.
+- An end-to-end test is overkill for checking a button label.
+- Don't use `TestBed` for something you can test as a plain function.
+- Visual regression testing beats DOM snapshots for checking CSS.
+- If the bug is in a service, test the service.
+- To prove routing works, use the Router testing module or a small end-to-end test.
+- Don't test the CDK's own generated internals.

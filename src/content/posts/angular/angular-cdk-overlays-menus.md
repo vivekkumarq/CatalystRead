@@ -12,11 +12,19 @@ tags:
   - Frontend Engineering
 ---
 
-Every team eventually builds a dropdown menu with `position: absolute` and a `document:click` listener to close it, and every team eventually regrets it once that menu needs to flip when it hits the viewport edge, close on `Escape`, or trap focus for keyboard users. The Angular CDK's Overlay package solves this class of problem once, generically, and it's worth reaching for before writing a fifth bespoke popover implementation.
+Sooner or later, every team builds a dropdown menu with `position: absolute` and a `document:click` listener to close it. Then they regret it, once the menu needs to flip when it hits the edge of the screen, close on `Escape`, or keep focus inside for keyboard users.
 
-## Creating an overlay with a connected position
+The Angular CDK's **Overlay** package solves this whole class of problem once, in a general way. Reach for it before writing your fifth custom popover.
 
-The core building blocks are `Overlay`, `OverlayRef`, and a `PositionStrategy`. `flexibleConnectedTo` anchors the overlay to a trigger element and automatically repositions it if the preferred placement would overflow the viewport.
+## Creating an overlay attached to a trigger
+
+The main building blocks are:
+
+- **`Overlay`**: the service that creates floating panels.
+- **`OverlayRef`**: a handle to one open panel.
+- **A position strategy**: the rules for where the panel goes.
+
+`flexibleConnectedTo` anchors the panel to a trigger element, and automatically moves it if the preferred spot would overflow the screen.
 
 ```typescript
 import { Overlay, OverlayRef } from '@angular/cdk/overlay';
@@ -53,11 +61,11 @@ export class MenuTriggerDirective {
 }
 ```
 
-The `withPositions` array is a fallback list, not a single choice. The CDK tries the first pair and falls through to the next if it would clip against the viewport. That's the flip behavior you'd otherwise have to compute by hand with `getBoundingClientRect`.
+The `withPositions` array is a list of fallbacks, not a single choice. The CDK tries the first position (below the trigger), and moves on to the next (above it) if the first would be cut off by the screen edge. That's the "flip" behaviour you'd otherwise have to work out by hand with `getBoundingClientRect`.
 
-## Don't reinvent menu semantics: use CdkMenu
+## Don't rebuild menu behaviour: use CdkMenu
 
-For anything that behaves like an actual menu: arrow-key navigation, `Home`/`End`, type-ahead: skip building interaction logic on top of raw overlays and use `@angular/cdk/menu` directly:
+For anything that behaves like a real menu, with arrow-key navigation, `Home`/`End` and type-to-search, don't build all that on top of raw overlays. Use `@angular/cdk/menu`:
 
 ```html
 <button [cdkMenuTriggerFor]="fileMenu">File</button>
@@ -70,36 +78,60 @@ For anything that behaves like an actual menu: arrow-key navigation, `Home`/`End
 </ng-template>
 ```
 
-`CdkMenu` handles roving tabindex, `role="menu"`/`role="menuitem"` wiring, and nested submenu opening on hover or arrow-right, all of which are tedious and easy to get slightly wrong by hand.
+`CdkMenu` handles:
 
-## Scroll strategies matter more than people expect
+- roving `tabindex` (only one item in the Tab order at a time),
+- the `role="menu"` and `role="menuitem"` attributes,
+- opening nested submenus on hover or the right arrow key.
 
-The default `noop` scroll strategy leaves the overlay floating in place while the page scrolls underneath it, which looks broken for anything anchored to a trigger. `reposition()` recalculates position on scroll; `close()` dismisses the overlay entirely once the trigger scrolls out of view. The right choice for a context menu, since a menu detached from its anchor is just confusing. `block()` is for modals, where you want to prevent background scroll altogether.
+All of these are tedious, and easy to get slightly wrong by hand.
 
-## Cleanup discipline
+## Scroll strategies matter more than you'd think
 
-`OverlayRef` instances aren't garbage collected just because the component holding a reference is destroyed: dispose of them explicitly in `ngOnDestroy`, or you'll accumulate detached overlay panes in the DOM every time a component with an open overlay gets torn down mid-session, which is a surprisingly common source of "ghost" click targets in long-running SPAs.
+A scroll strategy decides what the overlay does when the page scrolls:
 
-## A worked example
+- **`noop`** (the default) leaves the panel floating in place while the page scrolls underneath. For anything attached to a trigger, that looks broken.
+- **`reposition()`** recalculates the position as you scroll.
+- **`close()`** dismisses the panel once its trigger scrolls out of view. That's the right choice for a context menu, because a menu detached from its anchor is just confusing.
+- **`block()`** is for modals, where you want to stop the background scrolling at all.
 
-A row action menu uses `CdkMenu` / overlay connected to the trigger with `FlexibleConnectedPositionStrategy`: below-start, then above-start if there is no space. Scroll strategy is `reposition`. Clicking outside dismisses. Keyboard: ArrowDown opens and focuses the first item; Escape closes. You provide a `ScrollDispatcher` so a scrolling parent not on `window` still repositions.
+## Clean up after yourself
 
-A test opens the overlay, clicks the second item, and asserts the overlay is detached and the trigger is focused.
+An `OverlayRef` isn't garbage collected just because the component holding it was destroyed. Dispose of it explicitly in `ngOnDestroy`.
 
-## Failure modes
+Otherwise, every time a component with an open overlay is torn down mid-session, a detached overlay pane is left behind in the DOM. In long-running single-page apps, that's a surprisingly common source of invisible "ghost" elements that block clicks.
 
-Multiple overlays without a stack: a dialog opens a menu that paints behind. Not disposing the overlay ref on destroy leaks the pane. Position strategy that only considers viewport, not a clipped `overflow: hidden` parent. Using `block` scroll strategy on a small dropdown and freezing the whole app. Missing CDK a11y module so menus are mouse-only.
+## An example: a row action menu
 
-`OnPush` parent not marking for check when overlay data changes. The menu shows yesterday's items.
+- The menu uses `CdkMenu` (or an overlay) connected to its trigger, with a flexible connected position: below and to the start, or above if there's no room below.
+- The scroll strategy is `reposition`.
+- Clicking outside closes it.
+- With the keyboard, the down arrow opens it and focuses the first item, and Escape closes it.
+- A `ScrollDispatcher` is set up, so a scrolling parent (not just the window) also triggers repositioning.
 
-## When this is the wrong tool
+A test opens the overlay, clicks the second item, and checks that the overlay is gone and focus is back on the trigger.
 
-Native `<select>` and `<dialog>` beat CDK for simple cases. Do not use overlays to implement tooltips that should be CSS `title` or a small popover. If you need pixel-identical design-system popovers across React and Angular, a headless spec plus each platform's primitive may be better than forcing CDK in a non-Angular island. CDK is the wrong tool for canvas context menus inside WebGL: use a DOM overlay positioned from pointer coords, still, but not a menu attached to a missing trigger element.
+## Common mistakes
 
-## A worked failure mode
+- **Several overlays with no stacking order**, so a menu opened from a dialog appears behind it.
+- **Not disposing the overlay ref** on destroy, which leaks the pane.
+- **A position strategy that only considers the screen**, not a parent with `overflow: hidden` that clips the panel.
+- **Using the `block` scroll strategy on a small dropdown**, which freezes the whole app's scrolling.
+- **Missing the CDK a11y module**, so menus only work with a mouse.
+- **An `OnPush` parent that isn't marked for checking** when the overlay's data changes, so the menu shows yesterday's items.
+- **No scroll strategy on a long page.** The menu drifts away visually, while an invisible pane still catches clicks and blocks the form underneath.
+- **Open state out of sync.** Escape closes the overlay in the CDK, but the component still thinks `isOpen=true`, so the next click does nothing.
+- **Mobile Safari zooming in**, because a focusable input in the overlay had a font size under 16px.
 
-A menu overlay is configured with `flexibleConnectedTo` but no `scrollStrategy`. On a long page the menu detaches visually while clicks still hit an invisible pane, blocking the form underneath. Escape closes the overlay in the CDK but the component leaves `isOpen=true`, so the next click does nothing. Mobile Safari zooms because the overlay used a focusable input without `font-size: 16px`. The failure is overlay as CSS `position: absolute` folklore. Use CDK positioning, scroll and block strategies, keep open state in sync with overlay attach/detach, and test scroll, zoom, and nested overlays.
+The root mistake is treating an overlay as `position: absolute` folklore. Use CDK positioning and scroll strategies, keep your open state in sync with attaching and detaching, and test scrolling, zooming and nested overlays.
 
-A CDK overlay is the wrong tool for a simple inline disclosure; `<details>` or a class toggle is enough. Do not overlay every tooltip if a native `title` or a small popover component exists. Overlays are the wrong place to host a full routed app. Use them for floating UI that must survive clipping and scroll, not as a second layout system.
+## When not to use an overlay
 
-A worked anti-pattern: the team ships the architecture, then staffs it like a toy. "Building Overlays and Menus with the Angular CDK" needs boring operations: backups, timeouts, ownership, and a budget for the tax the idea always charges (compaction, replay, dual writes, extra latency, extra types). Unstaffed taxes come due at 2am. Put the tax in the design doc's cost section. If leadership wants the benefit without the tax, the honest answer is a smaller idea, not a heroic on-call rotation.
+- Native `<select>` and `<dialog>` beat the CDK for simple cases.
+- A simple inline show/hide is better as `<details>` or a toggled class.
+- A tooltip may only need a native `title`, or a small popover.
+- Don't host a whole routed app inside an overlay.
+- If you need identical popovers across React and Angular, a shared headless spec, with each framework's own building blocks, may beat forcing the CDK into a non-Angular part of the page.
+- For context menus on a WebGL canvas, position a DOM element from the pointer's coordinates. Don't attach a menu to a trigger element that doesn't exist.
+
+Use overlays for floating UI that has to survive clipping and scrolling, not as a second layout system.

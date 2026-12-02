@@ -12,11 +12,15 @@ tags:
   - UI Components
 ---
 
-Accessibility bugs in component libraries rarely come from missing `alt` text. They come from custom widgets that reinvent native behavior badly. A `div` styled as a button, a modal that doesn't trap focus, a dropdown that's mouse-only. Angular doesn't give you accessibility for free just because you used its templating syntax; you still have to model focus and semantics deliberately.
+Accessibility bugs in component libraries rarely come from missing `alt` text. They come from custom widgets that badly reinvent what native HTML already does: a `div` styled to look like a button, a modal that doesn't keep focus inside it, a dropdown that only works with a mouse.
 
-## Focus management on route change and modal open
+Angular doesn't make things accessible just because you used its templates. You still have to plan **focus** (which element receives keyboard input) and **semantics** (what each element *is*) on purpose.
 
-By default, the Angular router does nothing about focus when navigating. The browser leaves it wherever it was, which is disorienting for screen reader and keyboard users navigating a single-page app. Move focus to the new view's heading on every navigation:
+## Move focus when the route changes
+
+By default, the Angular router does nothing about focus when you navigate. The browser leaves focus wherever it was. In a single-page app, that's disorienting for screen reader and keyboard users.
+
+Move focus to the new page's heading after every navigation:
 
 ```typescript
 export class AppComponent {
@@ -33,11 +37,11 @@ export class AppComponent {
 }
 ```
 
-Give the target heading `tabindex="-1"` so it's programmatically focusable without being added to the normal tab order.
+Give the heading `tabindex="-1"`. That lets code focus it, without adding it to the normal Tab order.
 
-## Trapping focus in a modal
+## Keep focus inside a modal
 
-A modal that lets `Tab` escape into the page behind it is broken for keyboard users. The CDK's `cdkTrapFocus` directive handles the loop for you, and `cdkFocusInitial` marks which element should receive focus on open:
+A modal that lets `Tab` wander into the page behind it is broken for keyboard users. The CDK's `cdkTrapFocus` directive handles the loop for you, and `cdkFocusInitial` marks which element gets focus when the modal opens:
 
 ```html
 <div cdkTrapFocus cdkTrapFocusAutoCapture role="dialog" aria-modal="true" aria-labelledby="dialog-title">
@@ -47,11 +51,15 @@ A modal that lets `Tab` escape into the page behind it is broken for keyboard us
 </div>
 ```
 
-Just as important as trapping focus in is restoring it on close. `cdkTrapFocusAutoCapture` saves the element that had focus before the modal opened and returns focus there automatically, without it, closing a modal drops keyboard focus back to `<body>`, and the user has to tab through the entire page again to find where they were.
+Putting focus back when the modal closes matters just as much as trapping it. `cdkTrapFocusAutoCapture` remembers which element had focus before the modal opened, and returns focus there when it closes.
 
-## ARIA attributes should be reactive, not static
+Without it, closing a modal drops keyboard focus onto `<body>`, and the user has to Tab through the whole page again to find where they were.
 
-Bind ARIA state to the same signals driving your component logic, not a fixed template attribute. A toggle whose `aria-expanded` never changes is worse than no attribute at all, because it actively lies to assistive tech:
+## ARIA attributes must update, not stay fixed
+
+Bind ARIA state to the same signals that drive your component's logic. Don't hard-code it in the template.
+
+A toggle whose `aria-expanded` never changes is worse than having no attribute at all, because it actively lies to assistive technology:
 
 ```typescript
 @Component({
@@ -71,9 +79,9 @@ export class AccordionHeaderComponent {
 }
 ```
 
-## Building keyboard interaction with cdk/a11y
+## Keyboard navigation with cdk/a11y
 
-For custom widgets like a tab list or toolbar, the CDK's `ListKeyManager` gives you arrow-key navigation, typeahead, and wraparound without hand-rolling `keydown` switch statements:
+For custom widgets like a tab list or a toolbar, the CDK's key managers give you arrow-key navigation, type-to-search and wrapping around at the ends, without hand-writing a `keydown` switch statement:
 
 ```typescript
 this.keyManager = new FocusKeyManager(this.tabItems).withWrap().withTypeAhead();
@@ -86,26 +94,43 @@ onKeydown(event: KeyboardEvent) {
 
 ## Test with a keyboard, not just axe-core
 
-Automated tools like `axe-core` catch missing attributes and contrast violations reliably, but they cannot tell you whether `Tab` order makes sense or whether focus visibly lands where you expect. Unplug the mouse periodically during development. It surfaces the class of bug that only shows up when you actually try to use what you built without a pointer, and it's the fastest way to build the habit of thinking in focus order rather than visual layout alone.
+Automated tools like axe-core reliably catch missing attributes and poor colour contrast. But they can't tell you whether the Tab order makes sense, or whether focus visibly lands where you expect.
 
-## A worked example
+Unplug your mouse now and then during development. It reveals the kind of bug that only appears when you actually try to use what you built without a pointer. It's also the fastest way to start thinking in focus order, not just visual layout.
 
-A modal opens from a button. On open you `focus()` the first focusable control inside the dialog. On close you return focus to the button. Tab cycles stay inside using CDK `FocusTrap` or a small keydown handler on Tab/Shift+Tab. The dialog has `role="dialog"`, `aria-modal="true"`, and `aria-labelledby` pointing at the title id. A unit test with Testing Library's `userEvent.tab()` asserts the focus ring never lands on the page behind.
+## An example: a modal
 
-For a custom select, `aria-expanded`, `aria-activedescendant`, and arrow keys matter more than a click-only list.
+- A button opens the modal. On open, you `focus()` the first focusable control inside it.
+- On close, focus goes back to the button.
+- Tab stays inside the modal, using the CDK `FocusTrap` or a small handler for Tab and Shift+Tab.
+- The dialog has `role="dialog"`, `aria-modal="true"`, and `aria-labelledby` pointing at its title's ID.
+- A test using Testing Library's `userEvent.tab()` checks that focus never lands on the page behind.
 
-## Failure modes
+For a custom select, `aria-expanded`, `aria-activedescendant` and arrow keys matter more than a list that only works with clicks.
 
-Focus moved to the dialog container that is not focusable (`tabindex` missing). Restoring focus to a button that unmounted with the route. `*ngIf` destroying the trap before the restore runs. ARIA that contradicts native semantics (`button` plus `role="link"`). Live regions that announce every keystroke. Color-only error states.
+## Common mistakes
 
-CDK overlay attaching to `body` without copying the active `aria-hidden` on the app root: screen readers still walk the page.
+- Moving focus to a dialog container that can't receive focus, because `tabindex` is missing.
+- Trying to return focus to a button that was removed when the route changed.
+- `*ngIf` destroying the focus trap before it gets a chance to restore focus.
+- ARIA that contradicts the native element, like a `button` with `role="link"`.
+- Live regions that announce every single keystroke.
+- Error states shown only by colour.
+- A CDK overlay attached to `body` without hiding the app root from screen readers (`aria-hidden`), so they can still wander the page behind.
+- A custom dropdown that sets `aria-expanded` but never moves focus into the list. Tab lands on the page behind, and picking an option leaves focus on a button that no longer exists.
+- Nesting a `<div role="button">` inside a real button, so the screen reader announces it twice.
+- Running axe only on the *closed* state, so problems in the open state are never seen.
 
-## When this is the wrong tool
+The root mistake is treating accessibility as attributes without a focus plan. Trap or restore focus on open and close, give each control one tab stop, test the open state with a keyboard and a screen reader, and prefer the CDK's a11y tools over hand-built roles.
 
-Do not invent a focus trap for a native `<dialog>` that already has one. ARIA cannot fix a non-keyboardable canvas; provide a DOM alternative. If the control is a native checkbox, do not wrap it in a custom role. Accessibility overlays that "fix ARIA globally" are the wrong tool. For purely decorative motion, `aria-hidden` is enough: do not announce it.
+## When not to build it yourself
 
-## A worked failure mode
+- A native `<dialog>` already traps focus. Don't add another trap.
+- ARIA can't make a canvas usable from the keyboard. Provide a DOM alternative.
+- Don't wrap a native checkbox in a custom role.
+- Accessibility "overlays" that claim to fix ARIA across the whole site don't work.
+- Decorative animation just needs `aria-hidden`. Don't announce it.
+- Don't add an `aria-label` that contradicts the visible text.
+- If a native `<select>`, `<button>` or date picker does the job, use it.
 
-A custom dropdown sets `aria-expanded` but never moves focus into the list. Keyboard users open it, Tab lands on the page behind the overlay, and choosing an option leaves focus on a destroyed button. A screen reader announces the trigger twice because both the native button and a nested `<div role="button">` exist. Automated axe checks were green because they ran on the closed state. The failure is accessibility as attributes without a focus model. Trap or restore focus on open/close, one tab stop per control, test with a keyboard and a reader on the open state, and prefer CDK a11y primitives over reinvented roles.
-
-ARIA on a `<div>` is the wrong tool when a native `<select>` or `<button>` already does the job. Do not add `aria-label` that contradicts visible text. Custom widgets are the wrong default for date picking if the native picker meets the need. Ship native semantics first; add ARIA when you truly custom-draw the control.
+Ship native semantics first. Add ARIA only when you're truly drawing a custom control.

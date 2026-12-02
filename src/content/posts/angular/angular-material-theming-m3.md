@@ -18,11 +18,19 @@ sources:
     url: "https://m3.material.io/"
 ---
 
-Angular Material's **M3** theming is built on **design tokens**: primary, secondary, tertiary, error, surface, and a nest of on-color roles. You generate a theme with Sass mixins (`mat.theme` / the current `define-theme` family: names moved) from a seed color or a full scheme, then include component mixins. Copy-pasting an M2 `$mat-indigo` map into an M3 app is how you get a half-migrated visual bug.
+Angular Material's **M3** theming (based on Material Design 3) is built on **design tokens**: named roles like primary, secondary, tertiary, error and surface, plus a set of "on" roles for the text and icons that sit on top of each colour.
 
-## Roles versus one primary hex
+You generate a theme with Sass mixins, from a seed colour or a full colour scheme, then include the component mixins. (The mixin names have changed over versions: `mat.theme`, or the newer `define-theme` family.)
 
-M3 wants a **scheme**, not a single brand hex applied to every button. Surfaces and containers distinguish cards, nav, and high-emphasis buttons. Dark theme is a second scheme, not `filter: invert`. Density and typescale are first-class; compact tables should use density tokens rather than shrinking every `font-size` by hand.
+Copying an old M2 `$mat-indigo` map into an M3 app is how you end up with a half-migrated visual bug.
+
+## Colour roles, not one brand hex
+
+M3 wants a full **scheme**, not one brand colour slapped on every button.
+
+- **Surfaces and containers** tell cards, navigation and high-emphasis buttons apart.
+- **Dark theme** is a second scheme, not `filter: invert`.
+- **Density and type scale** are built in. For compact tables, use density tokens instead of shrinking every `font-size` by hand.
 
 ```scss
 @use '@angular/material' as mat;
@@ -35,16 +43,21 @@ html {
 }
 ```
 
-Check the docs for your Material version; the mixin shape changed during M3 rollout. `color-scheme` CSS and `prefers-color-scheme` should drive which theme class is on `body`.
+Check the docs for your exact Material version, because the shape of this mixin changed during the M3 rollout. Use the CSS `color-scheme` property and `prefers-color-scheme` to decide which theme class goes on `body`.
 
-## Overrides
+## Overriding styles
 
-Use component-level override mixins / CSS variables Material exposes (`--mat-sys-*` system variables in later versions) instead of piercing `::ng-deep` into internals. Internals change. Tokens are the stability bet. If a designer hands you a one-off hex for a single button, a local class is fine; if they hand you 40 one-offs, you do not have a theme.
-
-M2 components left in the app will look wrong next to M3. Migrate by component, or don't mix.
+- **Use the override mixins and CSS variables Material exposes**, like the `--mat-sys-*` system variables in newer versions.
+- **Don't pierce into component internals with `::ng-deep`.** Internals change between versions. Tokens are the stable bet.
+- **One-offs:** if a designer gives you one special hex colour for a single button, a local class is fine. If they give you 40 one-offs, you don't have a theme.
+- **Don't mix M2 and M3.** M2 components left in the app look wrong next to M3 ones. Migrate component by component.
 
 ## Accessibility
 
-Contrast on `on-primary` text is a token problem. Do not put low-contrast gray on `surface-container`. Test both schemes.
+Text contrast on `on-primary` is a token problem, so fix it at the token level. Don't put low-contrast grey text on `surface-container`. Test both the light and dark schemes.
 
-Read the current Angular Material theming guide and M3 color roles. Then delete custom CSS that sets `mat-button` background to a hex. If the mixin does not express the brand, extend tokens: don't fight the component internals. The theme is a map of roles. Hex-by-hex is how M2 stylesheets became unmaintainable.
+## Getting started
+
+Read the current Angular Material theming guide and the M3 colour roles. Then delete any custom CSS that sets a `mat-button` background to a hex value. If the mixin can't express your brand, extend the tokens. Don't fight the component internals.
+
+A theme is a map of roles. Setting colours hex by hex is how M2 stylesheets became impossible to maintain.

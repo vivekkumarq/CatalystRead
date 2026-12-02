@@ -12,9 +12,11 @@ tags:
   - Frontend Engineering
 ---
 
-Lazy loading in Angular used to stop at the route boundary: you'd split a feature module off into its own chunk, and that was the extent of your control. Anything inside a route, no matter how heavy, shipped in the initial bundle for that page. `@defer` moves that decision down to individual template regions, with a syntax that reads like the trigger you actually want.
+Lazy loading in Angular used to stop at the route level. You could split a feature off into its own chunk of JavaScript, and that was as far as your control went. Everything inside a route, however heavy, shipped with that page's first load.
 
-## The Basic Shape
+**`@defer`** moves that decision down to individual parts of a template, with a syntax that reads like the trigger you actually want.
+
+## The basic shape
 
 ```typescript
 @Component({
@@ -38,20 +40,22 @@ export class ProductPage {
 }
 ```
 
-The component inside a `@defer` block, and everything it imports, is split into a separate chunk at build time. Nothing about `ProductReviews` ships to the browser until the trigger fires. This is the part that makes `@defer` more than syntactic sugar: it's a genuine code-splitting boundary, not just a rendering delay.
+At build time, the component inside a `@defer` block, and everything it imports, is split into a separate chunk. None of `ProductReviews` reaches the browser until the trigger fires.
 
-## Triggers That Match Real UI Patterns
+That's what makes `@defer` more than syntactic sugar. It's a real code-splitting boundary, not just a delay before rendering.
 
-The trigger vocabulary covers the cases that actually come up in product work:
+## Triggers that match real UI patterns
 
-- `on idle` — fires when the browser is idle (the default if you omit a trigger).
-- `on viewport` — fires when the block scrolls into view, ideal for below-the-fold content like reviews or related products.
-- `on interaction` — fires on click or keydown, perfect for a comments section nobody reads until they click "show comments."
-- `on hover` — prefetch-on-intent for things like a preview card.
-- `on timer(2s)` — fires after a fixed delay.
-- `when someCondition()` — a custom boolean expression, including a signal.
+The triggers cover the cases that actually come up:
 
-You can combine triggers, and you can also declare a `prefetch` trigger separately from the render trigger, so the chunk downloads on `hover` but only renders `on interaction`, hiding network latency behind user intent:
+- **`on idle`**: when the browser is idle. This is the default if you don't name a trigger.
+- **`on viewport`**: when the block scrolls into view. Ideal for content further down the page, like reviews or related products.
+- **`on interaction`**: on a click or key press. Perfect for a comments section nobody reads until they click "show comments".
+- **`on hover`**: start loading when the user shows intent, for things like a preview card.
+- **`on timer(2s)`**: after a fixed delay.
+- **`when someCondition()`**: your own boolean expression, which can be a signal.
+
+You can combine triggers. You can also set a separate **`prefetch`** trigger. Then the chunk downloads on hover, but only renders on interaction, hiding the download time behind the user's intent:
 
 ```typescript
 @defer (on interaction; prefetch on hover) {
@@ -61,9 +65,13 @@ You can combine triggers, and you can also declare a `prefetch` trigger separate
 }
 ```
 
-## Placeholder, Loading, and Error Are Not Optional Polish
+## Placeholder, loading and error aren't optional extras
 
-Each sub-block maps to a real UX state that used to require manual signal juggling: `@placeholder` is what renders before the trigger fires, `@loading` covers the fetch window (with `minimum` and `after` timing hints to avoid a flash of spinner on fast connections), and `@error` handles a failed chunk load. Something that previously meant wrapping a dynamic import in try/catch by hand.
+Each sub-block matches a real state that used to need manual signal juggling:
+
+- **`@placeholder`** shows before the trigger fires.
+- **`@loading`** covers the download. Its `minimum` and `after` timing options stop a spinner flashing on fast connections.
+- **`@error`** handles a chunk that fails to load. Before, that meant wrapping a dynamic import in try/catch by hand.
 
 ```typescript
 @defer (on viewport; prefetch on idle) {
@@ -73,17 +81,21 @@ Each sub-block maps to a real UX state that used to require manual signal juggli
 }
 ```
 
-The `minimum` on `@placeholder` prevents a skeleton from flickering in and out if the real content resolves almost instantly. A detail most hand-rolled lazy-loading implementations skip entirely.
+The `minimum` on `@placeholder` stops a skeleton flickering in and out when the real content arrives almost instantly. Most hand-written lazy loading skips that detail.
 
-## Where This Actually Moves the Needle
+## Where it makes a real difference
 
-The obvious win is initial bundle size on content-heavy pages: dashboards with widgets nobody scrolls to, product pages with reviews and Q&A sections below the fold, admin panels with rarely-used advanced settings. Less obvious: `@defer` also improves Largest Contentful Paint indirectly, because the main thread isn't parsing and evaluating JavaScript for components that aren't visible yet.
+The obvious win is a smaller first download on content-heavy pages:
 
-The failure mode to watch for is deferring something above the fold or something the user needs immediately. A `@defer (on interaction)` around a form's submit button, for instance, adds a chunk-load delay to an action the user is actively trying to complete. Treat `@defer` as a tool for content that is genuinely optional at first paint, not a default wrapper for anything that feels big.
+- dashboards with widgets nobody scrolls down to,
+- product pages with reviews and Q&A further down,
+- admin panels with rarely-used advanced settings.
 
-## A worked example
+A less obvious win: it also helps Largest Contentful Paint, because the main thread isn't busy parsing JavaScript for components that aren't visible yet.
 
-A below-fold comments widget:
+The mistake to avoid is deferring something at the top of the page, or something the user needs straight away. Putting `@defer (on interaction)` around a form's submit button, for example, adds a download delay to the very action the user is trying to complete. Use `@defer` for content that really is optional on first paint, not as a wrapper for anything that feels big.
+
+## An example: comments further down the page
 
 ```html
 @defer (on viewport) {
@@ -95,14 +107,22 @@ A below-fold comments widget:
 }
 ```
 
-The comments chunk is not in the initial bundle. Lighthouse shows a smaller JS payload. You add `prefetch on idle` for a widget that is likely needed. A test uses the defer fixture APIs to trigger the block without scrolling.
+The comments chunk isn't in the first bundle, and Lighthouse shows a smaller JavaScript payload. For a widget the user will probably need, add `prefetch on idle`. In tests, use the defer testing APIs to trigger the block without scrolling.
 
-## Failure modes
+## Common mistakes
 
-Deferring something in the LCP path. Placeholder that shifts layout (no reserved height). Error block that cannot retry. `on interaction` on a control that must be SEO-visible. Nested `@defer` waterfalls. Prefetching so eagerly you undo the savings.
+- Deferring something on the LCP path (the main content that loads first).
+- A placeholder that causes layout shift because it doesn't reserve the right height.
+- An error block with no way to retry.
+- Using `on interaction` for content that must be visible to search engines.
+- Nested `@defer` blocks loading one after another, in a waterfall.
+- Prefetching so eagerly that you undo the savings.
+- Assuming `@defer` splits out services provided in root. The chunk may still pull in a large shared vendor library.
 
-Assuming `@defer` code-splits services provided in root. The chunk may still pull a large shared vendor.
+## When not to use @defer
 
-## When this is the wrong tool
-
-Tiny pipes and icons do not need defer. Do not defer legal text that must be in the HTML for crawlers unless you SSR it. Route-level lazy loading is the first split; `@defer` is intra-route. If the component is always above the fold on mobile, viewport defer may never fire as you expect. A feature flag plus `ngIf` is simpler for kill-switches than defer.
+- Tiny pipes and icons don't need it.
+- Don't defer legal text that must be in the HTML for search engines, unless you server-render it.
+- Splitting at the route level comes first. `@defer` is for splitting *within* a route.
+- If a component is always at the top of the screen on mobile, `on viewport` may not behave the way you expect.
+- For a kill switch, a feature flag plus `@if` is simpler than `@defer`.

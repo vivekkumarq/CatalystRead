@@ -12,15 +12,21 @@ tags:
   - Performance
 ---
 
-Full hydration has always been the awkward part of Angular SSR. The server renders real HTML fast, but the client still has to walk the entire component tree, re-run change detection, and reattach every listener before the page actually responds to input. On a large dashboard that walk is expensive, and users end up staring at pixels that look interactive but aren't. Incremental hydration changes the shape of that work by tying rehydration to the same triggers that already drive deferred loading.
+Full hydration has always been the awkward part of Angular server-side rendering (SSR).
+
+The server renders real HTML quickly. But then the browser still has to walk the whole component tree, run change detection again, and reattach every event listener before the page actually responds. On a large dashboard, that walk is expensive. Users stare at a page that *looks* interactive but isn't yet.
+
+**Incremental hydration** changes this. It ties hydration to the same triggers that already drive `@defer` loading, so each part of the page becomes interactive only when it's needed.
 
 ## Why full hydration falls short
 
-`provideClientHydration()` alone gives you non-destructive hydration: Angular reuses the server-rendered DOM instead of tearing it down and re-rendering from scratch, which kills the layout flash you'd otherwise get. But it's still an all-or-nothing operation. Every component, including the pricing calculator nobody scrolls to, gets hydrated on load. That's wasted CPU on mobile devices where it matters most, and it directly inflates Total Blocking Time.
+`provideClientHydration()` on its own gives you **non-destructive hydration**. Angular reuses the DOM the server sent, instead of tearing it down and rendering again, so you avoid a layout flash.
 
-## Wiring up incremental hydration
+But it's still all or nothing. Every component gets hydrated on load, including the pricing calculator nobody scrolls down to. That wastes CPU on phones, where it matters most, and directly increases Total Blocking Time.
 
-Incremental hydration piggybacks on `@defer` blocks. Instead of a component hydrating eagerly, you tell Angular to hydrate it only when its defer trigger fires — `on viewport`, `on interaction`, `on idle`, or a timer.
+## Setting up incremental hydration
+
+Incremental hydration builds on `@defer` blocks. Instead of hydrating a component straight away, you tell Angular to hydrate it only when a trigger fires: `on viewport`, `on interaction`, `on idle` or a timer.
 
 ```typescript
 import { bootstrapApplication } from '@angular/platform-browser';
@@ -41,42 +47,65 @@ bootstrapApplication(AppComponent, {
 }
 ```
 
-The `hydrate on viewport` clause is the key addition. It's separate from the defer trigger itself, so you can render eagerly on the server but hydrate lazily on the client, or use different conditions for each. A footer widget might defer-load `on idle` but only hydrate `on interaction`, since nobody needs it to be clickable until they actually click it.
+The **`hydrate on viewport`** part is the key addition. It's separate from the defer trigger, so you can render on the server straight away but hydrate lazily in the browser, or use different conditions for each.
 
-## Serialization and skip hydration
+For example, a footer widget might load `on idle`, but only hydrate `on interaction`, because nobody needs it clickable until they actually click it.
 
-Not everything should participate. Third-party widgets that manipulate the DOM directly, or components wrapping non-Angular libraries like a charting canvas, will fight with Angular's hydration diffing. Mark those with `ngSkipHydration`:
+## Skipping hydration for DOM Angular doesn't control
+
+Not everything should take part. Third-party widgets that change the DOM directly, or components that wrap non-Angular libraries like a chart canvas, will fight with Angular's hydration. Mark those with `ngSkipHydration`:
 
 ```html
 <legacy-chart-widget ngSkipHydration />
 ```
 
-Angular then destroys and re-renders that subtree on the client instead of trying to reconcile it, which is exactly what you want for DOM the framework doesn't control.
+Angular then destroys and re-renders that part in the browser, instead of trying to match it up. That's exactly what you want for DOM the framework doesn't manage.
 
 ## Measuring the payoff
 
-The metric that moves is Interaction to Next Paint on initial load, not LCP: LCP is usually already fine with SSR since the paint happens server-side. Instrument with `PerformanceObserver` on `event` entries, or just watch the Angular DevTools hydration overlay, which flags mismatched nodes in red. Mismatches are the real risk here: if server and client render different content for the same node. A `Date.now()` call inside a template, or content behind an `isPlatformBrowser` check: hydration falls back to full re-render for that subtree and you lose the benefit entirely. Keep template output deterministic between server and client, push browser-only logic into `afterNextRender`, and incremental hydration stays cheap instead of becoming a silent tax you never notice until a profiler shows it.
+The metric that improves is **Interaction to Next Paint** during the initial load, not LCP. LCP is usually already good with SSR, because the server does the painting.
 
-## A worked example
+Measure it with a `PerformanceObserver` on `event` entries, or watch the Angular DevTools hydration overlay, which marks mismatched nodes in red.
 
-SSR emits HTML for the article. Hydration is deferred for comments `@defer` until viewport. The article body hydrates immediately so links work. You enable incremental hydration so untouched regions stay server HTML. A mismatch test fails CI if a `Date.now()` in the template differs server vs client. You move it to `afterNextRender`.
+**Mismatches are the real risk.** If the server and browser render different content for the same node, hydration falls back to a full re-render for that part, and you lose the benefit entirely. Common causes:
 
-Transfer state for the article JSON so the client does not refetch on boot.
+- a `Date.now()` call in a template,
+- content behind an `isPlatformBrowser` check.
 
-## Failure modes
+Keep template output identical on server and browser, and move browser-only logic into `afterNextRender`. Then incremental hydration stays cheap, instead of becoming a hidden cost you only notice in a profiler.
 
-Invalid HTML that breaks hydration. `Math.random()` in templates. Browser-only APIs in constructors. Hydrating a huge tree at once on mobile. Incremental hydration never firing because of a wrong trigger. Auth-only blocks that SSR as logged-out then hydrate as logged-in: flash and mismatch.
+## An example
 
-Caching SSR HTML that includes a user name for the wrong user.
+- SSR sends the article's HTML.
+- The comments section is in a `@defer` block that hydrates on viewport.
+- The article body hydrates immediately, so its links work.
+- With incremental hydration on, parts the user never touches stay as server HTML.
+- A CI test fails if a `Date.now()` in a template differs between server and browser. The fix is to move it into `afterNextRender`.
+- Transfer state carries the article JSON across, so the browser doesn't fetch it again on startup.
 
-## When this is the wrong tool
+## Common mistakes
 
-A behind-login app with no SEO need may skip SSR. Incremental hydration will not fix a 3 MB client bundle. Do not SSR canvas games. If the page is a single dashboard that is fully interactive immediately, full hydration is simpler. Static generation plus client islands may beat Angular SSR for a docs site. Skip SSR for internal admin tools.
+- Invalid HTML that breaks hydration.
+- `Math.random()` in templates.
+- Browser-only APIs called in constructors.
+- Hydrating a huge tree all at once on mobile.
+- A wrong trigger, so incremental hydration never fires.
+- Logged-in-only content that SSR renders as logged-out, then hydrates as logged-in, causing a flash and a mismatch.
+- **Caching personalized HTML.** SSR includes a user's cart, a CDN caches that page for everyone, and other users briefly see someone else's name.
+- **Deferring the one important button.** A payment widget with the submit button is deferred. Crawlers see it, but users on slow devices can't pay for several seconds.
+- A random UUID in a template that wipes out a node and undoes the hydration savings.
 
-## A worked failure mode
+The root mistakes are caching and defer choices that ignore personalization and interaction. Cache only public page shells, hydrate critical actions straight away, and keep SSR output deterministic.
 
-SSR HTML includes a personalized cart. The CDN caches that HTML for everyone; after hydration, users flash another user's name until client fetch completes. Incremental hydration defers a payment widget that contains the submit button; crawlers see it, users on slow devices cannot pay for seconds. A mismatch on a random UUID in the template blows away the node and undoes hydration savings. The failure is caching and defer choices that ignore personalization and interaction. Cache public shells, hydrate critical actions eagerly, and keep SSR output deterministic.
+## When SSR or incremental hydration is the wrong tool
 
-SSR is the wrong tool for an authenticated app that is entirely behind login and has no SEO need, if you are not chasing first paint. Incremental hydration is the wrong tool if the deferred island is the only CTA. Do not SSR a page that immediately redirects. Use SSR for public, cacheable shells and hydrate what users must touch first.
+- An app that's entirely behind a login, with no SEO needs, may skip SSR, unless you're chasing first paint.
+- Incremental hydration won't fix a 3 MB client bundle.
+- Don't server-render canvas games.
+- If a page is one dashboard that must be fully interactive immediately, full hydration is simpler.
+- For a docs site, static generation plus client "islands" may beat Angular SSR.
+- Skip SSR for internal admin tools.
+- Don't use incremental hydration if the deferred part is the page's only call to action.
+- Don't server-render a page that immediately redirects.
 
-When this pattern is stretched past its assumptions, the first outage looks like a mysterious performance cliff instead of a design limit. "Server-Side Rendering and Incremental Hydration in Angular" fails that way when traffic mix, data shape, or team skill does not match the blog that sold the approach. Keep a kill switch: feature flag, smaller blast radius, or an older path that still works. Measure the thing the idea claims to improve, not a vanity graph. If you cannot name a workload where you would refuse to use it, you have not finished the design.
+Use SSR for public, cacheable page shells, and hydrate first whatever users must touch first.

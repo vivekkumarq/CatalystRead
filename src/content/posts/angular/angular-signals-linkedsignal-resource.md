@@ -18,11 +18,16 @@ sources:
     url: "https://angular.dev/guide/signals/resource"
 ---
 
-Angular signals started as `signal`, `computed`, and `effect`. **`linkedSignal`** fills a hole: state that is **mostly derived** from a source but can be **overridden** locally (a selected id that resets when the list identity changes, a pagination index that should clamp when the page size changes). **`resource`** (and `rxResource`) models async: you give a request function tied to signals, you get `value`, `status`, `error`, and reload, without stuffing `subscribe` into constructors.
+Angular signals started with three functions: `signal`, `computed` and `effect`. Two newer APIs fill real gaps.
 
-## linkedSignal is not a writable computed
+- **`linkedSignal`** is for state that's **mostly worked out from a source**, but can be **overridden locally**. Examples: a selected ID that resets when the list changes, or a page number that should clamp when the page size changes.
+- **`resource`** (and `rxResource`) handles **async data**. You give it a request function tied to signals, and you get back `value`, `status`, `error` and a way to reload, without stuffing `subscribe` calls into constructors.
 
-`computed` is read-only. If you tried to keep a `selectedId` in sync with `items()` by effect-writing another signal, you raced. `linkedSignal` takes a computation that produces the next value when sources change, and still exposes `set`/`update` for user edits.
+## linkedSignal isn't a writable computed
+
+`computed` is read-only. If you tried to keep a `selectedId` in sync with `items()` by having an effect write to another signal, you created a race.
+
+`linkedSignal` takes a computation that produces the next value whenever its source changes, but still gives you `set` and `update` for when the user picks something:
 
 ```ts
 const items = signal<Item[]>([]);
@@ -32,9 +37,17 @@ const selected = linkedSignal({
 });
 ```
 
-Use it for UI selection, form drafts that reset on entity change, and "default but overridable" feature flags in a session. Do not use it as a global store for server data; that is `resource` or a proper cache.
+Here, when the list changes, the selection stays on the same item if it still exists, and otherwise falls back to the first one.
 
-## resource is async as signals
+Good uses:
+
+- selection in the UI,
+- form drafts that reset when you switch to a different record,
+- feature flags in a session that have a default but can be overridden.
+
+Don't use it as a global store for server data. That's what `resource`, or a proper cache, is for.
+
+## resource: async data as signals
 
 ```ts
 const id = signal('42');
@@ -44,12 +57,23 @@ const user = resource({
 });
 ```
 
-Template: `user.value()`, `user.isLoading()`. Abort and race handling belong in the loader (`AbortSignal` is passed in recent APIs: read your version). `rxResource` wraps Observables for HTTP you already have.
+The template reads `user.value()` and `user.isLoading()`.
 
-Waterfalls: a resource that depends on another resource's value will chain. For parallel, don't nest requests in series without need. Errors: show them; silent `undefined` is how you ship empty screens.
+- **Aborting and races** are handled in the loader. Recent versions pass an `AbortSignal` in. Check your version.
+- **`rxResource`** wraps Observables, for HTTP code you already have.
+- **Waterfalls:** a resource that depends on another resource's value will wait for it, so they run one after another. Don't chain requests unless you really need to.
+- **Errors:** show them. A silent `undefined` is how you ship empty screens.
 
-## With the rest of Angular
+## How they fit with the rest of Angular
 
-Signals work with `OnPush` and zoneless. `resource` does not replace TanStack Query for infinite cache graphs; it replaces the `ngOnInit` subscribe boilerplate for page-local data. `linkedSignal` plus `resource` covers a surprising amount of CRUD screens.
+Signals work with `OnPush` and with zoneless apps.
 
-Read the Angular.dev pages for your exact version (these APIs moved through experimental). Then delete an effect that only existed to copy `computed` into a writable signal. That effect was the smell `linkedSignal` was specified to remove.
+`resource` doesn't replace TanStack Query for large, interconnected caches. What it replaces is the `ngOnInit` subscribe boilerplate for data that belongs to one page.
+
+`linkedSignal` and `resource` together cover a surprising number of create/read/update/delete screens.
+
+## Getting started
+
+Read the Angular.dev pages for your exact version, because these APIs changed while they were experimental. In newer versions, `request` is called `params`.
+
+Then delete an effect whose only job was copying a `computed` into a writable signal. That effect was exactly the smell `linkedSignal` was designed to remove.

@@ -12,11 +12,15 @@ tags:
   - Code Splitting
 ---
 
-Lazy loading routes is the easy win: split each feature into its own chunk, load it on navigation, and your initial bundle shrinks dramatically. The harder problem is the gap it creates: the user clicks a link and now waits on a network request that didn't need to happen at that exact moment. Preloading strategies close that gap by fetching chunks ahead of navigation, during idle time the browser would otherwise waste.
+Lazy loading routes is the easy win. Split each feature into its own chunk, load it when the user navigates there, and your first download shrinks dramatically.
 
-## Lazy loading as the baseline
+The harder problem is the gap it creates. Now when the user clicks a link, they wait for a network request that didn't need to happen at that exact moment.
 
-Standalone routing makes this a one-line change per route, using dynamic `import()`:
+**Preloading strategies** close that gap. They fetch chunks *before* navigation, during idle time the browser would otherwise waste.
+
+## Lazy loading as the starting point
+
+With standalone routing, it's one line per route, using a dynamic `import()`:
 
 ```typescript
 export const routes: Routes = [
@@ -31,21 +35,23 @@ export const routes: Routes = [
 ];
 ```
 
-Each `loadComponent` or `loadChildren` target becomes its own chunk at build time. That's necessary but not sufficient, without a preloading strategy, every one of those chunks only starts downloading the instant the user navigates to it.
+Each `loadComponent` or `loadChildren` target becomes its own chunk at build time. That's needed, but it isn't enough. Without a preloading strategy, each chunk only starts downloading the moment the user navigates to it.
 
-## PreloadAllModules and its limits
+## PreloadAllModules, and where it falls short
 
-The built-in `PreloadAllModules` strategy preloads every lazy route in the background right after the app boots:
+The built-in `PreloadAllModules` strategy downloads every lazy route in the background, right after the app starts:
 
 ```typescript
 provideRouter(routes, withPreloading(PreloadAllModules));
 ```
 
-This is fine for small-to-medium apps where the total lazy payload is modest. It falls apart for large apps with dozens of feature modules, because you end up downloading code for routes the current user session will never visit. An admin panel preloaded for a user who's never seen the admin link, competing for bandwidth with the chunk they actually need next.
+That's fine for small and medium apps, where the lazy code adds up to a modest amount.
 
-## Custom strategies based on route data
+It falls apart in large apps with dozens of features. You end up downloading code for routes this user will never visit. Picture an admin panel being preloaded for a user who's never even seen the admin link, competing for bandwidth with the chunk they actually need next.
 
-A custom `PreloadingStrategy` lets you opt routes in selectively via route data, which is the pattern that scales:
+## A custom strategy based on route data
+
+A custom `PreloadingStrategy` lets you opt routes in one by one, through route data. This is the pattern that scales:
 
 ```typescript
 @Injectable({ providedIn: 'root' })
@@ -64,11 +70,14 @@ export class SelectivePreloadStrategy implements PreloadingStrategy {
 }
 ```
 
-This gives product-level control: mark the two or three routes users hit most often as `preload: true`, and leave rare paths (settings, an admin section, a rarely used export flow) to load on demand.
+Now the product team is in control. Mark the two or three routes users visit most with `preload: true`, and leave rare paths (settings, an admin section, a rarely used export) to load on demand.
 
-## Going further: network-aware and idle-time preloading
+## Going further: network-aware, idle-time preloading
 
-You can layer the Network Information API into the strategy to skip preloading on `save-data` or slow connections, and use `requestIdleCallback` so preload requests never compete with the main thread during active interaction:
+You can make the strategy smarter:
+
+- Use the **Network Information API** to skip preloading when the user has turned on data saving, or is on a slow connection.
+- Use **`requestIdleCallback`**, so preloading never competes with the main thread while the user is interacting.
 
 ```typescript
 preload(route: Route, load: () => Observable<unknown>): Observable<unknown> {
@@ -82,28 +91,38 @@ preload(route: Route, load: () => Observable<unknown>): Observable<unknown> {
 }
 ```
 
-## Pairing with @defer for sub-route granularity
+## Pairing with @defer for finer control
 
-Route-level splitting handles navigation boundaries, but a single route can still ship a heavy component that isn't needed on first paint. A chart library behind a tab, for instance. `@defer` blocks split further within a route, so the two mechanisms aren't competing; router preloading gets the next screen's shell ready, and `@defer` trims what's inside it until it's actually visible or interacted with.
+Route-level splitting handles the boundaries between pages. But one route can still contain a heavy component that isn't needed on first paint, like a chart library behind a tab.
 
-## A worked example
+`@defer` blocks split code further *within* a route, so the two tools don't compete. Router preloading gets the next screen's shell ready, and `@defer` holds back what's inside it until it's actually visible or used.
 
-`loadChildren` on `/admin` and `/shop`. Preload strategy: `PreloadAllModules` on desktop broadband, custom strategy that preloads only routes with `data: { preload: true }` after `requestIdleCallback`. You measure the main bundle minus admin charts. A slow 3G test shows shop JS loading after first paint, not in the critical path.
+## An example
 
-`canMatch` prevents preloading admin for users who cannot match the route.
+- `/admin` and `/shop` both use `loadChildren`.
+- On desktop broadband, the app uses `PreloadAllModules`. Otherwise, a custom strategy preloads only routes with `data: { preload: true }`, after `requestIdleCallback`.
+- You measure the main bundle without the admin charts.
+- On a slow 3G test, the shop's JavaScript loads *after* first paint, not on the critical path.
+- A `canMatch` guard stops the admin chunk being preloaded for users who aren't allowed in.
 
-## Failure modes
+## Common mistakes
 
-PreloadAll on a 40-route app on mobile data. Circular lazy modules. Sharing a giant `SharedModule` that pulls all of admin into shop. Preloading before auth is known. Service workers caching the wrong chunk hashes after deploy: users get old preloads.
+- **Preloading everything** in a 40-route app on mobile data. On a 3G phone, the first page ends up competing with downloads of admin charts the user will never open.
+- **Circular lazy modules.**
+- **One giant `SharedModule`** that drags all of admin into the shop bundle.
+- **Preloading before you know who the user is.**
+- **Stale chunks after a deploy.** A cached `index.html` or service worker points at old chunk hashes, so users get the wrong code or 404s. Cache-bust your chunks.
+- **A strategy copied from a blog** that checks `route.data.preload`, but nobody set it, or a default of `true` makes everything preload in production.
+- **`loadComponent` with no loading UI**, so navigation feels broken.
 
-`loadComponent` without a loading UI so navigation feels broken.
+The root mistake is preloading without a budget, and without cache rules for hashed files. Preload the *next likely* route, measure LCP, and cache-bust chunks.
 
-## When this is the wrong tool
+## When this isn't worth it
 
-A five-screen app does not need a custom preloader. Do not split every component into a route to "micro-frontend" a monolith. Prefetch via Speculation Rules on the next URL may beat Angular preloading for content sites. If the bottleneck is an API, splitting JS will not help. Eager-load the above-the-fold route; splitting it is the wrong split.
-
-## A worked failure mode
-
-`PreloadAllModules` is enabled on a large app. On a 3G phone the first page competes with eager downloads of admin charts the user will never open. A custom preload strategy was copied from a blog and preloads based on `route.data.preload` that nobody set, so nothing preloads in staging and everything preloads in prod because of a default true. Users also see a flash of the wrong lazy chunk after a deploy because the index.html is cached and chunks 404. The failure is preloading without a budget and without cache rules for hashed files. Preload the next likely route, measure LCP, and cache-bust chunks.
-
-Preload-all is the wrong tool for huge authenticated apps and for users who pay for bytes. Do not lazy-split a 3kb utility. Do not code-split so finely that you pay for 30 waterfalls. Eager-load the landing path; split the rest. Skip fancy strategies until the network panel shows a real contention problem.
+- A five-screen app doesn't need a custom preloader.
+- Don't turn every component into a route to "micro-frontend" a monolith.
+- For content sites, Speculation Rules prefetching the next URL may beat Angular preloading.
+- If the real bottleneck is an API, splitting JavaScript won't help.
+- Load the first, above-the-fold route eagerly. Splitting *that* one is the wrong split.
+- Don't lazy-split a 3 KB utility, or split so finely that you pay for 30 waterfalls.
+- Skip fancy strategies until the network panel shows a real contention problem.
