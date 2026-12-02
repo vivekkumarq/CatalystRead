@@ -18,34 +18,52 @@ sources:
     url: "https://www.typescriptlang.org/docs/handbook/release-notes/typescript-3-4.html#const-assertions"
 ---
 
-TypeScript **enums** emit JavaScript (unless `const enum`, which inlines and breaks `isolatedModules` unless preserved). A **string union** (`'idle' | 'ready'`) erases completely. For an application, this is taste. For a **library**, it is bundle size, speed of compilation, and whether consumers on Babel can import your enum object.
+A TypeScript **enum** creates real JavaScript code when compiled. The exception is `const enum`, which is inlined, but that breaks `isolatedModules` unless you preserve it. A **string union**, like `'idle' | 'ready'`, disappears completely when compiled.
 
-## Unions for closed string sets
+In your own application, choosing between them is mostly taste. In a **library**, it affects bundle size, how fast things compile, and whether people using Babel can import your enum at all.
+
+## Use unions for a fixed set of strings
 
 ```ts
 export type Status = 'idle' | 'loading' | 'error';
 export const STATUSES = ['idle', 'loading', 'error'] as const;
 ```
 
-Consumers get autocomplete. You can iterate `STATUSES`. No reverse mapping. No `Status.Idle` object at runtime unless you add the array. This tree-shakes. `isolatedModules` is happy.
+What you get:
 
-Numeric enums with reverse mappings (`Color[0] === 'Red'`) are the worst emit: an IIFE object. They also compare loosely with numbers from APIs. Prefer union of numbers only if you must, or a const object:
+- Users get autocomplete.
+- You can loop over `STATUSES` at runtime if you need to.
+- There's no reverse mapping, and no `Status.Idle` object at runtime unless you add the array.
+- Unused code can be removed by the bundler (tree-shaking).
+- `isolatedModules` is happy.
+
+**Numeric enums** with reverse mappings (where `Color[0] === 'Red'`) compile to the worst output: an object built inside an immediately-invoked function. They also compare loosely with numbers coming from APIs.
+
+If you need numbers, use a union of numbers, or a `const` object:
 
 ```ts
 export const Color = { Red: 0, Blue: 1 } as const;
 export type Color = (typeof Color)[keyof typeof Color];
 ```
 
-That is the "enum pattern" without the syntax.
+That gives you the enum pattern without the enum syntax.
 
-## When an enum is honest
+## When an enum is the honest choice
 
-You need a runtime object and you control the TS compiler flags of all consumers. Even then, **string enums** (`enum E { A = 'A' }`) are clearer than numeric. `const enum` requires `preserveConstEnums` or you will break isolated transpilation. Many libraries forbid them.
+An enum makes sense when you really need a runtime object *and* you control the compiler settings of everyone who uses it. Even then:
 
-Don't use enums as bitflags unless you document it; unions of numbers won't bitwise-or as nicely, which is a rare real need.
+- **String enums** (`enum E { A = 'A' }`) are clearer than numeric ones.
+- **`const enum`** needs `preserveConstEnums`, or it breaks tools that compile one file at a time. Many libraries ban it.
+- **Bit flags**: don't use enums as bit flags unless you document it. Unions of numbers don't combine with bitwise OR as neatly, but that's rarely a real need.
 
-## .d.ts surface
+## What users see in your .d.ts
 
-If you export an enum, consumers see a runtime export. Semver: adding a union member is a breaking change for exhaustiveness; adding an enum member is too. Document exhaustiveness. `const` objects plus `satisfies Record<string, …>` (in apps) keep a single source.
+If you export an enum, users see a runtime export.
 
-Read the handbook's enum pitfalls (especially `const enum` and isolatedModules). Then look at your library's `dist`. If an IIFE enum is in the chunk for two string constants, you paid for syntax. Replace it with a union and a const array. The `.d.ts` will be smaller and the bundler will thank you.
+Think about versioning too. Adding a new member to a union breaks any user code that handles every case exhaustively. Adding a member to an enum does the same. Document this.
+
+In apps, a `const` object plus `satisfies Record<string, …>` keeps a single source of truth.
+
+## Getting started
+
+Read the TypeScript handbook's section on enum pitfalls, especially `const enum` and `isolatedModules`. Then look in your library's `dist` folder. If there's a whole enum object in the bundle just for two string constants, you paid for syntax. Replace it with a union and a `const` array. The `.d.ts` will be smaller and your bundler will thank you.

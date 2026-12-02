@@ -12,11 +12,13 @@ tags:
   - Frontend Engineering
 ---
 
-Most state bugs I've debugged in production came from state shapes that allowed combinations that should never have existed. `isLoading: true` and `data: [...]` set at the same time. `error` populated while `isSuccess` is also `true`. Nobody wrote that state on purpose. The type system just let it happen, and eventually some code path produced it. Discriminated unions fix this at the type level, not the review-checklist level.
+Most state bugs I've debugged in production came from state shapes that allowed combinations that should never exist: `isLoading: true` and `data: [...]` at the same time, or `error` filled in while `isSuccess` is also `true`.
 
-## The boolean-soup problem
+Nobody wrote that state on purpose. The type system simply allowed it, and sooner or later some code path produced it. **Discriminated unions** fix this in the types themselves, instead of relying on a code review checklist.
 
-A typical first pass at async state looks like this:
+## The "boolean soup" problem
+
+A typical first attempt at describing a request's state looks like this:
 
 ```typescript
 interface RequestState<T> {
@@ -27,11 +29,11 @@ interface RequestState<T> {
 }
 ```
 
-Nothing here prevents `{ isLoading: true, isError: true, data: someData, error: null }`. That's four independent fields describing what should be one mutually exclusive state, and the number of technically-valid-but-nonsensical combinations grows fast as you add fields. Every consumer of this state has to defensively check combinations that shouldn't exist.
+Nothing stops `{ isLoading: true, isError: true, data: someData, error: null }`. There are four independent fields describing what should be one state out of a few, and the number of "valid but nonsense" combinations grows quickly as you add fields. Every piece of code that uses this state has to defensively check for combinations that shouldn't exist.
 
-## Modeling it as a union instead
+## Model it as a union instead
 
-A discriminated union uses a single literal field, the "tag" or "discriminant", to say which variant you're in, and each variant only carries the fields relevant to it.
+A discriminated union uses one literal field, called the **tag** or **discriminant**, to say which state you're in. Each state carries only the fields that make sense for it.
 
 ```typescript
 type RequestState<T> =
@@ -54,11 +56,13 @@ function render<T>(state: RequestState<T>) {
 }
 ```
 
-Inside the `"success"` branch, `state.data` is guaranteed to exist because TypeScript narrows the union based on the `status` check. You never write `state.data!` or a null guard you're not sure is load-bearing. The type system is doing the defensive programming for you.
+Inside the `"success"` branch, `state.data` is guaranteed to exist. TypeScript **narrows** the union based on the `status` check. You never need `state.data!`, or a null check you aren't sure is needed. The type system does the defensive programming for you.
 
-## Exhaustiveness checking catches the forgotten case
+## Exhaustiveness checking catches the case you forgot
 
-The real payoff shows up when you add a new variant later: say a `"canceled"` status for aborted requests. Without exhaustiveness checking, it's easy to forget to handle it somewhere in a large codebase. Assign the unhandled case to `never` in a default branch, and the compiler tells you exactly where you missed it:
+The real payoff comes when you add a new state later, say `"canceled"` for aborted requests. In a large codebase, it's easy to forget to handle it somewhere.
+
+Assign the unhandled value to `never` in a `default` branch, and the compiler tells you exactly where you missed it:
 
 ```typescript
 function label(state: RequestState<unknown>): string {
@@ -75,11 +79,11 @@ function label(state: RequestState<unknown>): string {
 }
 ```
 
-Add `"canceled"` to the union and forget to handle it here, and `state` in the default branch is no longer assignable to `never` — you get a compile error at the exact spot that needs updating, instead of a runtime `undefined` falling through.
+If you add `"canceled"` to the union and forget to handle it here, `state` in the default branch can no longer be assigned to `never`. You get a compile error at exactly the spot that needs updating, instead of an `undefined` slipping through at runtime.
 
-## The same pattern applies to reducers
+## Reducers work the same way
 
-Redux-style reducers and `useReducer` are just discriminated unions on the action side. Give every action a literal `type` field and a payload shape specific to that action, and the reducer's switch statement gets the same narrowing and exhaustiveness benefits:
+Redux-style reducers and React's `useReducer` are just discriminated unions on the action side. Give each action a literal `type` field and its own payload shape, and the reducer's `switch` gets the same narrowing and exhaustiveness checks:
 
 ```typescript
 type CartAction =
@@ -88,28 +92,38 @@ type CartAction =
   | { type: "clear" };
 ```
 
-You can't accidentally read `action.itemId` on a `"clear"` action. It doesn't type-check. That's not a linting convention; it's structurally impossible, which is exactly the property you want from state that other people will maintain after you.
+You can't accidentally read `action.itemId` on a `"clear"` action. It won't type-check. That isn't a lint rule people can ignore. It's structurally impossible, which is exactly what you want from state other people will maintain after you.
 
-## A worked example
+## A shorter example
 
-`type Remote<T> = { status: 'idle' } | { status: 'loading' } | { status: 'ok'; data: T } | { status: 'err'; error: string }`. A switch on `status` makes `data` available only in `'ok'`. You reject `{ loading: boolean; data?: T; error?: string }` because `loading && data` states exist.
+```typescript
+type Remote<T> =
+  | { status: 'idle' }
+  | { status: 'loading' }
+  | { status: 'ok'; data: T }
+  | { status: 'err'; error: string }
+```
 
-Redux/useReducer actions use the same discriminant: `{ type: 'loaded'; payload: T }`.
+A `switch` on `status` makes `data` available only in the `'ok'` branch. Compare `{ loading: boolean; data?: T; error?: string }`, which allows `loading` and `data` together.
 
-## Failure modes
+## Common mistakes
 
-Optional discriminant. Two fields as fake discriminant (`success` boolean plus `error`). Forgetting `never` in default to catch unhandled variants. Nested unions without a tag. Serializing to JSON and losing the tag name (`kind` vs `status` mismatch across services).
+- **An optional discriminant.** If the tag can be missing, TypeScript can't narrow on it.
+- **Two fields pretending to be a tag**, like a `success` boolean plus an `error` field.
+- **A union with no real tag.** Every field stays optional everywhere, so you get none of the benefits.
+- **A `default` branch that silently swallows new states**, instead of the `never` check above or `satisfies never`.
+- **Nested unions without their own tag.**
+- **Different tag names across services**, like `kind` in one and `status` in another, so the tag gets lost in JSON.
+- **Using `as` to cast to the happy state.**
 
-`as` casts to the happy variant.
+The fix: a required tag, a `never` check instead of a catch-all default, and one object shape per state.
 
-## When this is the wrong tool
+## When not to use them
 
-A single boolean is enough for a checkbox. Classes with methods can be better when behavior varies more than data. Do not union 40 API error codes if a single `AppError` with a code field is enough, unless you need exhaustive UI. Zod discriminated unions at the boundary; interior can use the TS union. If state is a dense grid of flags, a state machine library may be clearer than ad-hoc unions.
+- A single boolean is enough for a checkbox.
+- Classes with methods can be better when behaviour differs more than the data does.
+- Don't make a union of 40 API error codes if one `AppError` with a `code` field would do, unless you really need the UI to handle each one.
+- Use zod's discriminated unions to validate data at the boundary, and the TypeScript union inside your code.
+- If your state is really a big grid of flags or dozens of states, a state machine library may be clearer.
 
-## A worked failure mode
-
-A union is `{type, ...optional fields}` without a discriminant that TypeScript can narrow; fields are still optional everywhere. A new state is added and a switch has a default that swallows it. The failure is a fake union. Required discriminant, no default or `satisfies never`, and one object per state.
-
-Discriminated unions are the wrong tool for a boolean. Do not union 40 states you could make a state machine library for. Use them for a handful of mutually exclusive shapes.
-
-A worked anti-pattern: the team ships the architecture, then staffs it like a toy. "Discriminated Unions for Modeling State You Can Actually Trust" needs boring operations: backups, timeouts, ownership, and a budget for the tax the idea always charges (compaction, replay, dual writes, extra latency, extra types). Unstaffed taxes come due at 2am. Put the tax in the design doc's cost section. If leadership wants the benefit without the tax, the honest answer is a smaller idea, not a heroic on-call rotation.
+Use discriminated unions for a handful of states that can never overlap.

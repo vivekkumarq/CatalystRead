@@ -12,11 +12,13 @@ tags:
   - Type Safety
 ---
 
-TypeScript's control flow analysis is doing more work than most people give it credit for. It's not just matching `typeof x === "string"` against a type. It's tracking assignments, early returns, and branches through your actual control flow to figure out, at every point in a function, exactly what a variable could be. Understanding how far that tracking goes, and where it stops, saves you from both unnecessary type assertions and narrowing bugs that only show up at runtime.
+TypeScript's **control flow analysis** does more work than most people realize. It doesn't just match `typeof x === "string"` against a type. It follows assignments, early returns and branches through your actual code, to work out exactly what a variable could be at every point in a function.
+
+Making a type more specific like this is called **narrowing**. Knowing how far it reaches, and where it stops, saves you from unnecessary type assertions, and from narrowing bugs that only show up at runtime.
 
 ## The guards you already use
 
-`typeof` and `instanceof` are the two most common narrowing guards, and they work because TypeScript special-cases them in its analysis:
+`typeof` and `instanceof` are the two most common narrowing checks, and TypeScript understands both:
 
 ```typescript
 function formatId(id: string | number) {
@@ -39,7 +41,7 @@ function handle(error: Error | HttpError) {
 
 ## Discriminated unions narrow the whole object
 
-Once a type is a union of object shapes with a shared literal tag, checking that one field narrows every field on the object:
+When a type is a union of object shapes that share a literal "tag" field, checking that one field narrows the whole object:
 
 ```typescript
 type Result =
@@ -54,11 +56,11 @@ function render(result: Result) {
 }
 ```
 
-This is worth designing types around deliberately. It's the reason discriminated unions beat a flat object with optional fields for anything state-shaped.
+It's worth designing your types around this on purpose. It's why discriminated unions beat a flat object full of optional fields for anything that describes state.
 
 ## Writing your own guards
 
-When the built-in guards don't cover a check, a type predicate function lets you teach the compiler your own narrowing logic:
+When the built-in checks don't cover what you need, a **type predicate** function teaches the compiler your own rule. The return type `user is Admin` tells TypeScript what a `true` result means:
 
 ```typescript
 interface Admin { role: "admin"; permissions: string[] }
@@ -75,7 +77,7 @@ function grant(user: Admin | Member) {
 }
 ```
 
-Assertion functions do the same thing but for the "throw if not this type" pattern, which is common in validation code:
+**Assertion functions** do the same for the "throw if it's not this type" pattern, which is common in validation code. After the call, TypeScript treats the value as narrowed, with no `if` needed:
 
 ```typescript
 function assertIsAdmin(user: Admin | Member): asserts user is Admin {
@@ -88,7 +90,7 @@ function grantAdmin(user: Admin | Member) {
 }
 ```
 
-The `in` operator works as a lighter-weight guard when you just need to check a property exists, without a full type predicate function:
+The `in` operator is a lighter option when you just need to check that a property exists:
 
 ```typescript
 function speak(pet: { bark(): void } | { meow(): void }) {
@@ -102,7 +104,7 @@ function speak(pet: { bark(): void } | { meow(): void }) {
 
 ## Where narrowing quietly disappears
 
-Narrowing is tied to control flow, which means it doesn't survive a closure boundary. TypeScript can't prove a captured variable wasn't reassigned by the time an async callback runs:
+Narrowing follows the flow of your code, so it doesn't carry into a closure. TypeScript can't prove that a captured variable wasn't changed by the time an async callback runs:
 
 ```typescript
 function process(value: string | null) {
@@ -113,9 +115,9 @@ function process(value: string | null) {
 }
 ```
 
-The fix is usually to copy the narrowed value into a new `const` before the closure captures it, since a `const` can't be reassigned and TypeScript trusts that.
+The usual fix is to copy the narrowed value into a new `const` before the closure captures it. A `const` can't be reassigned, and TypeScript trusts that.
 
-The other common surprise is `.filter(Boolean)`, which looks like it should narrow `(T | null | undefined)[]` down to `T[]` but doesn't, because `Boolean` isn't typed as a predicate:
+The other common surprise is `.filter(Boolean)`. It looks like it should turn `(T | null | undefined)[]` into `T[]`, but it doesn't, because `Boolean` isn't typed as a type predicate:
 
 ```typescript
 const values: (string | null)[] = ["a", null, "b"];
@@ -124,20 +126,31 @@ const filtered = values.filter(Boolean); // still (string | null)[]
 const narrowed = values.filter((v): v is string => v !== null); // string[]
 ```
 
-Small difference, but it's the kind of thing that silently reintroduces a null check three call sites downstream.
+It's a small difference, but it's exactly the kind of thing that quietly brings back a null check three functions further down.
 
-## A worked example
+## Quick reference
 
-`if (typeof x === 'string')` narrows. `if (x != null)` drops `null | undefined`. A custom `isCat(x: Animal): x is Cat` uses a discriminant. After `throw` or `return`, the remainder is narrowed. `switch (event.type)` with `assertNever` in default.
+- `if (typeof x === 'string')` narrows to `string`.
+- `if (x != null)` removes both `null` and `undefined`.
+- A custom guard like `isCat(x: Animal): x is Cat` can check a tag field.
+- After a `throw` or `return`, the rest of the function is narrowed.
+- `switch (event.type)` with an `assertNever` call in the `default` branch catches unhandled cases.
+- For objects, prefer `'foo' in value` over `value && value.foo`, so TypeScript and the runtime agree.
 
-You rewrite `value && value.foo` to `'foo' in value` for objects so TS and runtime agree.
+## Common mistakes
 
-## Failure modes
+- **Narrowing lost after `await`.** If TypeScript can't prove the variable is unchanged (for example, because of aliases), the narrowing is dropped.
+- **Using `in` on primitives.** It only works on objects.
+- **Type guards that lie.** If your `isAdmin` returns `true` for the wrong value, TypeScript believes it anyway.
+- **`!` non-null assertions** that skip the check instead of doing it.
+- **A tag field that isn't a literal type**, so TypeScript can't narrow on it.
+- **Changing a union object** so its tag and its data no longer match.
+- **Closures that capture a narrowed variable** which is later reassigned.
 
-Narrowing lost after an awaited call if TS cannot prove the variable is unchanged (aliases). `in` operator on primitives. User-defined type guards that lie. `!` non-null assertions. Discriminant not a literal. Mutating a union object so the tag and payload disagree.
+## When narrowing isn't the answer
 
-Closures capturing a narrowed variable that later assigns (TS may or may not track).
-
-## When this is the wrong tool
-
-Zod parse at the boundary beats a pile of `typeof` in the core. Do not write 12 guards for a JSON blob: parse once. Narrowing cannot fix `any`. If you need runtime exhaustive checks in JS without TS, use a map of handlers. `as` is not narrowing. For DOM, `instanceof HTMLElement` is the right guard, not `tagName` string compares you forget to maintain.
+- Parsing with zod at the boundary beats a pile of `typeof` checks deep in your code. Don't write 12 guards for one JSON blob. Parse it once.
+- Narrowing can't fix `any`.
+- In plain JavaScript without TypeScript, a map of handlers gives you exhaustive handling at runtime.
+- `as` is not narrowing. It just tells the compiler to trust you.
+- For DOM elements, `instanceof HTMLElement` is the right check, not comparing `tagName` strings that you'll forget to maintain.

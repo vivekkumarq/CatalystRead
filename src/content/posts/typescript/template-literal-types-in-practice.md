@@ -12,11 +12,11 @@ tags:
   - Frontend Engineering
 ---
 
-Template literal types look like a party trick the first time you see them (string interpolation, but at the type level) until you hit the specific problem they solve: types that are strings, but not *any* string. An event name, a CSS custom property, a route path. These are all strings with structure, and template literal types let the compiler enforce that structure instead of trusting a comment.
+Template literal types look like a party trick at first: string interpolation, but for types. Then you hit the problem they solve. Some types are strings, but not *any* string. An event name, a CSS custom property, a route path: these are all strings with a structure. Template literal types let the compiler enforce that structure, instead of trusting a comment.
 
 ## Typed event names
 
-A common pattern is deriving a set of DOM-style event names from a base list:
+A common pattern is building a set of event handler names from a base list:
 
 ```typescript
 type BaseEvent = "click" | "focus" | "blur";
@@ -29,11 +29,11 @@ on("click", () => {});   // fine
 on("clic", () => {});    // error — not in the union
 ```
 
-This is more valuable than it looks in a component library: instead of maintaining `onClick`, `onFocus`, `onBlur` as three separately-typed, hand-written props, you derive the prop names from one source list and they can't drift apart.
+This is more useful than it looks in a component library. Instead of writing `onClick`, `onFocus` and `onBlur` as three separate hand-typed props, you build the names from one source list, so they can never drift apart.
 
-## Extracting parts of a string with infer
+## Pulling parts out of a string with infer
 
-Combined with conditional types, template literals can pull structured pieces out of a string type. The same way `infer` pulls a type out of `Promise<T>`:
+Combined with conditional types, template literals can pull named pieces out of a string type, the same way `infer` pulls the type out of a `Promise<T>`:
 
 ```typescript
 type ExtractRouteParams<T extends string> =
@@ -47,11 +47,11 @@ type Params = ExtractRouteParams<"/users/:userId/posts/:postId">;
 // { userId: string; postId: string }
 ```
 
-That's a real pattern lifted from typed-router libraries: define the route as a plain string, and the params object is derived from it. No separate params type to keep in sync by hand.
+This is a real pattern from typed router libraries. You write the route as a plain string, and the type of its parameters is worked out from it. There's no separate parameters type to keep in sync by hand.
 
 ## Type-safe object paths
 
-The other place this earns its keep is dotted-path access. The kind of string you'd pass to a form library or a `get(obj, "user.address.city")` helper:
+The other place these pay off is dotted paths, the kind of string you pass to a form library or a helper like `get(obj, "user.address.city")`:
 
 ```typescript
 type PathsOf<T, Prefix extends string = ""> = {
@@ -72,32 +72,40 @@ getValue("user.address.city"); // valid
 getValue("user.zip");          // error — not a real path
 ```
 
-Typo a field name in a form binding and it's a compile error instead of a silently-`undefined` value in production.
+Now a typo in a form field name is a compile error, instead of a value that's silently `undefined` in production.
 
 ## Knowing when to stop
 
-The `PathsOf` type above is genuinely useful, but push it one level further (say, adding array index support or making it work with recursive, self-referencing types) and the error messages TypeScript produces become nearly unreadable walls of nested conditional expansion. That's the signal to back off. If a template literal type needs a comment explaining what it does, or if changing an unrelated part of the codebase suddenly makes `tsc` slow to a crawl on this file, a runtime validator checking the same constraint is often the better trade: weaker compile-time guarantees, but a type signature a teammate can actually read, and an error a user can actually understand.
+`PathsOf` above is genuinely useful. Push it one step further, say by adding array indexes or supporting types that refer to themselves, and TypeScript's error messages turn into unreadable walls of nested types. That's your signal to back off.
 
-## A worked example
+If a template literal type needs a comment to explain what it does, or if changing unrelated code suddenly makes `tsc` crawl on this file, a runtime check is often the better trade. You get weaker compile-time guarantees, but a type a teammate can actually read, and an error a user can actually understand.
 
-`type EventName = \`on${Capitalize<string>}\`` is too wide. Prefer `type CssVar = \`--${string}\`` for a lint-level check, or `type Route = \`/users/${string}/orders/${string}\`` for a handful of patterns. `as const` objects plus `keyof` beat parsing arbitrary strings. You extract `UserId` from `` `user:${string}` `` with `infer`.
+## Quick examples
 
-A test: `const x: `user:${string}` = 'user:12'` passes; `'12'` fails.
+- ``type EventName = `on${Capitalize<string>}` `` is too wide. It accepts any capitalized word.
+- ``type CssVar = `--${string}` `` is a good light check for CSS variable names.
+- ``type Route = `/users/${string}/orders/${string}` `` works well for a handful of known patterns.
+- An object marked `as const`, plus `keyof`, beats parsing arbitrary strings.
+- You can pull a `UserId` out of ``type Key = `user:${string}` `` with `infer`.
 
-## Failure modes
+A quick test: assigning `'user:12'` to a variable of type ``Key`` passes, and assigning `'12'` fails.
 
-Unions of template literals exploding (each combination). Using them to parse HTML. Recursive templates that freeze the IDE. Over-constraining i18n keys so product cannot add a string without a type PR. Template types that accept `` `user:${any}` `` via `any`.
+## Common mistakes
 
-Expecting runtime checks: these erase.
+- **Combinations exploding.** A template that combines several unions creates every possible combination, which can be enormous.
+- **Using them as a parser.** Trying to parse real URLs or HTML with template literal types can hit 10,000 type instantiations and crash the compiler. And it still doesn't validate anything at runtime.
+- **Recursive templates that freeze the editor.**
+- **Over-constraining translation keys**, so the product team can't add a string without a type change.
+- **Letting `any` in**, as in ``user:${any}``, which accepts anything.
+- **Expecting runtime checks.** These types disappear when the code is compiled.
 
-## When this is the wrong tool
+## When not to use them
 
-Runtime routers should parse URLs with a library. Do not type every pixel of CSS. If the set is finite, a string union is clearer. Template literals are the wrong tool for email validation. Codegen from a routes file is better than inferring from a giant template. Skip them when the team is fighting the checker more than bugs.
+- Use templates for small, closed sets of strings, like event names. Parse URLs at runtime with a library.
+- Don't try to type every possible CSS value.
+- If the set of values is finite and small, a plain string union is clearer.
+- They're the wrong tool for email validation, and they won't replace a schema.
+- Generating types from a routes file beats inferring them from one giant template.
+- Skip them when your team spends more time fighting the type checker than fixing bugs.
 
-## A worked failure mode
-
-A template literal type is used to parse real URLs; it becomes a 10k-instantiation error and the compiler dies. Runtime still does not validate. The failure is types as parsers. Use templates for small, closed sets (event names); parse URLs at runtime.
-
-Template literal types are the wrong tool for unbounded strings. They will not replace a schema. Use them for autocomplete of finite patterns.
-
-When this pattern is stretched past its assumptions, the first outage looks like a mysterious performance cliff instead of a design limit. "Template Literal Types in Practice" fails that way when traffic mix, data shape, or team skill does not match the blog that sold the approach. Keep a kill switch: feature flag, smaller blast radius, or an older path that still works. Measure the thing the idea claims to improve, not a vanity graph. If you cannot name a workload where you would refuse to use it, you have not finished the design.
+Use template literal types for autocomplete on a limited set of patterns.

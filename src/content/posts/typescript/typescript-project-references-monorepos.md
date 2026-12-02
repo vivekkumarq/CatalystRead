@@ -18,7 +18,13 @@ sources:
     url: "https://github.com/microsoft/TypeScript/wiki/Node-Target-Mapping"
 ---
 
-A monorepo that uses `"paths": { "@app/*": ["packages/*"] }` without **project references** is asking `tsc` to recheck the world as one imaginary project. **Project references** make each package a **composite** project (`"composite": true`, `declaration: true`) that other packages `references`. `tsc -b` builds in order, reuses `.tsbuildinfo`, and consumes `.d.ts` from outputs instead of re-parsing every sibling source.
+A monorepo that uses `"paths": { "@app/*": ["packages/*"] }` *without* project references is asking `tsc` to check everything as one giant imaginary project, every time.
+
+**Project references** split it up properly:
+
+- Each package becomes a **composite** project (`"composite": true` and `declaration: true`).
+- Packages list the other packages they depend on under `references`.
+- `tsc -b` ("build mode") then builds them in the right order, reuses its saved `.tsbuildinfo` files, and reads the `.d.ts` output of each dependency, instead of re-parsing every sibling package's source.
 
 ## The graph is the build
 
@@ -32,18 +38,37 @@ A monorepo that uses `"paths": { "@app/*": ["packages/*"] }` without **project r
 }
 ```
 
-The root is a **solution** config: no files, only references. Each package `tsconfig` lists `references` to its workspace dependencies. `app` references `ui`; `tsc -b packages/app` builds `ui` first. Forget a reference and you get stale types or a path alias that sees source while CI sees old `dist`.
+This root config is a **solution** config: it has no files of its own, only references.
 
-`prepend` is obsolete. Don't use it.
+Each package's own `tsconfig` lists `references` to the workspace packages it depends on. If `app` references `ui`, then `tsc -b packages/app` builds `ui` first.
+
+If you forget a reference, you get stale types. Or a path alias that sees the source while CI sees an old `dist` folder.
+
+The old `prepend` option is obsolete. Don't use it.
 
 ## Paths versus references
 
-If `app` imports `@acme/ui`, `paths` may still point at `packages/ui/src` for a nice editor experience, but `tsc -b` should resolve via the referenced project's **output**. Mixed modes cause "works in VS Code, fails in CI." Prefer `nodenext` resolution plus `exports` in each package, with references for build order. Tools like Nx and Turborepo orchestrate `tsc -b` or `tsc --filter`.
+If `app` imports `@acme/ui`, you can keep `paths` pointing at `packages/ui/src` for a nice editor experience. But `tsc -b` should resolve the import through the referenced project's **built output**.
 
-`disableSourceOfProjectReferenceRedirect` changes whether the editor uses source or d.ts. Know which you want.
+Mixing the two approaches is how you get "works in VS Code, fails in CI." A cleaner setup:
 
-## Incremental hygiene
+- `nodenext` resolution,
+- an `exports` map in each package,
+- references to set the build order.
 
-Don't `rm -rf dist` on every CI unless you also drop `.tsbuildinfo` caches you intended to restore. Cache both. Circular references are unsupported; that is a package boundary smell.
+Tools like Nx and Turborepo can run `tsc -b`, or `tsc` filtered to certain packages, for you.
 
-Read the handbook's project references page fully (it is short). Then replace a mega `tsconfig` with a solution plus two packages and `tsc -b --pretty`. If the second build is not incremental, `composite` or `tsBuildInfoFile` is wrong. The monorepo's typecheck time is a graph problem. References are how TypeScript admits that.
+The `disableSourceOfProjectReferenceRedirect` option controls whether the editor uses a dependency's source files or its `.d.ts` output. Know which one you want.
+
+## Keep incremental builds working
+
+- Don't delete `dist` on every CI run unless you also throw away the `.tsbuildinfo` caches on purpose. Cache both together.
+- Circular references aren't supported. If two packages need each other, that's a sign the package boundary is in the wrong place.
+
+## Getting started
+
+Read the TypeScript handbook page on project references. It's short. Then replace one huge `tsconfig` with a solution config plus two packages, and run `tsc -b --pretty`.
+
+If the second build isn't faster (incremental), `composite` or `tsBuildInfoFile` is set wrong.
+
+Slow type checking in a monorepo is a dependency graph problem. Project references are TypeScript's way of admitting that, and handling it.

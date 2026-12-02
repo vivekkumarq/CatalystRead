@@ -12,11 +12,16 @@ tags:
   - Type Safety
 ---
 
-TypeScript's built-in utility types — `Partial`, `Pick`, `Readonly` — aren't compiler magic. They're written in ordinary TypeScript, using two features you can use yourself: conditional types and mapped types. Once you understand how `Partial<T>` is actually implemented, writing your own utility types for the shapes specific to your codebase stops feeling like arcane wizardry.
+TypeScript's built-in utility types, like `Partial`, `Pick` and `Readonly`, aren't compiler magic. They're written in ordinary TypeScript, using two features you can use yourself:
 
-## Conditional types: type-level if statements
+- **conditional types**, which choose between types, and
+- **mapped types**, which transform every property of a type.
 
-A conditional type picks between two types based on whether one type is assignable to another:
+Once you see how `Partial<T>` is really built, writing your own utility types for your codebase stops feeling like wizardry.
+
+## Conditional types: an if statement for types
+
+A conditional type picks one of two types, depending on whether one type fits into another. It reads like the `? :` ternary operator:
 
 ```typescript
 type IsString<T> = T extends string ? true : false;
@@ -25,7 +30,7 @@ type A = IsString<"hello">; // true
 type B = IsString<42>;      // false
 ```
 
-This becomes genuinely useful with `infer`, which lets you pull a type out of a larger structure instead of just testing it:
+It gets really useful with `infer`, which lets you pull a type *out* of a bigger type, not just test it:
 
 ```typescript
 type UnwrapPromise<T> = T extends Promise<infer U> ? U : T;
@@ -34,11 +39,11 @@ type C = UnwrapPromise<Promise<number>>; // number
 type D = UnwrapPromise<string>;          // string
 ```
 
-`infer U` says "whatever type fills this position, capture it as `U` and give it back to me." It's how `Awaited<T>` is built under the hood, and it's the same trick you'd use to extract a function's return type or an array's element type.
+`infer U` means "whatever type is in this spot, call it `U` and give it to me." That's how the built-in `Awaited<T>` works. It's also the trick for getting a function's return type, or the type of an array's items.
 
 ### Distribution over unions
 
-Conditional types distribute automatically over unions, which trips people up the first time they see it:
+Conditional types automatically apply to each member of a union separately. This surprises people the first time:
 
 ```typescript
 type ToArray<T> = T extends unknown ? T[] : never;
@@ -46,11 +51,11 @@ type ToArray<T> = T extends unknown ? T[] : never;
 type Result = ToArray<string | number>; // string[] | number[], not (string | number)[]
 ```
 
-Each member of the union is checked independently and the results are re-unioned. If you don't want that behavior, wrap both sides in a tuple: `[T] extends [unknown] ? T[] : never` disables distribution.
+Each member of the union is checked on its own, then the results are joined back into a union. If you don't want that, wrap both sides in brackets: `[T] extends [unknown] ? T[] : never` turns distribution off.
 
-## Mapped types: transforming every key at once
+## Mapped types: change every key at once
 
-A mapped type walks the keys of an existing type and applies the same transformation to each one:
+A mapped type goes through every key of an existing type and applies the same change to each one:
 
 ```typescript
 type MyPartial<T> = {
@@ -62,11 +67,11 @@ type MyReadonly<T> = {
 };
 ```
 
-That's the entire implementation of `Partial` and `Readonly`. The `[K in keyof T]` syntax is the mapped-type equivalent of a `for...in` loop over the type's keys.
+That really is the whole implementation of `Partial` and `Readonly`. `[K in keyof T]` is the type-level version of a `for...in` loop over the keys.
 
-## Combining both: a real utility type
+## Using both: a real utility type
 
-A deep-readonly type (one that recursively locks down nested objects, not just the top level) needs both conditional and mapped types together:
+A "deep readonly" type, which locks nested objects all the way down and not just the top level, needs both features together:
 
 ```typescript
 type DeepReadonly<T> = T extends object
@@ -82,11 +87,11 @@ type FrozenConfig = DeepReadonly<Config>;
 // server.host is now readonly too, not just server itself
 ```
 
-The conditional type (`T extends object ? ... : T`) is the base case that stops recursion at primitives; the mapped type does the actual transformation at each level.
+The conditional part (`T extends object ? ... : T`) stops the recursion when it reaches a primitive like a string or number. The mapped part does the actual change at each level.
 
-## Key remapping, briefly
+## Renaming keys
 
-Since TypeScript 4.1, mapped types can rename keys as they map them, using `as`:
+Since TypeScript 4.1, a mapped type can rename keys as it goes, using `as`:
 
 ```typescript
 type Getters<T> = {
@@ -97,22 +102,32 @@ type UserGetters = Getters<{ name: string; age: number }>;
 // { getName: () => string; getAge: () => number }
 ```
 
-This is where mapped types start overlapping with template literal types: worth knowing exists, but reach for it only when a codebase genuinely needs generated-shape types like this, not as a default way to define an interface.
+This is where mapped types meet template literal types. It's good to know it exists, but only use it when your codebase really needs generated shapes like this, not as your normal way of writing interfaces.
 
-Once these two features click, most "how do I express this type" problems in code review stop being blockers. You either extend an existing utility type or write a five-line one specific to the shape you actually have, instead of reaching for `any` because the built-ins don't quite fit.
+Once these two features click, most "how do I express this type?" questions in code review stop being blockers. You extend an existing utility type, or write a five-line one for the shape you actually have, instead of reaching for `any` because the built-ins don't quite fit.
 
-## A worked example
+## More examples
 
-`type OptionalNullable<T> = { [K in keyof T]: T[K] | null }` vs `Partial`. A `DeepReadonly<T>` mapped type recurses on objects but stops on built-ins. A conditional `T extends Function ? never : T` filters keys via `as` remapping: `{ [K in keyof T as T[K] extends Function ? never : K]: T[K] }` yields a data-only view.
+- `type OptionalNullable<T> = { [K in keyof T]: T[K] | null }`: every field can be `null`, which is different from `Partial`, where every field can be missing.
+- A `DeepReadonly<T>` that recurses into plain objects but stops at built-ins like `Date`.
+- A data-only view that drops all methods, by filtering keys with `as`: `{ [K in keyof T as T[K] extends Function ? never : K]: T[K] }`. Mapping a key to `never` removes it.
 
-You test with `Expect<Equal<..., ...>>` in a types test file, not only by hovering.
+Test your utility types with `Expect<Equal<..., ...>>` checks in a types test file. Don't rely only on hovering in the editor.
 
-## Failure modes
+## Common mistakes
 
-Distributing accidentally and producing `never`. Homomorphic mapped types that lose modifiers (`readonly`, optional) unless you copy them. Recursing into `Date` or arrays wrongly. Slow types from nested mapped conditionals on large unions. `keyof` of a union becoming the intersection of keys.
+- Distributing over a union by accident and ending up with `never`.
+- Mapped types that drop `readonly` or optional (`?`) modifiers unless you copy them across.
+- Recursing into `Date` or arrays when you didn't mean to.
+- Very slow type checking from nested mapped and conditional types over large unions.
+- Forgetting that `keyof` of a union gives only the keys *shared* by every member.
+- Using `any` inside a mapped type, which spreads to everything it produces.
 
-Using `any` in a mapped type that infects outputs.
+## When not to use them
 
-## When this is the wrong tool
-
-If a runtime mapper exists, codegen or a function beats 40 lines of types. Do not map every JSON field into a branded type. Utility types in `lib` already cover `Pick`/`Omit`. When the checker lags, simplify the model. Mapped types cannot enforce runtime validation: pair with zod. Avoid publishing mapped types that leak `undefined` vs optional inconsistency.
+- If a runtime function or code generation can do the job, that's better than 40 lines of type gymnastics.
+- Don't map every JSON field into a branded type.
+- `Pick` and `Omit` already exist in the standard library. Use them.
+- When the type checker slows down, simplify your model.
+- Mapped types can't validate data at runtime. Pair them with a library like zod for that.
+- If you publish a library, avoid mapped types that are inconsistent about `undefined` versus optional properties.

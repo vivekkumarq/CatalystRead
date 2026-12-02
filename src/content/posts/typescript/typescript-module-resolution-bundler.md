@@ -18,11 +18,17 @@ sources:
     url: "https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-0.html#--moduleresolution-bundler"
 ---
 
-`moduleResolution: "node10"` (old `"node"`) does not understand `package.json` `"exports"` the way modern Node does. `"nodenext"` is strict about **file extensions** in relative imports, matching Node ESM. **`"bundler"`** is the mode for Vite, webpack, and esbuild apps: it understands `exports` and extension-less relative imports the bundler will resolve, without pretending `tsc` will emit runnable Node ESM.
+**Module resolution** is how TypeScript works out which file an `import` points to. The `moduleResolution` setting picks the rules, and the right choice depends on what actually runs your code.
 
-## Pick the resolution of the runtime you have
+- **`"node10"`** (the old `"node"`) doesn't understand the `"exports"` field in `package.json` the way modern Node does.
+- **`"nodenext"`** follows Node's ES module rules strictly, including **file extensions** on relative imports.
+- **`"bundler"`** is for apps built with Vite, webpack or esbuild. It understands `exports` and allows relative imports without extensions, because the bundler will resolve them. It doesn't pretend `tsc` is producing JavaScript that Node can run directly.
 
-A Vite SPA should use `moduleResolution: "bundler"` with `module: "esnext"` (or the CLI default for new apps). A library you publish to npm for Node should use `"nodenext"` and include `.js` extensions in relative imports in the emitted JS (TypeScript 5's bundler mode is not that). Dual packages are why people cry.
+## Match the runtime you actually have
+
+- **A Vite single-page app:** use `moduleResolution: "bundler"` with `module: "esnext"`, or whatever the CLI sets up for new apps.
+- **A library you publish to npm for Node:** use `"nodenext"`, and include `.js` extensions in relative imports so the emitted JavaScript runs. Bundler mode doesn't do this for you.
+- **Packages that ship both formats** are where the real pain is.
 
 ```json
 {
@@ -34,16 +40,22 @@ A Vite SPA should use `moduleResolution: "bundler"` with `module: "esnext"` (or 
 }
 ```
 
-`exports` in a dependency: TypeScript will refuse imports that Node would also refuse (`#internal`). If the bundler is more permissive than `tsc`, CI with `tsc --noEmit` is the truth for types; the bundler is the truth for runtime. Align them.
+If a dependency has an `exports` map, TypeScript will refuse imports that Node would also refuse, like `#internal` paths.
 
-## Extension and type-only imports
+If your bundler is more permissive than `tsc`, run `tsc --noEmit` in CI as the source of truth for types, and let the bundler be the source of truth for runtime. Then make the two agree.
 
-`verbatimModuleSyntax` / `isolatedModules` require `import type` where needed because Babel/esbuild erase types per-file. `bundler` resolution still needs you not to import `.ts` extensions in ways the bundler config forbids (or to enable the matching Vite option).
+## Extensions and type-only imports
 
-Path aliases (`paths`) must be duplicated in the bundler config. `tsc` resolving `@/foo` while Vite does not is a green typecheck and a red build.
+- **`verbatimModuleSyntax` and `isolatedModules`** require you to write `import type` where needed. Tools like Babel and esbuild strip types one file at a time, so they need to know which imports are only types.
+- **Importing `.ts` extensions:** bundler mode still expects you not to, unless your bundler config allows it (or you turn on the matching Vite option).
+- **Path aliases** (`paths` in `tsconfig`) must also be set up in the bundler config. If `tsc` understands `@/foo` but Vite doesn't, you get a green type check and a red build.
 
 ## Project references
 
-References plus bundler mode are fine for apps. Don't use `bundler` resolution in a Node script package by accident.
+Project references work fine with bundler mode for apps. Just don't use bundler resolution by accident in a package of Node scripts that run directly.
 
-Read the modules reference page's resolution table. Then run `tsc --traceResolution` on one failing import. The mode you chose is a lie detector for `exports`. If Vite builds and `tsc` fails, you are about to ship a path only the bundler understood, or you forgot `noEmit` CI. Wire both.
+## Getting started
+
+Read the resolution table on the TypeScript modules reference page. Then run `tsc --traceResolution` on one import that's failing, to see exactly how TypeScript looked for it.
+
+The resolution mode you choose acts like a lie detector for `exports`. If Vite builds and `tsc` fails, you're about to ship a path only the bundler understood, or you forgot to run a `noEmit` type check in CI. Set up both.
