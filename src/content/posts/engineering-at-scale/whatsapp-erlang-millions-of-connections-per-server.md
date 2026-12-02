@@ -12,31 +12,91 @@ tags:
   - Concurrency
 ---
 
-By the time Facebook acquired WhatsApp in 2014, the company was serving several hundred million users with an engineering team that stayed strikingly small, often cited as only in the dozens of engineers, an outlier ratio in an industry where headcount usually scales roughly with user count. That outcome wasn't an accident; it was the product of deliberate technology and product choices that reduced how much engineering effort the system demanded in the first place.
+By the time **Facebook acquired WhatsApp in 2014**, it was serving **several hundred million users** with a strikingly **small engineering team**, often cited as only **in the dozens**.
+
+That's an **outlier** in an industry where headcount usually scales roughly with user count.
+
+**It wasn't an accident.** It came from deliberate **technology and product choices** that reduced how much engineering effort the system **demanded in the first place**.
 
 ## Erlang and lightweight processes
 
-WhatsApp's backend was built primarily on Erlang, a language and runtime originally developed at Ericsson for telecom switching systems, where massive concurrency and fault tolerance were requirements from day one rather than nice-to-haves. Erlang's process model is central to why it fit WhatsApp's problem so well: Erlang processes are extremely lightweight, measured in kilobytes rather than the megabytes typical of OS threads, which meant a single machine could hold millions of concurrent, mostly-idle connections economically, with each user's persistent connection modeled naturally as its own isolated process. Thread-per-connection models common in other languages of that era simply couldn't reach that density on comparable hardware.
+WhatsApp's backend was built mainly on **Erlang**: a language and runtime originally developed at **Ericsson** for **telecom switching**, where **massive concurrency** and **fault tolerance** were requirements from day one.
 
-Erlang's OTP framework also contributed a fault-tolerance philosophy often summarized as "let it crash": rather than trying to defensively handle every possible error inline, processes are organized into supervision trees where a failed process is simply restarted by its supervisor, isolated from the rest of the system. Combined with Erlang's support for hot code upgrades (deploying new code without dropping existing connections) this gave WhatsApp both resilience and operational simplicity that would have been much harder to build from scratch on a more conventional stack.
+**Lightweight processes.** Erlang's **process model** is central to why it fitted so well.
+
+- Erlang processes are **extremely lightweight**: **kilobytes**, not the **megabytes** typical of OS threads.
+- So **one machine** could hold **millions** of concurrent, **mostly idle** connections **economically**.
+- Each user's persistent connection maps naturally onto **its own isolated process**.
+
+**Thread-per-connection** models common in other languages at the time **couldn't reach that density** on comparable hardware.
+
+**"Let it crash".** Erlang's **OTP** framework adds a fault-tolerance philosophy often summed up as "**let it crash**".
+
+- You **don't** try to defensively handle every possible error inline.
+- Processes are organized into **supervision trees**.
+- A **failed process** is simply **restarted by its supervisor**, isolated from the rest of the system.
+
+**Hot code upgrades.** Erlang also supports **hot code upgrades**: deploying new code **without dropping existing connections**.
+
+Together, these gave WhatsApp **resilience** and **operational simplicity** that would have been much harder to build from scratch on a more conventional stack.
 
 ## Pushing a single server further with FreeBSD tuning
 
-Erlang's concurrency model alone wasn't sufficient, WhatsApp engineers, notably Rick Reed, have written and spoken about extensive low-level FreeBSD kernel tuning to push individual servers to millions of concurrent connections: adjusting network stack parameters, file descriptor limits, and interrupt handling well past typical out-of-the-box operating system defaults. This is the kind of unglamorous, deep systems work that rarely gets much attention but directly determined how many servers WhatsApp needed to run its entire global user base.
+**Erlang alone wasn't enough.**
+
+WhatsApp engineers (notably **Rick Reed**) have written and spoken about extensive **low-level FreeBSD kernel tuning**, to push individual servers to **millions** of concurrent connections:
+
+- **network stack** parameters,
+- **file descriptor** limits,
+- **interrupt handling**,
+
+all tuned well past typical out-of-the-box defaults.
+
+This is **unglamorous, deep systems work** that rarely gets attention, but it **directly determined** how many servers WhatsApp needed for its **entire global user base**.
 
 ## Simplicity as a deliberate scaling strategy
 
-WhatsApp's product philosophy reinforced the technical one. The company avoided building out a large feature surface for years (no ads, a famously minimal feature set) which meant there was simply less system to build, operate, and keep reliable. Combined with Erlang's built-in distribution and supervision, this let WhatsApp run at massive scale without needing a large operations or SRE organization to keep it healthy. Co-founders Jan Koum and Brian Acton were known for emphasizing this ethos of restraint, and it became a widely cited counterexample to the assumption that reaching hundreds of millions of users requires either a large headcount or constantly chasing the latest distributed-systems fashion.
+**WhatsApp's product philosophy reinforced the technical one.**
 
-## A concrete failure mode for huge connection density
+For years, the company avoided a large feature surface: **no ads**, and a **famously minimal** feature set. So there was simply **less system** to build, operate and keep reliable.
 
-WhatsApp's Erlang servers became famous for holding millions of TCP connections per box. The failure mode of copying that headline is ignoring that the process model, the OS limits, and the protocol (mostly idle, tiny messages) all had to fit. Mid-size steal: measure bytes per idle connection and set ulimit/somaxconn honestly; do not assume Go or Node will match Erlang's scheduling without work.
+Combined with Erlang's **built-in distribution and supervision**, that let WhatsApp run at massive scale **without** a large operations or SRE organization.
 
-The concrete failure mode is a reconnect storm: a POP dies, millions of mobiles retry at once, and the remaining boxes accept until memory dies. Accept backpressure and randomized backoff are the product. Operational gotcha: one hot mailbox, a celebrity broadcast, that is still one VM process if you modeled poorly. Erlang does not magically shard your domain. NICs, file descriptors, and TLS handshakes become the limiter before CPU. Kernel tuning without a load test that holds idle connections for hours will lie; memory leaks and timer wheels show up late. Observability per connection is impossible at that density; sample. If you have 50k connections, a boring HAProxy plus app servers is enough. Steal the discipline of a small team that knew their runtime, not a million-connection goal. The anti-pattern is a chat prototype that opens a websocket per tab with no heartbeat timeout and then blames the language.
+Co-founders **Jan Koum** and **Brian Acton** were known for this **ethos of restraint**. It became a widely cited **counterexample** to the assumption that hundreds of millions of users need either a **large headcount**, or constantly **chasing distributed-systems fashion**.
 
-## What you can borrow
+## How copying massive connection density goes wrong
 
-- Pick a runtime whose concurrency model actually matches your workload's shape. Many long-lived, mostly-idle connections is a specific pattern that thread-per-connection stacks handle poorly, regardless of raw hardware.
-- Feature minimalism is itself a scaling strategy: every feature you don't build is a system you don't have to operate, debug, and keep online.
-- Invest time in low-level OS and kernel tuning before assuming the answer to a capacity problem is simply more machines.
-- Fault isolation patterns like supervision trees ("isolate and restart" rather than "handle every error inline") reduce how much defensive code you need to write and maintain.
+WhatsApp's Erlang servers became famous for holding **millions of TCP connections per box**.
+
+**Copying the headline.** Copying **the headline** while ignoring that the **process model**, the **OS limits** and the **protocol** (mostly idle connections, tiny messages) **all had to fit together**.
+
+A mid-size version:
+
+- **measure bytes per idle connection**,
+- set `ulimit` / `somaxconn` **honestly**,
+- **don't assume** Go or Node will match Erlang's scheduling **without work**.
+
+**Reconnect storms.** **Reconnect storms.** A point of presence dies, **millions of phones retry at once**, and the remaining boxes **accept until memory runs out**.
+
+**Accept backpressure** and **randomized backoff** are **part of the product**.
+
+**One hot mailbox.** **One hot mailbox** (a **celebrity broadcast**) is still **one VM process** if you modelled it badly. **Erlang doesn't magically shard your domain.**
+
+**Hidden limiters.** **NICs**, **file descriptors** and **TLS handshakes** become the limit **before CPU** does.
+
+**Short load tests.** **Kernel tuning without a load test** that holds **idle connections for hours** will **lie**. **Memory leaks** and **timer wheels** show up **late**.
+
+**Per-connection observability.** **Per-connection observability is impossible** at that density. **Sample.**
+
+**Right-size it.** With **50,000 connections**, a **boring HAProxy plus app servers** is enough.
+
+**Borrow:** the discipline of a **small team that knew its runtime deeply**. Not a million-connection goal.
+
+**The anti-pattern.** A chat prototype that opens a **WebSocket per browser tab**, with **no heartbeat timeout**, then **blames the language**.
+
+## What to take away
+
+- Pick a runtime whose concurrency model matches your workload's shape. Many long-lived, mostly idle connections is a specific pattern that thread-per-connection stacks handle poorly, whatever the hardware.
+- Feature minimalism is itself a scaling strategy. Every feature you don't build is a system you don't have to run, debug and keep online.
+- Invest in low-level OS and kernel tuning before assuming the answer to a capacity problem is simply more machines.
+- Fault-isolation patterns like supervision trees ("isolate and restart", instead of "handle every error inline") reduce how much defensive code you have to write and maintain.
