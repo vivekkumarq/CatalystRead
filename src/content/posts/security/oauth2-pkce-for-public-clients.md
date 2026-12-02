@@ -19,7 +19,9 @@ sources:
     url: "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-browser-based-apps"
 ---
 
-A **public client** cannot keep a client secret. Anything in a mobile app binary or a JavaScript bundle is extractable. The old workaround, implicit flow, put access tokens in URL fragments and hoped interceptors would not look. **PKCE** (RFC 7636) keeps the **authorization code** flow (tokens come from a token endpoint POST) and adds a per-login secret the client generates in memory: the `code_verifier`.
+A **public client** is an app that can't keep a secret. Anything inside a mobile app or a JavaScript bundle can be pulled out by anyone who downloads it.
+
+The old workaround, the **implicit flow**, sent access tokens back in the URL fragment and hoped nothing would intercept them. **PKCE** (Proof Key for Code Exchange, RFC 7636, pronounced "pixie") is the fix. It keeps the safer **authorisation code** flow, where tokens come from a server-to-server style `POST`, and adds a one-off secret the app creates in memory for each login: the `code_verifier`.
 
 ```flow
 {
@@ -93,9 +95,16 @@ A **public client** cannot keep a client secret. Anything in a mobile app binary
 }
 ```
 
-## Challenge at authorize, verifier at token
+## Send the challenge first, the verifier later
 
-Before redirecting to the authorization server, the client creates a high-entropy `code_verifier`, hashes it (S256) to `code_challenge`, and sends the challenge on `/authorize`. The authorization server stores the challenge with the eventual code. When the client redeems the code, it must send the raw verifier. If an attacker steals the code from a redirect (`myapp://callback?code=…` or a localhost redirect), they cannot redeem it without the verifier, which never left the honest app's memory.
+Here's how it works:
+
+1. Before sending the user to the login server, the app creates a long random `code_verifier` and keeps it in memory.
+2. It hashes that with SHA-256 to get a `code_challenge`, and sends only the challenge with the `/authorize` request.
+3. The login server remembers the challenge alongside the one-time **code** it will hand back.
+4. To swap the code for tokens, the app must send the original verifier. The server hashes it and checks it matches.
+
+Suppose an attacker steals the code from the redirect, say from `myapp://callback?code=…` or a localhost redirect. They can't use it, because they don't have the verifier, which never left the real app's memory.
 
 ```text
 verifier = random(32+ bytes)
@@ -104,18 +113,24 @@ challenge = BASE64URL(SHA256(verifier))
 /token { code, code_verifier }
 ```
 
-Authorization servers should **require** PKCE for public clients and reject `code_challenge_method=plain` except for legacy. Confidential clients (server-side apps) should still use PKCE: it binds the code to the browser session that started the login and mitigates some mix-up and injection attacks when combined with current OAuth BCP.
+Login servers should **require** PKCE for public clients, and reject `code_challenge_method=plain` except for old legacy apps. Server-side apps that can keep a secret (**confidential clients**) should use PKCE too. It ties the code to the browser session that started the login, and together with the current OAuth security best practices it blocks some code-injection and mix-up attacks.
 
-## Redirect URIs are still load-bearing
+## Redirect URIs still matter
 
-PKCE does not fix an open redirect. If `redirect_uri` can be steered to an attacker page, the attacker gets the code **and** if they also tricked the user into using the attacker's verifier, the game is different, but the usual theft is a leaked code on a hijacked URI scheme. Register exact redirect URIs. On mobile, use claimed HTTPS URLs (App Links / Universal Links) rather than custom schemes when you can. On SPAs, follow the current browser-based apps draft: a backend-for-frontend or a worker that holds tokens beats dumping access tokens in `localStorage` if you have that option.
+PKCE doesn't fix an **open redirect**. If the `redirect_uri` can be pointed at an attacker's page, the attacker gets the code. The usual way codes leak is through a hijacked URI scheme.
 
-Do not mix PKCE with implicit (`response_type=token`). Do not send the verifier on the authorize request. Do not reuse verifiers across logins.
+So:
 
-## Refresh tokens for public clients
+- Register **exact** redirect URIs.
+- On mobile, use claimed HTTPS links (Android App Links, iOS Universal Links) instead of custom schemes where you can.
+- In single-page apps, follow the current guidance for browser-based apps. If you can, a small backend-for-frontend, or a worker that holds the tokens, beats storing access tokens in `localStorage`.
 
-If you issue refresh tokens to SPAs or mobile apps, they need additional sender constraints (rotation, family IDs, DPoP or mTLS where applicable). PKCE protects the **code**; it does not make a stolen refresh token safe. Treat token storage as a separate design.
+Some don'ts: don't mix PKCE with the implicit flow (`response_type=token`), don't send the verifier in the authorise request, and don't reuse a verifier across logins.
 
-If your library still defaults to implicit "because SPA," upgrade it. RFC 7636 is from 2015; continuing without PKCE is a known-bad pattern, not a style choice.
+## Refresh tokens are a separate problem
 
-Read RFC 7636's attack description (the intercepted code). Then inspect your authorize URL in the browser network panel and confirm `code_challenge` is present and that the token call includes `code_verifier`. That is the whole control.
+If you give refresh tokens to single-page or mobile apps, they need extra protection: rotation on every use, token family ids, or binding them to the client with DPoP or mutual TLS where possible. PKCE protects the **code**. It does nothing to make a stolen refresh token safe, so treat token storage as its own design question.
+
+If your library still defaults to the implicit flow "because it's a single-page app", upgrade it. RFC 7636 dates from 2015; skipping PKCE is a known-bad pattern now, not a style choice.
+
+Read RFC 7636's description of the attack, where an intercepted code gets redeemed. Then open your browser's network panel during login and check two things: the authorise URL includes `code_challenge`, and the token request includes `code_verifier`. That's the whole control.

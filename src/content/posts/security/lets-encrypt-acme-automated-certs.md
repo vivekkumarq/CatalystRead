@@ -18,13 +18,26 @@ sources:
     url: "https://letsencrypt.org/docs/"
 ---
 
-Let's Encrypt did not win because it is a cheaper CA. It won because **ACME** (RFC 8555) made issuance a machine protocol: prove control of a name, get a certificate, repeat before expiry. Ninety-day lifetimes (and the ecosystem moving shorter) are intentional. Humans forget to renew. Bots should not.
+Let's Encrypt didn't win because it's a cheaper certificate authority. It won because **ACME** (RFC 8555) turned getting a certificate into something machines do: prove you control a domain name, get a certificate, and repeat before it expires.
 
-## The account key is your identity to the CA
+The 90-day lifetime, and the industry's move to even shorter ones, is deliberate. Humans forget to renew; scripts shouldn't.
 
-You register an ACME account with a key pair. Issuance requests are signed with that key. Losing it without registered recovery contacts is annoying; leaking it lets someone request certs for names you can still validate. Store account keys like credentials. Rate limits are per account and per name; a retry loop on failure is how you earn a lockout during an incident.
+## Your account key is your identity
 
-**HTTP-01** puts a token on `/.well-known/acme-challenge/` over port 80. The CA fetches it. Load balancers that do not forward `/.well-known`, or that force HTTPS without serving the challenge, break issuance. **DNS-01** puts a TXT record on `_acme-challenge.example.com`. It works for wildcard certs; it requires an API to your DNS that is itself a high-value credential. **TLS-ALPN-01** exists for hosts that can speak a special ALPN on 443.
+You register an ACME account with a key pair, and every certificate request is signed with that key.
+
+- Losing it, without recovery contacts registered, is annoying.
+- Leaking it lets someone request certificates for names you can still validate.
+
+Store account keys like any other credential.
+
+Rate limits apply per account and per domain name. A retry loop that hammers the CA after a failure is a great way to get locked out in the middle of an incident.
+
+## Three ways to prove you control a name
+
+- **HTTP-01:** you put a token at `/.well-known/acme-challenge/` on port 80, and the CA fetches it. It breaks if your load balancer doesn't forward `/.well-known`, or forces HTTPS without serving the challenge.
+- **DNS-01:** you add a TXT record at `_acme-challenge.example.com`. It works for wildcard certificates, but needs API access to your DNS, which is itself a very valuable credential.
+- **TLS-ALPN-01:** for servers that can answer a special protocol name on port 443.
 
 ```text
 newOrder → challenges pending → client satisfies HTTP-01 or DNS-01
@@ -33,14 +46,22 @@ CA validates → finalize CSR → download cert
 
 ## Automation is the security control
 
-certbot, lego, Caddy's built-in ACME, cert-manager on Kubernetes: pick one and **alert on days-to-expiry**. A cert that renews in place must be loaded by the process that terminates TLS. nginx needs a reload; some stacks need a full bounce. Kubernetes `Certificate` resources that do not mount into the ingress are a museum of valid secrets next to expired listeners.
+Pick a tool, such as certbot, lego, Caddy's built-in ACME, or cert-manager on Kubernetes, and **alert on days until expiry**.
 
-Do not copy Let's Encrypt certs into git. Do not pin a single leaf cert in mobile apps (pin the CA or use your own PKI). Staging ACME exists; use it in CI so you do not burn prod rate limits.
+A renewed certificate is useless until the process serving TLS actually loads it. Nginx needs a reload; some stacks need a full restart. On Kubernetes, a `Certificate` resource that never gets mounted into the ingress leaves a perfectly valid secret sitting next to an expired listener.
 
-CAA records restrict which CAs may issue. If you set CAA and forget Let's Encrypt, issuance fails closed: good, if you meant it.
+A few rules:
 
-## Multi-name and multi-environment
+- Don't commit certificates to Git.
+- Don't pin a single leaf certificate in mobile apps. Pin the CA, or use your own private PKI.
+- Use Let's Encrypt's **staging** environment in CI, so tests don't burn your production rate limits.
 
-A cert with 50 SANs is a blast radius. Split by environment. Prefer names you can prove automatically. Internal names without public DNS need DNS-01 on a private zone the CA cannot see, which means Let's Encrypt is the wrong CA unless you use DNS in public or a different private CA with ACME (Smallstep, etc.).
+**CAA** DNS records restrict which CAs may issue certificates for your domain. If you set CAA and forget to include Let's Encrypt, issuance fails. That's good, if it's what you meant.
 
-Read RFC 8555's challenge types, then trace one renewal in logs from order to reload. If renewal is "the person who knows the DNS portal," you do not have ACME. You have a calendar reminder with extra steps.
+## Many names, many environments
+
+A certificate covering 50 names (SANs) means a mistake affects 50 sites. Split certificates by environment, and prefer names you can prove automatically.
+
+Internal names that aren't in public DNS are a problem: DNS-01 on a private zone the CA can't see won't work. For those, Let's Encrypt is the wrong CA. Use public DNS, or a private CA that also speaks ACME, such as Smallstep.
+
+Read RFC 8555's challenge types, then trace one renewal through your logs, from the order to the reload. If renewal really depends on "the person who knows the DNS portal", you don't have ACME. You have a calendar reminder with extra steps.

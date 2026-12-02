@@ -20,13 +20,24 @@ sources:
     url: "https://meltdownattack.com/meltdown.pdf"
 ---
 
-CPUs guess. They execute instructions **speculatively** along a predicted branch or as if a permission check passed, then roll back architectural state if the guess was wrong. Kocher et al. (Spectre) and Lipp et al. (Meltdown) showed that **microarchitectural** state (cache lines, BTB, fill buffers) is not always rolled back. A victim's secret can modulate which cache line is hot; an attacker times access and reconstructs the bit.
+Modern CPUs guess. To stay fast, they run instructions **speculatively**: down the branch they predict will be taken, or as if a permission check has already passed. If the guess was wrong, they roll back the results.
 
-## Meltdown versus Spectre, operationally
+Kocher and others (Spectre) and Lipp and others (Meltdown) showed that not everything gets rolled back. Hidden **microarchitectural** state, such as which cache lines are loaded and what the branch predictor has learned, can stay changed.
 
-**Meltdown** (rogue data cache load) let user code speculatively read kernel-mapped physical memory on some Intel designs because the permission check was ordered late. **KPTI** (kernel page-table isolation) and later silicon were the answers. If your fleet is unpatched 2017 silicon, this is still a CVE; if it is current, Meltdown-class holes are mostly in the "applied mitigations" column.
+So a secret value can decide which cache line becomes "warm". An attacker then measures how fast different memory locations load, and works out the secret one bit at a time. It's like working out which page of a book someone read by noticing which page is still warm from their hand.
 
-**Spectre** is a family. Variant 1: bounds-check bypass, speculate past `if (i < len)`, read `arr[i]`, then use that value to index a second array the attacker times. Variant 2: branch target injection, poison indirect branch prediction so the victim speculatively jumps to a gadget. Later variants use other predictors and buffers. Software mitigations include `lfence`, retpolines, restricted speculation, and compiler pass options. They cost cycles. Cloud vendors toggle them per CPU generation.
+## Meltdown versus Spectre, in practice
+
+**Meltdown** (a "rogue data cache load") let ordinary programs on some Intel chips speculatively read kernel memory, because the permission check happened too late. The fixes were **KPTI** (kernel page-table isolation) and, later, new silicon. On unpatched 2017-era hardware it's still a live CVE. On current hardware, Meltdown-style holes are mostly in the "mitigations applied" column.
+
+**Spectre** is a whole family:
+
+- **Variant 1, bounds-check bypass.** The CPU speculates past `if (i < len)`, reads `arr[i]` anyway, then uses that value to index a second array whose access time the attacker measures.
+- **Variant 2, branch target injection.** The attacker trains the indirect-branch predictor so the victim speculatively jumps to a useful piece of code (a "gadget").
+
+Later variants use other predictors and buffers.
+
+Software defences include `lfence` barriers, retpolines, restricted speculation and compiler options. They all cost CPU cycles, and cloud providers switch them on or off per CPU generation.
 
 ```text
 speculative: read secret → touch probe[secret*256]
@@ -36,12 +47,14 @@ microarch: probe line still warm → attacker times
 
 ## What application developers still own
 
-You cannot "code around" every Spectre gadget in a JIT. Browsers site-isolated processes, reduced timer resolution, and disabled shared memory in some contexts because JavaScript was a practical Spectre remote. JITs (V8, JVM) shipped mitigations; keep runtimes current. **Constant-time crypto** still matters: speculative execution is one more way control flow and data-dependent addressing leak.
+You can't code around every Spectre gadget, especially in a JIT. Browsers responded by isolating sites into separate processes, making timers less precise, and disabling shared memory in some contexts, because JavaScript turned out to be a practical way to launch Spectre remotely.
 
-Shared-hardware multi-tenancy is the threat that made these papers existential for cloud. If two VMs share a core, speculative leakage is in scope. If you run a single-tenant box, priority drops relative to SQL injection, but CI runners that execute untrusted code on the same kernel as secrets are closer to the paper's world.
+JITs like V8 and the JVM shipped their own mitigations, so keep runtimes up to date. And **constant-time cryptography** still matters: speculation is one more way that code depending on secret data can leak it.
 
-## How to talk about this without theater
+**Sharing hardware between tenants** is what made these papers an existential threat for cloud computing. If two VMs share a CPU core, speculative leakage is in scope. On a single-tenant machine it matters less than, say, SQL injection. But CI runners that execute untrusted code on the same kernel as your secrets are much closer to the papers' scenario.
 
-List CPU microcode, kernel, hypervisor, and runtime versions in the security baseline. Know which mitigations are on (`lscpu` speculation flags, cloud CPU feature docs) and what latency they cost. Do not disable mitigations "for Java benchmarks" on a multi-tenant host.
+## Talking about it without theatre
 
-Read the two original papers' diagrams of the probe array. They are still the clearest explanation. Then treat isolation as a stack: process, kernel, hypervisor, and silicon, each with a leaky abstraction. Speculative execution was supposed to be invisible. The 2018 papers are why we no longer write that in threat models.
+Record CPU microcode, kernel, hypervisor and runtime versions in your security baseline. Know which mitigations are switched on (check the speculation flags in `lscpu`, or your cloud's CPU feature docs) and how much latency they cost. And never disable mitigations "for Java benchmarks" on a host shared with other tenants.
+
+The diagrams of the "probe array" in the two original papers are still the clearest explanation around. Think of isolation as a stack: process, kernel, hypervisor and silicon, and every layer can leak. Speculative execution was supposed to be invisible. The 2018 papers are why threat models no longer say so.

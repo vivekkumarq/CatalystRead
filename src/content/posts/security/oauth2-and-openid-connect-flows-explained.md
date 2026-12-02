@@ -12,13 +12,25 @@ tags:
   - Backend Engineering
 ---
 
-OAuth 2.0 and OpenID Connect get conflated constantly, which causes real confusion about what a given integration actually provides. OAuth is an authorization framework. It lets an application access resources on a user's behalf without seeing their password. OpenID Connect is a thin identity layer built on top of OAuth that adds authentication (proving who the user is) via a standardized ID token. If your app only needs to know who logged in, you want OIDC. If it also needs to call an API on the user's behalf, you're using OAuth's access tokens too.
+OAuth 2.0 and OpenID Connect get mixed up all the time, which causes real confusion about what an integration actually gives you.
 
-## Authorization code flow: the default for a reason
+- **OAuth 2.0** is about **authorisation**. It lets an app access things on a user's behalf without ever seeing their password, the way "Allow this app to read your Google Calendar" works.
+- **OpenID Connect** (OIDC) is a thin layer on top that adds **authentication**: proving who the user is, through a standard **ID token**. It's what powers "Sign in with Google".
 
-The authorization code flow is the right choice for nearly every application type today, including single-page apps, thanks to the PKCE extension. The flow, at a high level: the app redirects the user to the identity provider, the user authenticates there, the provider redirects back with a short-lived authorization code, and the app exchanges that code for tokens through a back-channel request the browser never sees.
+If your app only needs to know who logged in, you want OIDC. If it also needs to call an API on the user's behalf, you're using OAuth's access tokens as well.
 
-The critical property is that the access token and ID token never pass through the browser's URL or history, only the one-time code does, and that code is useless without the corresponding PKCE verifier. PKCE (Proof Key for Code Exchange) adds a dynamically generated secret the app creates before the redirect and proves possession of during the token exchange, which closes the gap that used to let a malicious app intercept an authorization code meant for someone else and redeem it itself.
+## The authorisation code flow: the default for good reason
+
+The **authorisation code flow** is the right choice for nearly every kind of app today, including single-page apps, thanks to the PKCE extension. Roughly:
+
+1. Your app sends the user to the identity provider.
+2. The user logs in there.
+3. The provider sends them back with a short-lived **code**.
+4. Your app swaps that code for tokens in a background request the browser never sees.
+
+The key property: the access token and ID token never pass through the browser's address bar or history. Only the one-time code does, and that code is useless without the matching PKCE verifier.
+
+**PKCE** (Proof Key for Code Exchange) adds a secret the app creates just before the redirect, then proves it holds during the swap. That closes the old gap where a malicious app could intercept someone else's code and redeem it.
 
 ```
 1. App generates code_verifier, derives code_challenge from it
@@ -28,26 +40,40 @@ The critical property is that the access token and ID token never pass through t
 5. Provider validates the verifier matches the original challenge
 ```
 
-## Why implicit flow is deprecated
+## Why the implicit flow is retired
 
-The implicit flow returned access tokens directly in the redirect URL fragment, skipping the code exchange step entirely. That made tokens visible in browser history, server logs of any proxy in the path, and referrer headers, with no way to bind the token to the specific client that requested it. Current OAuth guidance (RFC 9700, the OAuth 2.0 Security Best Current Practice) explicitly recommends against implicit flow for new applications. If you're maintaining an app that still uses it, migrating to authorization code with PKCE is worth prioritizing.
+The **implicit flow** returned access tokens straight in the redirect URL, skipping the code swap. That left tokens visible in browser history, in the logs of any proxy along the way, and in referrer headers, and there was no way to tie a token to the app that asked for it.
+
+Current guidance, RFC 9700 (the OAuth 2.0 Security Best Current Practice), recommends against the implicit flow for new apps. If you maintain an app that still uses it, moving to the authorisation code flow with PKCE is worth prioritising.
 
 ## Client credentials and refresh tokens
 
-Machine-to-machine communication, where there's no user to authenticate, uses the client credentials flow: the app authenticates directly with its own client ID and secret and receives an access token scoped to itself. This only belongs in server-side contexts where a secret can be kept confidential, never in a mobile app or SPA, where the secret would be extractable from the client.
+For **machine-to-machine** calls, where there's no user, you use the **client credentials** flow. The app logs in with its own client id and secret and gets an access token for itself. This only belongs on servers that can keep a secret, never in a mobile app or a single-page app, where the secret could be pulled out of the code.
 
-Refresh tokens let an app obtain new access tokens without re-prompting the user, and they deserve treatment as sensitive as passwords: store them server-side when possible, rotate them on use (issuing a new refresh token each time and invalidating the old one), and set a firm absolute expiry so a leaked refresh token doesn't grant indefinite access.
+**Refresh tokens** let an app get new access tokens without asking the user to log in again. Treat them as seriously as passwords:
 
-## Validating what comes back
+- Store them on the server where possible.
+- Rotate them on every use: issue a new one and cancel the old.
+- Give them a firm maximum lifetime, so a leaked one doesn't grant access forever.
 
-An access token's job is authorization to an API; treat it as opaque unless you control the API and know its format. An ID token's job is authentication, and it must be validated properly before trusting anything in it: verify the signature against the provider's published keys, check the issuer and audience claims match your app, and confirm the token hasn't expired. Skipping signature validation (trusting a decoded token's claims without verifying who signed it) is one of the most common and most serious implementation mistakes in OIDC integrations, because it means anyone who can construct a token with the right shape can impersonate any user.
+## Checking what comes back
 
-## A worked failure mode
+An **access token** is for calling an API. Treat it as an opaque string unless you control that API and know its format.
 
-An SPA uses implicit flow in 2026; tokens in the hash leak via referrers. A mobile app uses PKCE incorrectly (static verifier). `state`/`nonce` are omitted; login CSRF and mix-up follow. The failure is an obsolete flow. Authorization code + PKCE, exact redirect URIs, and check state/nonce.
+An **ID token** proves who the user is, and you must check it properly before trusting anything in it:
 
-## When this is the wrong tool
+- Verify the signature against the provider's published keys.
+- Check that the issuer and audience match your app.
+- Make sure it hasn't expired.
 
-OAuth is the wrong tool to authenticate if you only needed a password for a ten-user admin. OIDC is the wrong layer if you needed API keys for machines. Do not invent a flow. Use the profile that matches confidential vs public clients.
+Skipping signature verification, and simply trusting a decoded token's contents, is one of the most common and most serious mistakes in OIDC integrations. Anyone who can build a token of the right shape could then log in as any user.
 
-Copy-paste from an internal success is still a failure mode. The last team had different traffic, a different datastore, and six months of scars. "OAuth 2.0 and OpenID Connect: Flows Explained for App Developers" should be adopted with the scars attached: the dashboard they wished they had, the migration they feared, the incident that made the rule. If those artifacts are missing, you are adopting a slide. Spend a day interviewing the last on-call before you spend a quarter implementing their diagram.
+## A real way this goes wrong
+
+A single-page app still uses the implicit flow in 2026, and tokens in the URL fragment leak through referrers. A mobile app uses PKCE wrongly, with the same verifier every time. Another app leaves out the `state` and `nonce` parameters, which opens the door to login CSRF and mix-up attacks.
+
+The fix in every case is the modern flow: authorisation code plus PKCE, exact redirect URIs, and checking `state` and `nonce`.
+
+## When it's the wrong tool
+
+If you just need a password login for a ten-person admin panel, OAuth is overkill. If machines need to call your API, simple API keys or client credentials fit better than OIDC. And don't invent your own flow. Use the standard one that matches your kind of client: one that can keep a secret, or one that can't.

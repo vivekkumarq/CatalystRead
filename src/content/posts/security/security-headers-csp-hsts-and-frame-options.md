@@ -12,49 +12,65 @@ tags:
   - Browser Security
 ---
 
-Security headers are one of the highest-leverage defenses available because they cost nothing to add beyond configuration and shift real work onto the browser, which enforces them for every request without any application-level code. Most sites ship with a handful missing not because the trade-offs are hard, but because nobody sat down and worked through what each one actually does.
+Security headers are one of the best deals in web security. They cost nothing but configuration, and the browser does the enforcing on every request, with no extra application code. Most sites are missing a few, not because the trade-offs are hard, but because nobody ever sat down and worked out what each one does.
 
-## Content-Security-Policy
+## Content-Security-Policy (CSP)
 
-CSP tells the browser which sources are allowed to supply scripts, styles, images, and other resources on a page, and it's the single strongest defense against cross-site scripting reaching a dangerous outcome even when an injection point exists elsewhere in the app. If an attacker manages to inject a script tag pointing at an external domain, a well-configured CSP simply refuses to load or execute it, because that domain isn't on the allowlist.
+CSP tells the browser which sources may supply scripts, styles, images and other resources on a page. It's the strongest single defence against cross-site scripting causing real damage, even when an injection bug exists somewhere in the app. If an attacker manages to inject a script tag pointing at an outside domain, a good CSP simply refuses to load it, because that domain isn't on the list.
 
 ```
 Content-Security-Policy: default-src 'self'; script-src 'self' https://cdn.example.com; object-src 'none'; base-uri 'self'
 ```
 
-The rollout trap is deploying a strict policy directly to production and breaking the site, because most real applications have scripts and styles from more sources than anyone initially remembers. Use `Content-Security-Policy-Report-Only` first, which logs violations without blocking anything, review the reports, refine the policy, and only then switch to enforcing mode. Avoid `unsafe-inline` and `unsafe-eval` in the final policy wherever possible (they defeat much of CSP's protection) and prefer nonces or hashes for any inline scripts you genuinely can't externalize.
+The trap is switching on a strict policy straight in production and breaking the site, because most real apps load scripts and styles from more places than anyone remembers.
+
+Roll it out in steps:
+
+1. Start with `Content-Security-Policy-Report-Only`, which logs violations without blocking anything.
+2. Read the reports and adjust the policy.
+3. Only then switch to enforcing mode.
+
+Avoid `unsafe-inline` and `unsafe-eval` in the final policy where you can, because they undo much of CSP's protection. For inline scripts you really can't move to files, use nonces or hashes.
 
 ## Strict-Transport-Security (HSTS)
 
-HSTS tells the browser to never attempt a plain HTTP connection to your domain again for the specified duration, converting any future HTTP request to HTTPS automatically before it ever leaves the browser. This closes the window an attacker exploits by intercepting a user's very first HTTP request (before any redirect to HTTPS has happened) to serve a spoofed page or strip encryption from the session.
+HSTS tells the browser never to use plain HTTP for your domain again, for a set period. From then on, the browser upgrades every HTTP request to HTTPS before it even leaves the computer.
+
+That closes a specific gap. When a user first types your address, the first request might go over plain HTTP before any redirect to HTTPS. An attacker on the same café Wi-Fi could intercept that request, serve a fake page, or strip the encryption from the session.
 
 ```
 Strict-Transport-Security: max-age=63072000; includeSubDomains; preload
 ```
 
-Roll out `max-age` gradually, starting short and increasing it as you confirm every subdomain genuinely supports HTTPS, since `includeSubDomains` applies the policy to everything under your domain and a subdomain still on plain HTTP becomes unreachable until it's fixed. The `preload` directive submits your domain to a list baked into browsers themselves, which protects even a user's very first visit, but it's effectively permanent (removal from the preload list takes months to propagate) so only add it once you're confident HTTPS is fully and durably in place everywhere.
+Roll it out gradually:
+
+- **Start with a short `max-age`** and increase it as you confirm every subdomain really supports HTTPS. `includeSubDomains` applies to everything under your domain, and a subdomain still on plain HTTP becomes unreachable until it's fixed.
+- **Add `preload` last.** It submits your domain to a list built into browsers, protecting even a user's very first visit. But it's effectively permanent: removal takes months to reach users. Only add it once HTTPS is fully and reliably in place everywhere.
 
 ## X-Frame-Options and frame-ancestors
 
-X-Frame-Options prevents your pages from being loaded inside an iframe on another site, which is the core defense against clickjacking. An attack where a malicious site overlays invisible framed content from your site under deceptive UI, tricking users into clicking buttons or submitting forms they never intended to interact with.
+These stop other sites from loading your pages inside an iframe. That's the main defence against **clickjacking**, where a malicious site lays your page invisibly under a fake interface and tricks users into clicking buttons or submitting forms they never meant to touch.
 
 ```
 X-Frame-Options: DENY
 Content-Security-Policy: frame-ancestors 'none'
 ```
 
-CSP's `frame-ancestors` directive is the modern replacement and supports finer-grained control, like allowing specific trusted origins to frame a page while blocking everyone else: useful for embeddable widgets that are meant to run inside partner sites. Setting both together maintains protection for the small number of older browsers that don't support `frame-ancestors`.
+CSP's `frame-ancestors` is the modern replacement and gives finer control. For example, it can allow specific trusted partners to embed a widget while blocking everyone else. Set both headers to keep protecting the few older browsers that don't support `frame-ancestors`.
 
-## A few more worth the five minutes
+## A few more worth five minutes
 
-`X-Content-Type-Options: nosniff` stops browsers from guessing a response's content type based on its content rather than its declared `Content-Type`, which closes a path attackers used to get a browser to execute a file as script when the server intended it as plain data. `Referrer-Policy: strict-origin-when-cross-origin` limits how much of your URLs (including potentially sensitive query parameters) leak to third-party sites via the referrer header. None of these headers require application changes, and together they close off entire categories of attack that no amount of careful application code fully replaces.
+- **`X-Content-Type-Options: nosniff`** stops browsers guessing a file's type from its contents instead of trusting its declared `Content-Type`. That closes a trick where attackers got a browser to run a file as a script when the server meant it as plain data.
+- **`Referrer-Policy: strict-origin-when-cross-origin`** limits how much of your URLs, including possibly sensitive query parameters, leaks to other sites through the referrer header.
 
-## A worked failure mode
+None of these need application changes, and together they shut down whole categories of attack that careful code alone never fully covers.
 
-HSTS is set on an HTTP-only staging domain and browsers remember it; developers cannot load it. `X-Frame-Options` and CSP `frame-ancestors` disagree. Headers are only on the homepage. The failure is copy-paste headers without a rollout. HSTS with preload only when HTTPS is guaranteed; test framing; apply headers globally.
+## A real way this goes wrong
 
-## When this is the wrong tool
+Someone sets HSTS on a staging domain that only works over HTTP. Browsers remember it, and developers can no longer load staging at all. Elsewhere, `X-Frame-Options` and CSP `frame-ancestors` contradict each other. And the headers are only set on the homepage, not on the rest of the site.
 
-Header soup is the wrong tool to stop SQL injection. Do not HSTS-preload a domain you share with HTTP apps. Use headers as layers, not as the app's security model.
+The mistake is copy-pasting headers without a rollout plan. Use HSTS preload only when HTTPS is guaranteed, test framing behaviour, and apply headers across the whole site.
 
-Copy-paste from an internal success is still a failure mode. The last team had different traffic, a different datastore, and six months of scars. "Security Headers: CSP, HSTS, and Frame Options, and What Each Stops" should be adopted with the scars attached: the dashboard they wished they had, the migration they feared, the incident that made the rule. If those artifacts are missing, you are adopting a slide. Spend a day interviewing the last on-call before you spend a quarter implementing their diagram.
+## What headers can't do
+
+Headers won't stop SQL injection. Don't HSTS-preload a domain that still hosts HTTP-only apps. Treat headers as extra layers on top of secure code, not as your app's whole security model.

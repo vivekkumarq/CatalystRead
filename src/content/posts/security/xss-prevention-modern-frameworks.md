@@ -12,11 +12,19 @@ tags:
   - Frontend
 ---
 
-A lot of teams have quietly stopped thinking about cross-site scripting because their framework auto-escapes template output by default. That confidence is mostly earned: React, Vue, and Angular all treat interpolated strings as text, not markup, unless you explicitly ask them not to. The risk that remains isn't the framework failing at its job; it's the handful of APIs that exist specifically to opt out of that protection, used without anyone stopping to ask why.
+**Cross-site scripting** (XSS) means getting someone else's browser to run your JavaScript on a site they trust. Many teams have quietly stopped worrying about it because their framework escapes template output by default.
 
-## Where the escape hatches live
+That confidence is mostly earned. React, Vue and Angular all treat values you put into a template as plain text, not HTML, unless you explicitly tell them otherwise. The remaining risk isn't the framework failing; it's the handful of APIs that exist specifically to switch that protection off, used without anyone stopping to ask why.
 
-Every major framework ships an API for rendering raw HTML, and every one of them is named to sound alarming, which helps less than you'd think once it's three call sites deep in a component library. React has `dangerouslySetInnerHTML`, Vue has `v-html`, Angular has `[innerHTML]` combined with `bypassSecurityTrustHtml`. They all do the same thing: take a string and inject it into the DOM without escaping.
+## Where the escape hatches are
+
+Every major framework has an API for rendering raw HTML, and each is named to sound alarming. That helps less than you'd think once it's three components deep in a shared library:
+
+- React: `dangerouslySetInnerHTML`
+- Vue: `v-html`
+- Angular: `[innerHTML]` together with `bypassSecurityTrustHtml`
+
+They all do the same thing: take a string and put it into the page without escaping.
 
 ```jsx
 // This renders whatever is in `comment.body` as live HTML,
@@ -24,38 +32,41 @@ Every major framework ships an API for rendering raw HTML, and every one of them
 <div dangerouslySetInnerHTML={{ __html: comment.body }} />
 ```
 
-The pattern that gets teams in trouble isn't using these APIs for trusted, developer-authored content. It's reaching for them because a CMS or a markdown renderer returns HTML and it's the fastest way to display it. The moment that HTML includes anything derived from user input, upstream (a blog comment, a user's bio, a support ticket description) you have a stored XSS vector. Sanitize the string with a dedicated library like DOMPurify immediately before it hits the raw-HTML API, not somewhere upstream where a later refactor can silently drop the step.
+Using these for HTML your own developers wrote isn't the problem. The trouble starts when someone reaches for them because a CMS or Markdown renderer returns HTML and this is the quickest way to show it. As soon as that HTML includes anything that came from a user (a blog comment, a profile bio, a support ticket) you have **stored XSS**.
 
-## The vectors auto-escaping doesn't cover
+Clean the string with a dedicated library like **DOMPurify** right before it reaches the raw-HTML API. Don't do it somewhere earlier, where a later refactor can quietly drop the step.
 
-Text interpolation is protected. URLs and attributes are a different story. An `href` or `src` bound directly to user input can carry a `javascript:` URI, and depending on the framework and browser, that can execute on click without ever touching `innerHTML`.
+## What auto-escaping doesn't cover
+
+Text inside a template is protected. **URLs and attributes** are a different story. An `href` or `src` bound directly to user input can contain a `javascript:` URL, and depending on the framework and browser, that can run when clicked, without ever touching `innerHTML`.
 
 ```jsx
 // A user-controlled href can be javascript:alert(document.cookie)
 <a href={user.website}>{user.website}</a>
 ```
 
-Validate that URLs from user input actually start with `http://` or `https://` before rendering them as links, or route them through a URL parsing library that rejects other schemes outright.
+Check that URLs from users start with `http://` or `https://` before rendering them as links, or run them through a URL parser that rejects every other scheme.
 
-Server-side rendering introduces its own gap: state serialized into the initial HTML payload for hydration is a string being embedded into a script tag, and if it's built with naive string concatenation instead of a proper JSON-safe serializer, an attacker-controlled value containing `</script>` can break out of the intended context entirely.
+**Server-side rendering** has its own gap. The state you embed in the first HTML response, so the page can hydrate, is a string inside a `<script>` tag. If it's built by gluing strings together instead of with a proper JSON-safe serialiser, a user value containing `</script>` can break out and inject its own script.
 
-## Content Security Policy as the backstop
+## Content Security Policy as the safety net
 
-Escaping and sanitization are the primary defense, but they rely on every developer remembering to apply them correctly, every time, forever. A Content Security Policy header is worth adding specifically because it fails safe when someone doesn't: even if an unsanitized string does make it into the DOM, a policy that disallows inline scripts and restricts script sources to your own domains stops most exploitation attempts cold.
+Escaping and sanitising are the main defence, but they depend on every developer getting it right, every time, forever. A **Content Security Policy** (CSP) header is worth adding because it fails safe when someone doesn't. Even if an unsanitised string reaches the page, a policy that blocks inline scripts and only allows scripts from your own domains stops most attacks cold.
 
 ```
 Content-Security-Policy: script-src 'self'; object-src 'none'; base-uri 'self';
 ```
 
-Start with report-only mode, since a real application will have violations you don't expect (inline event handlers, third-party widgets, analytics snippets) and you want visibility into those before you start blocking traffic. Once the report queue is quiet, flip to enforcing mode. CSP won't catch everything, and it's not a substitute for sanitizing input, but it's the layer that survives the next time someone new to the codebase reaches for the raw-HTML escape hatch without knowing why it's dangerous.
+Start in **report-only** mode. A real app will have violations you didn't expect, such as inline event handlers, third-party widgets and analytics snippets, and you want to see those before you start blocking. Once the reports go quiet, switch to enforcing.
 
-## A worked failure mode
+CSP won't catch everything and doesn't replace sanitising input. But it's the layer that survives the next time someone new reaches for the raw-HTML escape hatch without knowing why it's dangerous.
 
-React is used so XSS is "impossible," then `dangerouslySetInnerHTML` renders CMS HTML. Angular `bypassSecurityTrustHtml` copies from a Stack Overflow. A markdown renderer allows raw HTML. The failure is a framework guarantee you opted out of. Sanitize with a maintained policy, or do not render HTML.
+## A real way this goes wrong
 
-## When this is the wrong tool
+A team uses React, so XSS is "impossible", until someone renders CMS HTML with `dangerouslySetInnerHTML`. Another copies an Angular `bypassSecurityTrustHtml` snippet from Stack Overflow. A third uses a Markdown renderer that allows raw HTML through.
 
-A sanitizer is the wrong tool if you can use text content. Frameworks are the wrong excuse to skip CSP. Do not write HTML concatenations in 2026. Stay in default encoding; sanitize only with a policy you test.
+In each case, the framework's guarantee was there and someone opted out of it. Sanitise with a maintained, tested policy, or don't render HTML at all.
 
-A second, quieter failure is operational: the idea is copied from a talk into a path that has no rollback, no owner, and no metric that would show the invariant breaking. For "XSS Prevention in Modern Frameworks", that usually means a Friday deploy with production as the first realistic test. Write down the user-visible symptom, the invariant, and the revert before you scale the pattern. If revert is a data rewrite, you do not have a revert. You have a project. Practice the failure in staging with production-sized data at least once, or you will practice it on customers.
-If a dry-run in staging with production-like volume does not reproduce the benefit, do not scale the idea on a hope and a dashboard. Ship the smaller version that you can revert in one deploy.
+## When a sanitiser is the wrong tool
+
+If plain text would do, use plain text and skip the sanitiser. Using a framework is no excuse to skip CSP. And don't build HTML by concatenating strings in 2026. Stay with the framework's default escaping, and sanitise only with a policy you actually test.
