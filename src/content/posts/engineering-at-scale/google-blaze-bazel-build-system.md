@@ -19,38 +19,89 @@ sources:
     url: "https://opensource.googleblog.com"
 ---
 
-A monorepo with billions of lines of code creates a build problem that ordinary build tools weren't designed for: you can't afford to rebuild the entire codebase, or even naively check whether the entire codebase needs rebuilding, every time one engineer changes one file. Traditional build systems like Make work fine for a single project's dependency graph, but scale poorly to a codebase where a single build might depend, transitively, on thousands of other internal libraries maintained by teams the person building has never talked to. Google's answer was Blaze, the internal build system that underlies almost everything built at the company, later released to the public in a reimplemented open-source form called Bazel.
+A monorepo with **billions of lines of code** creates a build problem ordinary build tools weren't designed for.
 
-## Hermetic, reproducible builds as the non-negotiable rule
+You can't afford to rebuild the whole codebase, or even naively *check* whether the whole codebase needs rebuilding, every time one engineer changes one file.
 
-Blaze's foundational principle is that builds must be hermetic: given the same source code and the same build inputs, a build should produce byte-for-byte identical output regardless of what machine ran it, what else was installed on that machine, or what time it ran. This sounds like an obvious property to want, but most build systems don't actually guarantee it. They quietly depend on whatever compiler version, system libraries, or environment variables happen to be present on the machine that ran the build, which is exactly how "works on my machine" bugs happen.
+Traditional tools like **Make** work fine for a single project's dependency graph. They scale poorly to a codebase where one build might depend, transitively, on **thousands** of internal libraries, maintained by teams the person building has never spoken to.
 
-Hermeticity is what makes Blaze's other big feature, aggressive caching, safe. If a build target's inputs (source files, dependencies, build flags) haven't changed, Blaze can reuse a previously-built output rather than rebuilding, and because builds are hermetic, that cached output is provably identical to what a fresh build would produce. At Google's scale, this caching, extended to a distributed remote cache shared across the whole engineering organization, means most engineers' builds are mostly cache hits: someone else already built most of what you depend on, and you only pay the cost of building what actually changed.
+Google's answer was **Blaze**, the internal build system underneath almost everything the company builds. It was later released publicly as a reimplemented, open-source version called **Bazel**.
 
-## Explicit dependency declarations, not automatic discovery
+## Hermetic, reproducible builds are non-negotiable
 
-Blaze and Bazel require every build target to explicitly declare its dependencies rather than letting the build system infer them by scanning source files for imports. This is more upfront work for engineers, but it gives the build system a precise, complete dependency graph it can use to parallelize builds aggressively, determine exactly what needs rebuilding after a change, and support tooling like large-scale automated refactoring that depends on knowing the dependency graph accurately rather than approximately. It also prevents a common failure mode in looser build systems, where code accidentally compiles because of an unintended, undeclared dependency that happens to be present in the build environment.
+Blaze's founding principle is that builds must be **hermetic**.
+
+Given the same source code and the same build inputs, a build should produce **byte-for-byte identical output**, regardless of:
+
+- which machine ran it,
+- what else was installed on that machine,
+- what time it ran.
+
+It sounds obvious, but most build systems don't actually guarantee it. They quietly depend on whatever compiler version, system libraries or environment variables happen to be on the build machine. That's exactly where "works on my machine" bugs come from.
+
+**Hermeticity is what makes aggressive caching safe.** If a target's inputs (source files, dependencies, build flags) haven't changed, Blaze can **reuse** a previously built output, instead of rebuilding.
+
+Because builds are hermetic, that cached output is provably identical to what a fresh build would produce.
+
+At Google's scale, this caching is extended to a **distributed remote cache** shared across the whole engineering organization. So most engineers' builds are mostly **cache hits**. Someone else has already built most of what you depend on, and you only pay for what actually changed.
+
+## Declared dependencies, not automatic discovery
+
+Blaze and Bazel require every build target to **explicitly declare its dependencies**, instead of the build system inferring them by scanning source files for imports.
+
+That's more upfront work for engineers. But it gives the build system a **precise, complete dependency graph**, which it uses to:
+
+- parallelize builds aggressively,
+- work out exactly what needs rebuilding after a change,
+- support tools like **large-scale automated refactoring**, which depend on knowing the graph accurately, not approximately.
+
+It also prevents a common failure in looser build systems: code that compiles **by accident**, because of an unintended, undeclared dependency that happens to be present in the build environment.
 
 ## From internal tool to industry standard
 
-Google open-sourced a reimplementation of Blaze as Bazel in 2015, and it's since been adopted well beyond Google by companies with their own large, multi-language monorepos or multi-repo builds that need the same hermetic, cacheable, precisely-dependency-tracked properties. Its adoption outside Google is itself evidence that the problems Blaze solved weren't unique to Google's scale. They show up, in smaller form, anywhere a codebase and engineering organization grow past what ad hoc build scripts and Makefiles can comfortably handle.
+Google open-sourced its reimplementation, Bazel, in 2015.
 
-## What broke when they scaled
+It's since been adopted well beyond Google, by companies with large multi-language monorepos (or multi-repo builds) that need the same hermetic, cacheable, precisely tracked builds.
 
-Make and recursive CMake do not know the whole graph of a billion-line monorepo. Blaze (internal) / Bazel (open source) require hermetic, declared dependencies so remote cache hits are correct. What broke earlier systems was hidden deps ("it worked on my machine") and non-reproducible outputs that poisoned the cache. Google's build is a distributed system: a scheduler, workers, a content-addressed cache.
+That adoption is itself evidence that Blaze's problems weren't unique to Google's scale. They show up, in smaller form, anywhere a codebase and team grow past what ad hoc build scripts and Makefiles can comfortably handle.
 
-Bazel's cost for smaller teams is BUILD file boilerplate and fighting languages that want implicit imports. Non-hermetic actions silently break remote execution. Test sprawl still needs a test strategy (tap, affected targets) or CI time dominates. Bazel shines when the graph is huge and cache hits matter; it is heavy when you have a 20-file app.
+## What broke as they scaled
 
-The CACM monorepo paper and Bazel docs are the public trail, not a fictional "Blaze: OSDI" paper.
+**Make doesn't know the whole graph.** Make and recursive CMake don't know the whole graph of a billion-line monorepo.
 
-## A smaller-team version of the same idea
+Blaze, and Bazel, require **hermetic, declared dependencies**, so remote cache hits are actually correct.
 
-Pin dependencies, run tests in CI, cache `node_modules`/pip. Adopt Bazel when multiple languages and a large graph make incremental builds the bottleneck. Hermeticity: no undeclared network in tests. Remote cache from a vendor if you cannot build one.
+What broke earlier systems was:
 
-## What you can borrow
+- **hidden dependencies** ("it worked on my machine"),
+- **non-reproducible outputs** that poisoned the cache.
 
-- Hermetic builds (same inputs always produce the same output, regardless of machine) are the prerequisite for safe build caching; without hermeticity, caching just produces subtle bugs.
-- Explicit dependency declarations cost more upfront but pay off heavily once you need reliable incremental builds or accurate large-scale refactoring tooling.
-- A shared remote build cache across your whole engineering organization can turn most individual builds into cache hits, cutting build time dramatically at almost no cost to correctness.
-- Build system investment scales in value with codebase and team size. It's reasonable for a small team to stay on simpler tools far longer than Google did.
-- If you're already fighting flaky or environment-dependent builds, that's usually a sign hermeticity is missing, not that you need more caching.
+**Google's build is a distributed system**: a scheduler, workers, and a content-addressed cache.
+
+**Bazel has real costs for smaller teams.**
+
+- **BUILD-file boilerplate.**
+- **Fighting languages** that expect implicit imports.
+- **Non-hermetic actions** that silently break remote execution.
+- **Test sprawl** still needs a test strategy (running only affected targets), or CI time dominates.
+
+Bazel shines when the graph is huge and cache hits matter. It's heavy for a 20-file app.
+
+(The public record is the CACM paper on Google's monorepo, and the Bazel docs. There's no separate academic paper describing Blaze itself.)
+
+## The same idea for a smaller team
+
+- Pin your dependencies.
+- Run tests in CI.
+- Cache `node_modules` and pip downloads.
+- Adopt Bazel when several languages, and a large graph, make incremental builds the bottleneck.
+- Practise hermeticity: no undeclared network access in tests.
+- Use a vendor's remote cache, if you can't run your own.
+
+## What to take away
+
+- Hermetic builds (the same inputs always give the same output, on any machine) are the prerequisite for safe caching. Without hermeticity, caching just produces subtle bugs.
+- Explicit dependency declarations cost more upfront, and pay off heavily once you need reliable incremental builds, or accurate large-scale refactoring tools.
+- A shared remote build cache across your whole engineering organization can turn most builds into cache hits, cutting build time dramatically, at almost no cost to correctness.
+- Build-system investment grows in value with codebase and team size. It's reasonable for a small team to stay on simpler tools far longer than Google did.
+- If you're already fighting flaky or environment-dependent builds, that usually means hermeticity is missing, not that you need more caching.
