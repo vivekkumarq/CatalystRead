@@ -12,15 +12,58 @@ tags:
   - Performance
 ---
 
-Caching sits directly in the critical path of almost everything Twitter serves (timelines, social graph lookups, tweet objects) which meant that even small inefficiencies in the caching layer translated into real, aggregate cost and latency at Twitter's request volume. Stock Memcached, the industry-standard caching daemon that Twitter started with like most large web companies, was built for general-purpose use rather than for the specific operational demands of running at Twitter's scale: predictable memory behavior under high churn, low per-connection overhead with enormous connection counts, and visibility into exactly what the cache was doing at any moment. Rather than continuing to run stock Memcached and work around its limitations at the application layer, Twitter invested directly in owning and reshaping its caching infrastructure.
+Caching sits **directly in the critical path** of almost everything Twitter serves:
 
-## Twemcache and the memory fragmentation problem
+- **timelines**,
+- **social graph** lookups,
+- **tweet objects**.
 
-Twitter's first major step was Twemcache, a fork of Memcached tuned for Twitter's specific workload characteristics and operational needs. One recurring pain point with stock Memcached at high scale was memory fragmentation from its slab allocator under Twitter's particular mix of item sizes and churn rates, which could leave a cache instance with plenty of free memory in aggregate but unable to satisfy new allocations efficiently. Twemcache added instrumentation, stats, and operational improvements suited to running thousands of cache instances reliably, treating the kind of visibility an SRE needs (per-instance stats, connection behavior, eviction patterns) as a first-class feature rather than something to infer indirectly.
+So even **small inefficiencies** in the cache added up to **real cost and latency** at Twitter's request volume.
+
+Like most large web companies, Twitter started with **stock Memcached**, the industry-standard caching daemon.
+
+But Memcached was built for **general-purpose** use, not for Twitter's specific operational demands:
+
+- **predictable memory behaviour** under **high churn**,
+- **low per-connection overhead**, with **enormous** numbers of connections,
+- **visibility** into exactly what the cache is doing at any moment.
+
+Instead of working around those limits in application code, Twitter **invested in owning and reshaping** its caching infrastructure.
+
+## Twemcache and memory fragmentation
+
+Twitter's first major step was **Twemcache**: a **fork of Memcached**, tuned for Twitter's workload and operational needs.
+
+**The fragmentation problem.** A recurring pain with stock Memcached at high scale was **memory fragmentation** from its **slab allocator**.
+
+With Twitter's particular mix of **item sizes** and **churn rates**, an instance could have **plenty of free memory overall**, but still **fail to satisfy new allocations efficiently**.
+
+**Visibility as a feature.** Twemcache added **instrumentation**, **stats** and operational improvements for running **thousands** of cache instances reliably.
+
+It treated the visibility an SRE needs as a **first-class feature**, not something to infer indirectly:
+
+- **per-instance stats**,
+- **connection behaviour**,
+- **eviction patterns**.
 
 ## Pelikan: rebuilding the cache as a framework
 
-Twitter's caching investment matured further with Pelikan, a framework for building cache servers rather than a single fixed cache implementation. The insight behind Pelikan was that "cache" isn't really one workload. A cache backing a hot, small, read-dominated dataset behaves very differently from one backing a large, write-heavy dataset with short-lived items, and a single monolithic implementation optimized for one pattern inevitably makes compromises for the others. Pelikan provided modular building blocks (storage backends, protocols, eviction policies) that could be assembled into a cache server tuned for a specific workload, including a segment-based storage engine designed to reduce the fragmentation and metadata overhead that had been a persistent issue with slab-based allocators.
+Twitter's caching work matured further with **Pelikan**: a **framework for building cache servers**, not a single fixed implementation.
+
+**"Cache" isn't one workload.**
+
+- A cache for a **hot, small, read-heavy** dataset behaves very differently from
+- one for a **large, write-heavy** dataset with **short-lived** items.
+
+A single implementation optimized for one pattern **inevitably compromises** on the others.
+
+**Building blocks.** Pelikan provides **modular building blocks** you assemble into a server **tuned for a specific workload**:
+
+- **storage backends**,
+- **protocols**,
+- **eviction policies**.
+
+That included a **segment-based storage engine**, designed to reduce the **fragmentation** and **metadata overhead** that had plagued slab-based allocators.
 
 ```
 workload profile --> Pelikan building blocks --> tuned cache server
@@ -29,17 +72,52 @@ workload profile --> Pelikan building blocks --> tuned cache server
 
 ## Treating cache infrastructure as a product
 
-The throughline across Twitter's caching evolution is treating caching as owned, first-class infrastructure with its own dedicated engineering investment, rather than a commodity dependency you install and leave alone. That meant building deep operational tooling (dashboards, alerting, capacity models specific to cache behavior) and being willing to fork or rebuild lower layers of the stack when off-the-shelf software's design assumptions stopped matching Twitter's actual traffic patterns. At Twitter's request volume, cache hit rate and eviction behavior directly moved user-facing latency and back-end database load, which made this kind of investment pay for itself in ways that wouldn't be justified at smaller scale.
+The thread running through all of this: caching is **owned, first-class infrastructure**, with its own dedicated engineering investment. **Not** a commodity dependency you install and forget.
 
-## Operational gotchas of forking the cache
+That meant:
 
-Twitter's path from memcached to owned cache infrastructure came from needing features and operations the upstream did not give them. The failure mode for a mid-size team is forking too early: you now own a C codebase and a cluster, and you still have hot keys. Steal the operational lessons (consistent hashing, connection pooling, leases) from Twemproxy or a managed Redis, and fork only when you have a specific, measured gap.
+- deep **operational tooling** (dashboards, alerting, **capacity models** specific to cache behaviour),
+- being willing to **fork or rebuild** lower layers when off-the-shelf software's assumptions **stopped matching** Twitter's traffic.
 
-The concrete failure mode is a custom cache that no longer takes security patches because the fork drifted. Another is client libraries that speak only the fork's protocol, so a rollback to memcached is fiction. Operational gotcha: cache as a source of truth for tweets that should have been in the timeline store; a flush becomes a public incident. Keep TTL and a rebuild. Multi-DC cache replication of unauthenticated tweets is a product leak if private status bits ride along. Separate keys. Twitter-scale justified Pelikan and similar. Your scale justifies not running a unique daemon. Measure hit rate, tail latency, and error amplification on node death. If losing one cache node takes the site to the database, you needed replicas or shedding, not a fork. The steal is treating cache as a product with an on-call, not a leftover apt package.
+At Twitter's volume, **hit rate** and **eviction behaviour** directly moved **user-facing latency** and **database load**. So this investment **paid for itself**, in a way it wouldn't at smaller scale.
 
-## What you can borrow
+## How forking a cache goes wrong
 
-- Don't assume general-purpose infrastructure was tuned for your workload: profile it under your actual traffic before assuming the defaults are fine.
-- Memory fragmentation and allocator behavior are easy to overlook until you're running at a scale where they show up as real capacity waste; they're worth understanding before that point, not after.
-- "Cache" is not one workload: a system optimized for hot small data and one optimized for high-churn write-heavy data have genuinely different ideal designs.
-- Deep operational visibility (per-instance stats, eviction patterns, connection behavior) is what actually lets you run infrastructure well at scale, not just the core serving logic.
+Twitter moved from Memcached to owned cache infrastructure because it needed **features and operations upstream didn't provide**.
+
+**Forking too early.** For a mid-size team, the failure is **forking too early**. You now own **a C codebase and a cluster**, and you **still have hot keys**.
+
+Borrow the **operational lessons** instead, from **Twemproxy** or a **managed Redis**:
+
+- **consistent hashing**,
+- **connection pooling**,
+- **leases**.
+
+Fork **only** when you have a **specific, measured gap**.
+
+**Missing security patches.** A custom cache that **stops getting security patches**, because the fork **drifted**.
+
+**No real rollback.** **Client libraries** that only speak **the fork's protocol**, so a **rollback to Memcached** is fiction.
+
+**Cache as the source of truth.** Treating the **cache as the source of truth** for tweets that belonged in the **timeline store**. A **flush** becomes a **public incident**. Keep a **TTL**, and a **rebuild** path.
+
+**Leaking private data across data centres.** **Replicating cached tweets across data centres** is a **product leak** if **private-status bits** ride along. **Separate the keys.**
+
+**Running a unique daemon.** Twitter's scale justified Pelikan. **Your scale justifies not running a unique daemon.**
+
+**Measure:**
+
+- **hit rate**,
+- **tail latency**,
+- **error amplification** when a node dies.
+
+**Losing a node.** If **losing one cache node** sends the site to the database, you needed **replicas or load shedding**, not a fork.
+
+The lesson worth borrowing: treat the cache as **a product with an on-call rotation**, not a leftover `apt` package.
+
+## What to take away
+
+- Don't assume general-purpose infrastructure is tuned for your workload. Profile it under your actual traffic before assuming the defaults are fine.
+- Memory fragmentation and allocator behaviour are easy to overlook until they show up as real wasted capacity at scale. Understand them before that point, not after.
+- "Cache" isn't one workload. A system for hot, small data and one for high-churn, write-heavy data have genuinely different ideal designs.
+- Deep operational visibility (per-instance stats, eviction patterns, connection behaviour) is what really lets you run infrastructure well at scale, not just the core serving logic.
