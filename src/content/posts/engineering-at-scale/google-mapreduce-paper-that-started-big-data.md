@@ -17,39 +17,97 @@ sources:
     url: "https://research.google"
 ---
 
-In 2004, Jeffrey Dean and Sanjay Ghemawat published "MapReduce: Simplified Data Processing on Large Clusters" at OSDI, describing a programming model Google had already been using internally to process the enormous datasets behind web search, building the index, analyzing link graphs, processing logs across thousands of machines. The paper's real contribution wasn't a new algorithm; it was a simplification that let engineers who weren't distributed-systems experts write large-scale parallel jobs without personally solving fault tolerance, scheduling, and data movement every time.
+In 2004, Jeffrey Dean and Sanjay Ghemawat published *MapReduce: Simplified Data Processing on Large Clusters* at OSDI.
 
-## Two functions, and everything else is infrastructure's problem
+It described a programming model Google was already using internally to process the enormous datasets behind web search: building the index, analysing link graphs, processing logs across thousands of machines.
 
-The programming model is deliberately narrow: a `map` function takes an input record and emits key-value pairs, and a `reduce` function takes all values sharing a key and combines them into a result. That's it. Everything else, splitting the input across machines, scheduling map and reduce tasks, shuffling intermediate data from mappers to the right reducers, retrying failed tasks, and handling stragglers, is handled by the underlying MapReduce runtime rather than the application programmer.
+The paper's real contribution wasn't a new algorithm. It was a **simplification**.
 
-That separation mattered because before MapReduce, engineers at Google (and everywhere else running large-scale batch jobs) were re-solving the same distributed-systems problems inside every new large-data job: how do you recover when a worker machine dies partway through? How do you avoid one slow machine holding up an entire job? MapReduce answered those questions once, in the framework, and let application code stay focused on the actual transformation logic. Fault tolerance came largely for free: if a worker failed, its tasks were simply rescheduled elsewhere, since map and reduce tasks were designed to be idempotent and re-runnable against the same input.
+Engineers who weren't distributed-systems experts could write large-scale parallel jobs, **without personally solving** fault tolerance, scheduling and data movement every time.
+
+## Two functions, and everything else is the infrastructure's problem
+
+The programming model is deliberately narrow:
+
+- A **`map`** function takes an input record, and emits key-value pairs.
+- A **`reduce`** function takes all the values sharing a key, and combines them into a result.
+
+That's it. The **MapReduce runtime** handles everything else:
+
+- splitting the input across machines,
+- scheduling map and reduce tasks,
+- **shuffling** intermediate data from mappers to the right reducers,
+- retrying failed tasks,
+- dealing with **stragglers** (slow machines).
+
+That separation mattered. Before MapReduce, engineers at Google (and everywhere else running big batch jobs) re-solved the same distributed-systems problems inside every new job:
+
+- How do you recover when a worker dies partway through?
+- How do you stop one slow machine holding up the whole job?
+
+MapReduce answered those questions **once**, in the framework. Application code could stay focused on the actual transformation.
+
+**Fault tolerance came almost for free.** If a worker failed, its tasks were simply **rescheduled elsewhere**. That works because map and reduce tasks were designed to be **idempotent**, and safely re-runnable against the same input.
 
 ## Built on Google's existing infrastructure
 
-MapReduce didn't stand alone: it was designed to run on top of the Google File System (GFS), reading input splits directly from GFS and writing output back to it, which meant the scheduler could exploit data locality by preferring to run a task on (or near) the machine that already held its input data, cutting down on network transfer at a scale where network bandwidth between racks was a real bottleneck.
+MapReduce didn't stand alone. It was designed to run on top of the **Google File System (GFS)**:
+
+- reading input splits directly from GFS,
+- writing output back to it.
+
+That let the scheduler exploit **data locality**. It preferred running a task on (or near) the machine that already held its input. At a scale where bandwidth **between racks** was a real bottleneck, that cut network transfer a lot.
 
 ## The Hadoop feedback loop
 
-Google never open sourced MapReduce itself, but publishing the paper was enough: engineers at Yahoo, most notably Doug Cutting, used it as the blueprint for Apache Hadoop's MapReduce implementation and the Hadoop Distributed File System modeled on GFS. That open source implementation is what actually put MapReduce into the hands of the rest of the industry, and it kicked off the "big data" tooling explosion of the late 2000s and early 2010s: Hive, Pig, HBase, and eventually the entire Hadoop ecosystem trace their lineage back to a paper describing an internal Google tool.
+Google never open-sourced MapReduce itself. But **publishing the paper was enough**.
 
-Inside Google itself, MapReduce's dominance didn't last forever. The company later moved much of its internal large-scale processing toward newer systems like FlumeJava and Cloud Dataflow, which offered more expressive pipeline abstractions than MapReduce's rigid two-phase model. But the paper's real legacy isn't the specific API, it's establishing that "give programmers a narrow, restricted model and let the framework handle distribution" was a viable, even preferable, way to make distributed computing broadly accessible.
+Engineers at Yahoo, most notably **Doug Cutting**, used it as the blueprint for:
 
-## What broke when they scaled
+- **Apache Hadoop**'s MapReduce implementation,
+- the **Hadoop Distributed File System (HDFS)**, modelled on GFS.
 
-MapReduce (Dean and Ghemawat, OSDI 2004) made shuffle, retry, and locality the framework's problem. What broke at Google later was the two-phase straitjacket: iterative algorithms, joins, and pipelines of many MR jobs with HDFS-like materialization between them. Stragglers (one slow map holding the job) needed speculative execution. Small files and tiny tasks overwhelmed the scheduler. The Hadoop ecosystem inherited all of this, then spent a decade building Hive, Spark, and FlumeJava/Dataflow-style DAGs to escape rigid map-then-reduce.
+That open-source implementation is what actually put MapReduce in the rest of the industry's hands.
 
-Fault tolerance via rerunning tasks only works if tasks are side-effect free. Jobs that wrote to external systems without idempotency duplicated data. GFS locality mattered until the network fabric (Jupiter) made shuffle cheaper. The bottleneck moved.
+It kicked off the **"big data"** tooling explosion of the late 2000s and early 2010s. Hive, Pig, HBase, and eventually the whole Hadoop ecosystem trace their lineage back to a paper about an internal Google tool.
 
-Publishing the paper created Hadoop; Google's internal successor path did not wait for Hadoop.
+**Inside Google**, MapReduce's dominance didn't last forever. The company later moved much of its internal large-scale processing to newer systems like **FlumeJava** and **Cloud Dataflow**. Those offered more expressive pipeline abstractions than MapReduce's rigid two-phase model.
 
-## A smaller-team version of the same idea
+But the paper's real legacy isn't its specific API. It established that **"give programmers a narrow, restricted model, and let the framework handle distribution"** is a viable, even preferable, way to make distributed computing broadly accessible.
 
-Batch jobs with retryable workers and a shuffle you did not write. Spark or a cloud dataflow is the 2020s default. Keep tasks idempotent. Do not implement MapReduce from the paper unless you are learning. Prefer a DAG engine when you have more than one shuffle.
+## What broke as they scaled
 
-## What you can borrow
+**The two-phase model became a straitjacket.** MapReduce (Dean and Ghemawat, OSDI 2004) made shuffling, retries and locality the framework's problem.
+
+What broke at Google later was the **two-phase straitjacket**:
+
+- **iterative algorithms**,
+- **joins**,
+- **pipelines** of many MapReduce jobs, each writing its full output to disk before the next could start.
+
+**Stragglers** (one slow map task holding up the whole job) needed **speculative execution**: running a backup copy of slow tasks.
+
+**Small files and tiny tasks** overwhelmed the scheduler.
+
+The Hadoop ecosystem inherited all of this. It then spent a decade building Hive, Spark, and FlumeJava/Dataflow-style DAG engines, to escape the rigid map-then-reduce shape.
+
+**Retries need pure tasks.** Fault tolerance by rerunning tasks only works if tasks have **no side effects**. Jobs that wrote to external systems without idempotency **duplicated data**.
+
+**The bottleneck moved.** GFS locality mattered until the network fabric (Jupiter) made shuffling cheaper.
+
+Publishing the paper created Hadoop. Google's own path to successors didn't wait for Hadoop.
+
+## The same idea for a smaller team
+
+- Run batch jobs with **retryable workers**, and a shuffle you didn't have to write.
+- **Spark**, or a cloud dataflow service, is the 2020s default.
+- Keep tasks **idempotent**.
+- Don't implement MapReduce from the paper, unless you're learning.
+- Prefer a **DAG engine** once you have more than one shuffle.
+
+## What to take away
 
 - A narrow, restrictive programming model can be a feature, not a limitation, if it lets the framework guarantee fault tolerance and correctness for you.
-- Design for idempotent, retryable units of work. It's what makes "just retry it on another machine" a viable failure-recovery strategy.
-- Exploit data locality when you control both the storage and compute layers; don't move data further than you have to.
+- Design for idempotent, retryable units of work. That's what makes "just retry it on another machine" a viable recovery strategy.
+- Exploit data locality when you control both storage and compute. Don't move data further than you have to.
 - Publishing how a system works can spread its influence further than the system itself ever will.
