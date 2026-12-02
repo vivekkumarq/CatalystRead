@@ -17,34 +17,98 @@ sources:
     url: "https://research.google"
 ---
 
-Access control sounds simple until you have to run it across dozens of products, billions of users, and permission relationships that get genuinely complicated: a Google Drive folder shared with a specific group, which itself contains a subgroup, where one member also has an individual share on a single file inside that folder, and where all of that has to resolve correctly and consistently within milliseconds on every single access check, globally, without ever incorrectly granting access even briefly during a permission change. Left to grow organically, every product team at Google would have built its own bespoke authorization logic, with its own bugs, its own consistency guarantees (or lack of them), and its own way of representing something as basic as "is this user a member of this group." Zanzibar, described in the 2019 USENIX ATC paper "Zanzibar: Google's Consistent, Global Authorization System" by Ruoming Pang and coauthors, was built to be the one authorization system instead, serving check requests across Google Drive, Calendar, Photos, Maps, and YouTube, among many other products.
+Access control sounds simple, until you run it across dozens of products and billions of users, with permission relationships that get genuinely complicated.
+
+Picture this, in Google Drive:
+
+- a folder is shared with a **group**,
+- that group contains a **subgroup**,
+- one member also has an **individual share** on a single file inside that folder.
+
+All of that has to resolve **correctly and consistently**, within **milliseconds**, on **every single access check**, globally. And it must **never** wrongly grant access, even briefly, during a permission change.
+
+Left to grow organically, every product team at Google would have built its own authorization logic, with:
+
+- its own bugs,
+- its own consistency guarantees (or lack of them),
+- its own way of representing something as basic as "is this user a member of this group?"
+
+**Zanzibar**, described in the 2019 USENIX ATC paper *Zanzibar: Google's Consistent, Global Authorization System* (Ruoming Pang and colleagues), was built to be **the one authorization system** instead.
+
+It serves access checks for Google Drive, Calendar, Photos, Maps, YouTube, and many other products.
 
 ## Relationship tuples: one data model for every kind of permission
 
-Zanzibar's core abstraction is deceptively simple: every permission relationship, no matter how complex the product's actual sharing model is, is represented as a relationship tuple of the form object#relation@user, "this document has this relation to this user (or group)." A folder being shared with a group becomes a tuple; that group having members becomes more tuples; a subfolder inheriting a parent folder's permissions becomes a rule referencing the parent's tuples rather than needing its own separate copy. Access checks then become graph traversal over these tuples: does a path exist connecting the requesting user to the requested permission on the requested object, potentially through several layers of group membership and inheritance.
+Zanzibar's core abstraction is deceptively simple.
 
-This uniform representation is what let Zanzibar serve wildly different products' authorization models through the same underlying system. A namespace configuration per product defines the specific relations and inheritance rules that product needs, while the tuple storage, indexing, and check evaluation machinery underneath is completely shared.
+**Every permission relationship**, however complex the product's sharing model, is represented as a **relationship tuple**:
 
-## "New enough" consistency instead of always-latest
+```
+object#relation@user
+```
 
-The hardest technical problem Zanzibar had to solve is a subtle consistency issue: when someone revokes another user's access, every subsequent access check anywhere in the world needs to reflect that revocation, immediately, with no window where a stale check could still say "access granted." But requiring every single check to hit the absolute latest global state, everywhere, would be prohibitively slow at Zanzibar's request volume. Zanzibar's answer is a mechanism it calls "zookies," tokens that let a check request specify it needs to see at least as recent a state as some reference point, giving callers a way to get strong, "new enough" consistency exactly when the safety guarantee actually matters (right after a permission change) without paying that cost on every single check globally.
+In words: "this object has this relation to this user (or group)". For example:
 
-## What broke when they scaled
+- A **folder shared with a group** becomes a tuple.
+- That **group's members** become more tuples.
+- A **subfolder inheriting** its parent's permissions becomes a **rule** that refers to the parent's tuples, instead of needing its own copy.
 
-Per-product ACL tables do not compose: Drive sharing a document with a Group that contains a Group, Calendar, Photos, each reinventing "who can read." Zanzibar (Pang et al., USENIX ATC 2019) stores relationship tuples and evaluates "does user U have relation R on object O" with a consistent-enough global snapshot (the zookie / consistency token model). What breaks authorization at Google scale is graph depth (nested groups), hot objects (a viral doc), and the latency SLO of a check on every request.
+**An access check becomes graph traversal** over these tuples. Does a path exist, connecting the requesting user to the requested permission on the requested object, perhaps through several layers of group membership and inheritance?
 
-"New enough" consistency is the product decision: a check can be slightly stale so the system stays fast, while a caller that just wrote an ACL can pass a zookie to avoid checking against a snapshot from before their write. Teams that demand linearizable checks on every Read pay in tail latency. Namespace configuration (object types, relations, rewrite rules) is a programming language; a bad rewrite can make checks explode into millions of edges.
+This **uniform representation** is what lets Zanzibar serve wildly different products' authorization models through **one** system.
 
-OpenFGA and SpiceDB are public implementations of the idea; they are not Zanzibar's fleet.
+- A **namespace configuration** for each product defines the relations and inheritance rules it needs.
+- The tuple storage, indexing and check evaluation underneath are completely **shared**.
 
-## A smaller-team version of the same idea
+## "New enough" consistency, instead of always-latest
 
-A central `can(user, rel, object)` service with tuples in Postgres and a cache. Support groups as tuples. Return a token after ACL writes for read-your-writes. Flatten only to a depth you can bound. Do not put authorization logic in every microservice's if-statements once you have three products.
+The hardest problem Zanzibar had to solve is a subtle consistency issue.
 
-## What you can borrow
+**When someone revokes access**, every later access check anywhere in the world must reflect that revocation **immediately**. There can't be a window where a stale check still says "access granted".
 
-- Centralizing authorization logic into one shared system, rather than letting every product or service implement its own, eliminates an entire class of inconsistent-permission-bugs and security gaps.
-- A uniform relationship-graph data model (object, relation, subject) can represent surprisingly varied permission schemes (direct sharing, group membership, inheritance) through the same underlying mechanism.
-- Distinguish between checks that need strict, just-happened consistency (right after a permission revocation) and checks that can tolerate slightly stale reads: treating every check as needing the strictest guarantee is usually unnecessary and expensive.
-- Design your authorization system's data model to be extensible per-product (Zanzibar's namespace configs) rather than hardcoding one product's sharing semantics into the core system.
-- Authorization is worth treating as shared infrastructure early, even at moderate scale: retrofitting consistent access control after every team has already built its own is far more painful than starting centralized.
+But requiring **every** check to read the absolute latest global state would be prohibitively slow at Zanzibar's volume.
+
+Zanzibar's answer is a mechanism called **"zookies"**:
+
+- A zookie is a token that lets a check say it needs to see a state **at least as recent as** some reference point.
+- Callers get strong, **"new enough"** consistency exactly when the safety guarantee matters (right after a permission change).
+- They don't pay that cost on every single check, globally.
+
+## What broke as they scaled
+
+**Per-product permission tables don't compose.** Drive shares a document with a Group that contains another Group. Calendar and Photos each reinvent "who can read". Per-product ACL tables don't compose.
+
+Zanzibar stores relationship tuples, and answers "does user U have relation R on object O?" against a consistent-enough global snapshot, using the zookie model.
+
+**What breaks authorization at Google's scale:**
+
+- **graph depth** (nested groups),
+- **hot objects** (a viral document),
+- the **latency target** for a check that runs on every request.
+
+**"New enough" is a product decision.** A check can be slightly stale, so the system stays fast.
+
+But a caller who **just wrote** an ACL can pass a zookie, so their check isn't evaluated against a snapshot from before their own write.
+
+Teams that demand linearizable checks on every read pay for it in **tail latency**.
+
+**Namespace configuration is a programming language.** The object types, relations and rewrite rules are a programming language. A bad rewrite can make checks explode into millions of edges.
+
+**OpenFGA** and **SpiceDB** are public implementations of the idea. They aren't Zanzibar's fleet.
+
+## The same idea for a smaller team
+
+- Build a central **`can(user, relation, object)`** service, with tuples in Postgres, and a cache.
+- Represent **groups as tuples** too.
+- Return a **token** after ACL writes, for read-your-writes.
+- Only flatten nested groups to a depth you can bound.
+
+Once you have three products, stop putting authorization logic in every microservice's `if` statements.
+
+## What to take away
+
+- Centralizing authorization in one shared system, instead of letting each product or service implement its own, eliminates a whole class of inconsistent-permission bugs and security gaps.
+- A uniform relationship-graph model (object, relation, subject) can represent surprisingly varied permission schemes (direct sharing, group membership, inheritance) through one mechanism.
+- Distinguish checks that need strict, just-happened consistency (right after a revocation) from checks that can tolerate slightly stale reads. Treating every check as needing the strictest guarantee is usually unnecessary, and expensive.
+- Make your authorization data model extensible per product (Zanzibar's namespace configs), instead of hard-coding one product's sharing semantics into the core.
+- Treat authorization as shared infrastructure early, even at moderate scale. Retrofitting consistent access control after every team has built its own is far more painful than starting centralized.
