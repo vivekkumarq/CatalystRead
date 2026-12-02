@@ -19,11 +19,19 @@ sources:
     url: "https://web.mit.edu/kerberos/www/papers.html"
 ---
 
-Kerberos is a **trusted third party**. Clients and services share secrets with a Key Distribution Center (KDC), not with each other. You prove who you are once to the Authentication Service, receive a **Ticket-Granting Ticket** (TGT), then ask the Ticket-Granting Service for per-service tickets. Passwords (or keys) are not sent to the file server. Active Directory's domain login, many Hadoop clusters, and a surprising number of internal HTTP SPNEGO setups are this protocol in a suit.
+**Kerberos** is a login system built around a **trusted third party**. Clients and services don't share secrets with each other; each shares one with a central **Key Distribution Center** (KDC).
 
-## Tickets are encrypted capability blobs
+You prove who you are once, to the KDC's Authentication Service, and get a **Ticket-Granting Ticket** (TGT). Then, whenever you need a particular service, you show that TGT to the Ticket-Granting Service and get a ticket just for that service. Your password, or key, is never sent to the file server or app you're using.
 
-A ticket is encrypted in the **service's** key. The client cannot read the server's copy; it can present it. An authenticator (timestamp, encrypted in the session key) proves the presenter is alive and holds the session key. Replay caches exist because authenticators would otherwise be reusable until the ticket expires.
+It's a bit like a festival wristband. You show your ID once at the gate, get a wristband, and then each ride just checks the wristband.
+
+Active Directory domain logins, many Hadoop clusters, and a surprising number of internal HTTP setups using SPNEGO are all Kerberos underneath.
+
+## Tickets are sealed passes
+
+A ticket is encrypted with the **service's** own key. The client can't read it; it can only hand it over.
+
+Along with the ticket, the client sends an **authenticator**: a timestamp encrypted with a shared session key. That proves the person presenting the ticket is live and really holds the session key. Services keep a **replay cache**, because otherwise a captured authenticator could be reused until the ticket expired.
 
 ```text
 client → AS  (preauth, get TGT)
@@ -31,18 +39,22 @@ client → TGS (present TGT, get service ticket for HTTP/app.example.com)
 client → app (SPNEGO / GSSAPI, present service ticket)
 ```
 
-**Service principal names** (SPNs) bind a ticket to a specific service identity. A wrong SPN (`HTTP/host` vs `HTTP/cname`) is the classic "can't authenticate to this URL" ticket. Keytabs on servers must match the KDC. Rotate a computer account password without updating the keytab and you get checksum failures, not a friendly HTTP 401 reason.
+**Service principal names** (SPNs) tie a ticket to one specific service identity. A mismatched SPN, such as `HTTP/host` versus `HTTP/cname`, is the classic "can't log in to this URL" ticket.
 
-## Clocks are a security control
+The **keytab** file on each server, which holds the service's key, must match what the KDC has. Change a computer account's password without updating its keytab, and you get cryptic checksum failures rather than a friendly 401.
 
-Authenticators carry time. Default allowable skew is often five minutes. A VM that NTP-drifts becomes unable to get tickets, or worse, becomes a replay window if you loosen skew. Kerberos incidents that look like "DNS" are sometimes time. Always check clocks before you rebuild keytabs.
+## Clocks are part of the security
 
-The KDC is high-value. Compromise of the krbtgt key forges TGTs (**golden tickets** in AD lore). Protect KDC backups and krbtgt rotation. Constrained delegation and protocol transition exist because real apps need to call a second service as the user; they also expand the blast radius when misconfigured.
+Authenticators carry a timestamp, and the default allowed clock difference is often five minutes. A VM whose clock drifts can't get tickets at all. If you "fix" that by loosening the allowed skew, you widen the window for replay attacks. Some Kerberos incidents that look like DNS problems are really clock problems, so check clocks before you rebuild keytabs.
 
-## Where Kerberos is the wrong tool
+The KDC itself is a very high-value target. If the special `krbtgt` key is stolen, an attacker can forge any TGT, the famous **golden ticket** in Active Directory. Protect KDC backups and rotate `krbtgt`.
 
-Public internet users, mobile apps, and third-party SaaS are OAuth/OIDC territory. Kerberos wants a realm, joined machines or well-managed keytabs, and a network that can reach the KDC (or a RODC/read-only pattern). Over the open web, tickets and UDP/TCP 88 through NATs are misery. Negotiate/Kerberos on a load-balanced HTTP farm needs consistent SPNs and often channel binding awareness.
+Features like **constrained delegation** and **protocol transition** exist because real apps sometimes need to call a second service on the user's behalf. They're useful, but misconfigured they widen the damage an attacker can do.
 
-If you are designing a new internal RPC auth in 2026, mTLS or workload identity may be simpler than standing up a realm. If you already have AD, use Kerberos rather than inventing a bearer token that never expires and gets copied into wikis.
+## When Kerberos is the wrong tool
 
-Read RFC 4120's message flows once. Then map them onto `kinit`, `kvno`, and your HTTP reverse proxy's SPNEGO module. The trusted third party is only as trustworthy as the KDC and time.
+For public internet users, mobile apps and third-party SaaS, use OAuth and OIDC instead. Kerberos wants a realm, machines joined to it (or carefully managed keytabs), and a network that can reach the KDC, or a read-only domain controller. Over the open internet, tickets and port 88 traffic through NATs are painful. Kerberos on a load-balanced HTTP farm needs consistent SPNs and often attention to channel binding.
+
+If you're designing new internal service-to-service authentication today, mutual TLS or workload identity may be simpler than setting up a whole realm. But if you already run Active Directory, use Kerberos rather than inventing a bearer token that never expires and ends up pasted into wikis.
+
+Read the message flows in RFC 4120 once. Then map them onto `kinit`, `kvno` and your reverse proxy's SPNEGO module. The trusted third party is only as trustworthy as the KDC, and your clocks.

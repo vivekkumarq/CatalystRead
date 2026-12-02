@@ -12,11 +12,15 @@ tags:
   - Web Security
 ---
 
-JWTs are one of the easiest primitives in application security to implement wrong while still watching everything work. A token gets issued, a token gets verified, a login flow succeeds in a demo, and none of that tells you whether the implementation actually resists tampering. Because a JWT is just base64-encoded JSON with a signature bolted on, most of the danger comes from treating the signature as decorative rather than load-bearing.
+A **JWT** (JSON Web Token) is easy to implement wrongly while everything still appears to work. A token is issued, a token is checked, the login demo succeeds, and none of that tells you whether someone could forge a token.
+
+A JWT is just base64-encoded JSON with a signature attached. Most of the danger comes from treating that signature as decoration rather than the thing holding everything up.
 
 ## The algorithm confusion attack
 
-The most well-known JWT vulnerability exploits libraries that trust the `alg` field inside the token itself to decide how to verify it. If a server is configured to accept a token signed with RS256 (asymmetric, verified with a public key) but naively honors whatever algorithm the token claims, an attacker can craft a token with `alg: HS256` and sign it using the server's own public key as an HMAC secret, because public keys are, by definition, public.
+The best-known JWT attack targets libraries that let the token's own `alg` field decide how it gets checked.
+
+Suppose your server expects tokens signed with **RS256**, which uses a private key to sign and a public key to verify. If the library blindly follows whatever algorithm the token claims, an attacker can send a token marked `alg: HS256`, a shared-secret algorithm, and sign it using your server's **public** key as the secret. Public keys are, by definition, public.
 
 ```javascript
 // Vulnerable: trusts the algorithm from the token itself
@@ -26,28 +30,33 @@ jwt.verify(token, publicKey);
 jwt.verify(token, publicKey, { algorithms: ["RS256"] });
 ```
 
-Every major JWT library now supports pinning the accepted algorithm list explicitly, and it should be treated as non-negotiable configuration, not an optional hardening step. If your verification call doesn't specify `algorithms`, assume it's accepting more than you intend.
+Every major JWT library now lets you pin the list of accepted algorithms. Treat that as required configuration, not optional hardening. If your verify call doesn't specify `algorithms`, assume it accepts more than you intend.
 
-## Expiration and revocation
+## Expiry and revocation
 
-JWTs are stateless by design, which is exactly what makes revocation awkward. A token issued at login is valid until its `exp` claim says otherwise, regardless of what happens to the user's account in the meantime. If a user is deactivated, changes their password, or has their session forcibly logged out, a long-lived JWT issued before that event keeps working right up until it expires on its own schedule.
+JWTs are **stateless**: the server doesn't look them up anywhere. That's exactly what makes cancelling them awkward. A token issued at login stays valid until its `exp` time, whatever happens to the account. Deactivate a user, change their password or force a logout, and a long-lived JWT issued earlier keeps working until it expires on its own.
 
-The practical fix is to keep access tokens short-lived (minutes, not days) and pair them with a refresh token that's checked against a server-side store on each use. That reintroduces some statefulness, but only at the refresh boundary, which is a reasonable trade: you get the performance benefit of stateless verification for most requests, while retaining the ability to kill a compromised session by invalidating its refresh token.
+The practical fix:
 
-## Storage and payload hygiene
+- Keep **access tokens** short-lived: minutes, not days.
+- Pair them with a **refresh token** that's checked against a server-side store each time it's used.
 
-Where the token lives on the client matters as much as how it's signed. Storing a JWT in `localStorage` makes it readable by any JavaScript running on the page, which means a single XSS vulnerability anywhere in your application turns into full session theft. An `httpOnly` cookie isn't readable by JavaScript at all, which removes that specific exposure, though it reopens the CSRF conversation, so it needs to be paired with `SameSite` and, where relevant, a CSRF token.
+That brings back a little state, but only when refreshing. Most requests still get fast stateless checks, and you can still kill a stolen session by cancelling its refresh token.
 
-The payload itself is worth a second look too. A JWT is signed, not encrypted: anyone who intercepts or is handed the token can decode and read every claim inside it without knowing the secret. Treating it as a safe place to stash a user's email, role, or internal ID is a common but avoidable habit; nothing in the payload should be information you'd be uncomfortable showing in a browser's dev tools, because that's exactly where it's visible.
+## Where you store it, and what you put in it
 
-Finally, verify the issuer and audience claims, not just the signature. A token that's validly signed by your own auth provider but was actually issued for a different application or environment should still be rejected if your service doesn't check `iss` and `aud` — otherwise a token meant for a staging environment can be replayed against production, or a token meant for one internal service can be reused against another that happens to trust the same signing key.
+**Where the token lives** matters as much as how it's signed. In `localStorage`, any JavaScript on the page can read it, so a single XSS bug anywhere in your app becomes full session theft. An `httpOnly` cookie can't be read by JavaScript at all, which closes that hole. It does reopen the CSRF question, so pair it with `SameSite` and, where needed, a CSRF token.
 
-## A worked failure mode
+**What you put inside** matters too. A JWT is **signed, not encrypted**. Anyone who gets hold of it can decode and read every claim without knowing your secret. So don't treat it as a safe place for a user's email, role or internal ids. Put nothing in it you'd be uncomfortable showing in the browser's dev tools, because that's exactly where it can be seen.
 
-`alg=none` is accepted; or `HS256` with a public RSA key as the HMAC secret (key confusion). Tokens live forever in localStorage. `kid` is taken from the attacker and fetches a jku. The failure is a JWT library with default-insecure verify. Pin algorithms, pin keys, short TTL, rotate, store refresh httpOnly, and never take alg from the token.
+Finally, check the **issuer** (`iss`) and **audience** (`aud`) claims, not just the signature. A token validly signed by your own login provider, but issued for a different app or environment, should still be rejected. Otherwise a staging token can be replayed against production, or a token meant for one internal service can be used on another that trusts the same signing key.
 
-## When this is the wrong tool
+## A real way this goes wrong
 
-JWTs are the wrong session for a same-site app that could use a server session. They are the wrong place to stuff PII. Do not use them if you cannot revoke. Prefer opaque tokens when you have a store.
+A server accepts `alg=none`, meaning no signature at all. Or it accepts `HS256` signed with the public RSA key (the key confusion above). Tokens sit in `localStorage` forever. The `kid` header, which names the key to use, is taken from the attacker and makes the server fetch keys from a URL the attacker chose.
 
-The wrong-tool test is easier with a concrete customer. If a user can lose money, lose access, or see someone else's data when "JWT Security Pitfalls and Hardening" is slightly misapplied, do not let the pattern ride on defaults. Tighten the API, add an assertion in CI, and refuse silent fallbacks that look like success. Most production failures here are not exotic; they are a missing bound, a missing key, or a missing check that the original paper assumed a careful operator would have.
+The underlying mistake is a JWT library with insecure defaults. Pin the algorithms and the keys, keep lifetimes short, rotate keys, keep refresh tokens in `httpOnly` cookies, and never let the token choose its own algorithm.
+
+## When a JWT is the wrong choice
+
+For a same-site app that could simply use a normal server session, use the session. Never stuff personal data into a JWT. If you need to be able to revoke access instantly and can't, don't use them. When you have a session store anyway, plain opaque tokens are simpler.

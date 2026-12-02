@@ -12,13 +12,15 @@ tags:
   - Dependency Management
 ---
 
-A typical modern application pulls in hundreds, sometimes thousands, of transitive dependencies for what feels like a handful of direct `import` statements. Every one of those packages runs with the same privileges as your own code at build time or runtime. There's no sandbox separating "code I wrote" from "code a stranger published to a registry." Supply chain security is the practice of not treating that trust as automatic.
+A handful of `import` statements in a modern app can pull in hundreds, sometimes thousands, of indirect dependencies. Every one of those packages runs with the same permissions as your own code, at build time or at runtime. Nothing separates "code I wrote" from "code a stranger published to a registry". **Supply chain security** is the practice of not trusting that automatically.
 
-## What you're actually trusting
+## What you're really trusting
 
-When you add a dependency, you're not just trusting its author's intent. You're trusting their account security, their build pipeline, and every maintainer who has publish access, including ones who might be added years after the package earned your trust. A well-known incident pattern is a small, widely-used utility package getting a new maintainer after the original author abandons it, followed by a malicious update slipping into a minor version bump that most projects auto-accept.
+Adding a dependency doesn't just mean trusting its author's intentions. You're trusting their account security, their build pipeline, and everyone who can publish new versions, including people added years after the package earned your trust.
 
-This is why pinning matters more than it seems like it should. A `package.json` dependency range like `^1.2.0` allows any 1.x release to install without review, including one published an hour ago by an account that just got compromised. A committed lockfile turns "whatever the registry currently serves" into "the exact set of versions I evaluated," which is the difference between a supply chain attack silently entering your build and it requiring a deliberate version bump that shows up in a diff.
+A well-known pattern: a small, widely used utility gets a new maintainer after the original author abandons it. Then a malicious update slips into a minor version bump that most projects accept automatically.
+
+That's why pinning matters more than you'd expect. A range like `^1.2.0` in `package.json` allows any 1.x release to install without review, including one published an hour ago from an account that was just hacked. A committed lockfile turns "whatever the registry is serving right now" into "the exact versions I checked". An attack then needs a deliberate version bump that shows up in a diff, instead of slipping in silently.
 
 ```bash
 # Installs exactly what's in the lockfile — no surprise upgrades
@@ -28,38 +30,49 @@ npm ci
 npm install
 ```
 
-## Practical checks worth running
+## Checks worth running
 
-Automated vulnerability scanning — `npm audit`, `pip-audit`, Dependabot, or an equivalent: catches known CVEs in dependencies you already have, which is useful but reactive by nature; it tells you about a problem after it's been disclosed. Combine it with a check that runs before a new dependency is added rather than after: does the package have a maintenance history longer than a few months, a reasonable number of other projects depending on it, and no recent maintainer turnover you can't explain?
+**Vulnerability scanning**, with `npm audit`, `pip-audit`, Dependabot or similar, catches known CVEs in packages you already use. That's useful but reactive: it tells you about a problem after it's been made public.
 
-Build provenance is worth checking for anything security-sensitive. Packages that publish with signed releases or attestations (increasingly common via tools that support Sigstore or npm's provenance statements) let you verify that the artifact you're installing was actually built from the source you can inspect on GitHub, rather than from a separate build step an attacker controls.
+Add a check **before** a new dependency goes in. Has it been maintained for more than a few months? Do a reasonable number of other projects depend on it? Has its maintainer recently changed in a way you can't explain?
 
-Postinstall scripts deserve specific scrutiny because they run arbitrary code the moment a package is installed, before your application logic ever executes. A dependency that doesn't need to compile native bindings but ships a postinstall script anyway is worth a second look. It's a common vector for credential-stealing malware distributed through typosquatted or hijacked packages.
+**Build provenance** matters for anything security-sensitive. Some packages publish signed releases or attestations, increasingly through Sigstore or npm's provenance statements. These let you confirm the package you're installing was really built from the source code you can see on GitHub, not from some separate build an attacker controls.
 
-## Where to draw the line
+**Postinstall scripts** deserve special attention. They run arbitrary code the moment a package installs, before any of your own code runs. A package that doesn't need to compile native code but still ships a postinstall script is worth a second look. That's a common way credential-stealing malware spreads through typo-squatted (lookalike-named) or hijacked packages.
 
-Nobody has time to audit a thousand transitive dependencies by hand, so the goal isn't exhaustive review. It's concentrating scrutiny where it matters. Direct dependencies you chose deserve more attention than transitive ones you inherited. Packages that run in your build pipeline or CI environment deserve more attention than ones that only run in a sandboxed test context, because CI credentials are frequently the most valuable target in the whole system. And any dependency with access to secrets, payment flows, or user data is worth pinning, scanning, and revisiting on a schedule, not just installing once and forgetting it exists.
+## Where to focus
+
+Nobody can review a thousand indirect dependencies by hand, so the goal isn't to check everything. It's to focus where it matters:
+
+- **Dependencies you chose directly** deserve more attention than ones you inherited.
+- **Anything that runs in your build or CI pipeline** deserves more than code that only runs in a sandboxed test. CI credentials are often the most valuable target in the whole system.
+- **Anything with access to secrets, payments or user data** should be pinned, scanned and revisited on a schedule, not installed once and forgotten.
 
 ## A worked example
 
-Lockfiles committed. `npm audit` / `osv-scanner` in CI with a triage process. Builds in CI with OIDC, signed artifacts, SBOM attached. Dependabot with human review. You pin GitHub Actions by SHA. A policy: no `curl | sudo bash` in Dockerfiles.
+- Lockfiles are committed.
+- `npm audit` or `osv-scanner` runs in CI, with a process for triaging what it finds.
+- Builds run in CI using OIDC credentials, produce signed artefacts, and attach an SBOM.
+- Dependabot updates are reviewed by a person.
+- GitHub Actions are pinned by commit SHA, not by tag.
+- There's a firm rule: no `curl | sudo bash` in Dockerfiles.
 
-Incident: a compromised maintainer. You have a SBOM to find the package.
+When a maintainer gets compromised, the SBOM tells you within minutes whether you use the affected package.
 
-## Failure modes
+## Common mistakes
 
-Ignoring 400 low CVEs forever or blocking the company on all of them. Pinning nothing. Trusting a tag that moved. Build scripts downloading unsigned binaries. Developers with prod publish keys. SBOMs generated but never used.
+- Ignoring 400 low-severity CVEs forever, or blocking the whole company on all of them.
+- Pinning nothing.
+- Trusting a tag, which can be moved to point at different code.
+- Build scripts that download unsigned binaries.
+- Developers holding production publishing keys.
+- SBOMs that are generated and never used.
+- Thinking "we use a compiled language" counts as a supply chain plan.
+- CI building from a mutable `latest` tag, so a compromised base image ships.
+- Signing artefacts after upload, with a key kept on a laptop.
 
-"We use a language with a compiler" as a supply-chain story.
+For the last two: pin images by digest, build in a trusted builder, sign there, and verify at deploy time.
 
-## When this is the wrong tool
+## Where this doesn't apply, or isn't enough
 
-A weekend toy without distribution. Supply-chain tooling will not fix SQL injection in your code. Do not buy a platform instead of pinning Actions. If you vendor all deps and never update, you traded CVEs for rot: still a choice, be honest. Internal-only scripts still need a lockfile if they run in prod.
-
-## A worked failure mode
-
-CI builds from a mutable `latest` tag; a compromised base image ships. Dependency review is a green badge. Signing is done after upload with a key on a laptop. The failure is provenance that is not hermetic. Pin by digest, build in a trusted builder, sign there, verify at deploy.
-
-A supply-chain program is the wrong tool if prod still uses a shared SSH key. Do not generate attestations you never check. Start with pins and a private registry policy.
-
-Treat the counterexample as part of the spec. Someone will apply "Software Supply Chain Security Basics" to a problem that only looks similar at the noun level: same words, different constraints. Require a one-page fit check: scale, consistency, failure domains, and who is on call. If two of those are guesses, run a spike, not a rewrite. The expensive bugs are not the ones in the happy-path tutorial; they are the ones where the tutorial's silent assumptions were load-bearing.
+A weekend toy project that nobody else installs doesn't need all this. Supply chain tooling won't fix SQL injection in your own code. Don't buy a platform before you've even pinned your Actions. If you vendor every dependency and never update, you've swapped CVEs for rot; that can be a valid choice, but be honest about it. Internal scripts that run in production still need a lockfile. And none of it helps if production still runs on a shared SSH key. Start with pinning and a private registry policy, and don't generate attestations you never check.

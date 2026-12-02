@@ -20,11 +20,22 @@ sources:
     url: "https://signal.org/docs/specifications/x3dh/"
 ---
 
-Signal's messaging security is not "we use AES." It is a **session** that evolves after every message. The **Double Ratchet** (Perrin and Marlinspike) combines a Diffie-Hellman ratchet (new DH secrets as parties send) with a symmetric-key ratchet (HKDF chain keys that step forward per message). Compromise of a current chain key should not decrypt **past** messages (forward secrecy). Delayed messages and out-of-order delivery are handled with stored skipped-message keys, which is also where memory and deletion policy get real.
+Signal's message security isn't just "we use AES". It's a conversation key that changes after every message. The mechanism is called the **Double Ratchet**, designed by Trevor Perrin and Moxie Marlinspike, and it combines two ratchets:
 
-## Two ratchets, one session
+- a **Diffie-Hellman ratchet**, which mixes in fresh secrets as the two people take turns sending;
+- a **symmetric-key ratchet**, which steps a chain of keys forward with every single message.
 
-After X3DH (or a similar handshake) both sides share a root key. When Alice sends, she may attach a new DH public value. Bob mixes that into the root, derives a new receiving chain, and Alice's sending chain steps. Each message also steps the **symmetric** chain: `chain_key → (message_key, next_chain_key)`. Message keys are used once. You cannot go backwards without the previous chain key, which you delete.
+The goal: if an attacker steals today's key, they still can't decrypt **past** messages. That's **forward secrecy**.
+
+Messages that arrive late or out of order are handled by storing the keys for the skipped messages. That's also where memory use and deletion policy become very real concerns.
+
+## Two ratchets, one conversation
+
+After an initial handshake, called X3DH or something similar, both sides share a **root key**.
+
+When Alice sends, she may attach a new Diffie-Hellman public value. Bob mixes it into the root key to create a new receiving chain, and Alice's sending chain moves on.
+
+Every message also steps the **symmetric** chain: `chain_key → (message_key, next_chain_key)`. Each message key is used once. Like a ratchet that only turns one way, you can't go backwards without the previous chain key, and you delete that.
 
 ```text
 root_key --DH--> new root, sending chain
@@ -32,18 +43,35 @@ message 1: mk1, chain advances
 message 2: mk2, chain advances
 ```
 
-The DH ratchet heals **future** secrecy after a compromise if the attacker does not stay on path (post-compromise security, in the optimistic sense of the spec). It is not magic against an attacker who still owns the device.
+The Diffie-Hellman ratchet also helps **future** messages recover after a compromise, as long as the attacker doesn't stay in the middle of the conversation. The spec calls this, optimistically, post-compromise security. It isn't magic against an attacker who still controls the device.
 
-## Skipped keys and the state file
+## Skipped keys and what's saved to disk
 
-If Bob receives message 5 before 3 and 4, he must derive and **store** message keys 3 and 4 or drop them. Those skipped keys are plaintext-equivalent for those messages. A client that dumps session state unsafely (backup, logs, world-readable Android files) undoes the ratchet. A client that never deletes skipped keys grows an attack surface. The spec discusses limits.
+If Bob receives message 5 before messages 3 and 4, he has to work out and **store** the keys for 3 and 4, or give up on those messages. Those stored keys are as good as the plaintext of those messages.
 
-Implementing this yourself for a product chat is how you ship "Signal-like" that is not Signal-like. Use a maintained library (libsignal, native platform APIs) and still own: identity key management, safety numbers / verification, multi-device (Sesame / linked devices are extra protocol), and server metadata. The ratchet does not hide who talks to whom on your always-on relay.
+That cuts both ways:
+
+- A client that saves session state carelessly, in backups, logs or world-readable Android files, undoes the whole ratchet.
+- A client that never deletes skipped keys keeps growing what an attacker could steal.
+
+The spec discusses limits for this.
+
+Implementing all of this yourself for a product's chat feature is how you end up shipping something "Signal-like" that isn't. Use a maintained library, such as libsignal or the platform's native APIs. Even then, you still own:
+
+- identity key management;
+- safety numbers, the way users verify each other;
+- multiple devices per user, which needs extra protocols (Sesame, linked devices);
+- the metadata on your server.
+
+The ratchet doesn't hide **who** talks to **whom** on your always-on relay server.
 
 ## What not to bolt on
 
-Do not mix the ratchet with a server that can inject keys without user-visible identity checks. Do not reuse message keys. Do not log decrypted bodies "for support." Group messaging (Sender Keys, newer group protocols) is another design; pairwise Double Ratchet does not automatically scale to 500-member rooms without a group layer.
+- Don't combine the ratchet with a server that can quietly swap in keys without users being able to see an identity check.
+- Never reuse message keys.
+- Don't log decrypted messages "for support".
+- Don't assume the two-person ratchet scales to group chats. Groups need their own design, such as Sender Keys or newer group protocols; a 500-member room doesn't work automatically.
 
-If you need encryption at rest for a database, this is the wrong paper. If you need asynchronous chat where parties are rarely online, X3DH plus Double Ratchet is the right lineage.
+If you need encryption at rest for a database, this is the wrong paper. If you need asynchronous chat where people are rarely online at the same time, X3DH plus the Double Ratchet is exactly the right family.
 
-Read the Double Ratchet spec's KDF diagrams and the skipped-message section. Then audit what your client persists. Forward secrecy lives or dies in the delete() calls, not in the marketing name of the cipher.
+Read the spec's key-derivation diagrams and its section on skipped messages. Then audit what your client actually saves to disk. Forward secrecy lives or dies in the `delete()` calls, not in the name of the cipher on the marketing page.

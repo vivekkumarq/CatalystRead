@@ -18,29 +18,41 @@ sources:
     url: "https://fidoalliance.org/passkeys/"
 ---
 
-A password can be typed into `https://bank.example.evil`. A **passkey** cannot. WebAuthn credentials are generated for a **relying party ID** (usually the registrable domain). The authenticator signs a challenge together with the origin the browser believes it is on. A phishing site on another origin gets a signature that the real server will not accept, or the authenticator refuses to use the credential at all.
+You can type a password into `https://bank.example.evil` by mistake. You can't do that with a **passkey**.
 
-## Registration creates a key pair, not a shared secret
+WebAuthn credentials, which is what passkeys are, are created for one **relying party ID**, usually your registrable domain. When you log in, your authenticator signs a challenge together with the website address the browser says it's on. A phishing site on a different address either gets a signature the real server will reject, or the authenticator refuses to use the credential at all.
 
-`navigator.credentials.create()` asks the authenticator (platform: iCloud Keychain, Google Password Manager, Windows Hello; or a roaming security key) to mint a key pair. The **public key** and credential id go to your server. The private key stays in the authenticator or in the vendor's encrypted sync fabric. Later, `get()` produces an **assertion**: a signature over the challenge, origin, and flags (user presence, user verification).
+## Registering creates a key pair, not a shared secret
+
+`navigator.credentials.create()` asks an authenticator to make a new key pair. That authenticator might be built into the device (iCloud Keychain, Google Password Manager, Windows Hello) or a physical security key.
+
+- The **public key** and a credential id go to your server.
+- The **private key** stays in the authenticator, or in the vendor's encrypted sync system.
+
+At login, `navigator.credentials.get()` produces an **assertion**: a signature over the challenge, the website's origin, and some flags (whether the user was present, and whether they were verified). Your server checks it with the stored public key.
 
 ```text
 register: challenge → authenticator → publicKey + credId stored server-side
 login:    challenge → assertion(sig) → server verifies with publicKey
 ```
 
-**User verification** (PIN, biometric) is a flag you request. Discoverable credentials (resident keys) enable usernameless login: the authenticator offers an account picker. Passkeys as marketed are discoverable, often synced credentials. Synced passkeys trade some device-bound hardness for recoverability. Device-bound keys (attestation, enterprise policy) are a different product for high-assurance fleets.
+**User verification**, meaning a PIN or a fingerprint or face check, is a flag you ask for.
 
-## Server-side chores people skip
+**Discoverable credentials** (also called resident keys) allow logging in without typing a username: the authenticator shows an account picker. Passkeys as most people know them are discoverable and often synced between devices. Syncing makes recovery easier, at the cost of some of the toughness of a key locked to one device. Device-bound keys, with attestation and enterprise policy, are a different product for high-security organisations.
 
-Store credential id, public key, sign counter (if the authenticator reports it), and transports. Reject cloned counters that go backwards when the device sends a counter. Allow **multiple credentials per user** so a lost phone is not a lockout. Provide recovery that is not "email a new password" that undoes phishing resistance: recovery is the weak link; treat it as a high-risk flow with extra checks.
+## Server work people skip
 
-Attestation can tell you the authenticator model. Most consumer RP do not need to require attestation; enterprises sometimes do. Do not confuse attestation with user identity.
+- **Store** the credential id, public key, signature counter (if the authenticator reports one) and transports.
+- **Reject counters that go backwards** when a device reports a counter. That's a sign the credential was cloned.
+- **Allow several credentials per user,** so losing a phone doesn't lock someone out.
+- **Design recovery carefully.** "Email me a new password" undoes all the phishing resistance. Recovery is the weak link, so treat it as a high-risk flow with extra checks.
 
-## UX is security
+**Attestation** can tell you which model of authenticator was used. Most consumer sites don't need to require it, though enterprises sometimes do. Attestation tells you about the device, not who the user is.
 
-If passkeys fail closed on every browser quirk, users fall back to SMS. Test conditional UI (autofill passkeys), cross-device flows (QR, Bluetooth), and RP ID on `www` versus apex. Changing RP ID is a migration, not a DNS trick.
+## Good UX is part of the security
 
-WebAuthn does not replace session security, CSRF defenses, or account linking logic. It replaces the shared secret that phishing harvests. MFA that is a second password (SMS OTP) is still phishable; WebAuthn is in a different class.
+If passkeys fail on every browser quirk, users fall back to SMS codes. Test autofill-style passkey prompts (conditional UI), cross-device logins via QR code and Bluetooth, and whether your relying party ID is `www` or the bare domain. Changing the relying party ID later is a migration, not a DNS tweak.
 
-Read WebAuthn Level 3's ceremony diagrams, then implement with a maintained library and the passkey fallback matrix on iOS/Android/desktop. The origin binding is the feature. Everything else is account recovery policy.
+WebAuthn doesn't replace session security, CSRF defences or account-linking logic. What it replaces is the shared secret that phishing harvests. A "second factor" that's really a second password, like an SMS code, can still be phished; WebAuthn is in a different class altogether.
+
+Read the ceremony diagrams in the WebAuthn Level 3 spec. Then build with a maintained library, and test passkey fallbacks across iOS, Android and desktop. Binding to the website's origin is the whole feature; everything else is your account recovery policy.

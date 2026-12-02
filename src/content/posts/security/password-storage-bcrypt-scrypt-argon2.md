@@ -12,7 +12,7 @@ tags:
   - Backend Engineering
 ---
 
-"We hash the passwords" is not, by itself, a meaningful security claim. The algorithm behind that hash determines whether a stolen database is a minor incident or a catastrophic one, and the difference between the right and wrong choice is measured in orders of magnitude of attacker effort.
+"We hash the passwords" isn't, on its own, much of a security claim. The algorithm behind that hash decides whether a stolen database is a minor incident or a disaster, and the gap between the right and wrong choice is huge: many orders of magnitude more work for an attacker.
 
 ```flow
 {
@@ -72,13 +72,19 @@ tags:
 
 ## Why SHA-256 and MD5 are the wrong tool
 
-General-purpose cryptographic hash functions like SHA-256 are designed to be fast, because their usual job is verifying file integrity or building other cryptographic primitives, where speed is a feature. That same speed is a liability for password storage, because it means an attacker who steals a database of hashes can attempt an enormous number of guesses per second on commodity GPU hardware. A single modern GPU can compute billions of SHA-256 hashes per second, which turns cracking a database of unsalted or weakly salted fast hashes into a matter of hours for anything but the longest, most random passwords. Salting prevents precomputed rainbow table attacks and ensures identical passwords don't produce identical hashes, but it does nothing to slow down an attacker brute-forcing one password at a time: that requires the hash itself to be slow.
+General-purpose hash functions like SHA-256 are designed to be **fast**. Their usual job is checking file integrity or building other cryptography, where speed is a feature.
 
-## Purpose-built password hashing functions
+For passwords, that speed is a liability. An attacker who steals a table of fast hashes can try an enormous number of guesses per second on ordinary graphics cards. A single modern GPU can compute billions of SHA-256 hashes a second, so cracking a database of fast hashes takes hours for anything but the longest, most random passwords.
 
-Bcrypt, scrypt, and Argon2 are designed around deliberate slowness and, for the latter two, deliberate memory cost. Bcrypt has a configurable cost factor that controls how many rounds of internal hashing occur, and it's been battle-tested since 1999 with no fundamental breaks, which is a meaningful track record in cryptography. Its weakness relative to newer alternatives is that it's not memory-hard, which makes it somewhat more amenable to parallelized cracking on custom hardware than the memory-hard alternatives.
+A **salt** helps a bit: it's a random value stored with each hash. It stops attackers using pre-computed tables (rainbow tables) and makes sure two users with the same password get different hashes. But it does nothing to slow down an attacker guessing one password at a time. Only a slow hash does that.
 
-Scrypt introduced memory-hardness: it requires a configurable amount of RAM per hash computation, which makes building cheap, massively parallel cracking hardware much harder, since GPUs and ASICs have far less memory per compute unit than a general-purpose CPU. Argon2, the winner of the 2015 Password Hashing Competition, refined this further and is the current recommendation from OWASP for new applications, specifically the Argon2id variant, which combines resistance to both GPU-based and side-channel attacks.
+## Hash functions built for passwords
+
+Bcrypt, scrypt and Argon2 are slow on purpose, and the last two also deliberately use a lot of memory.
+
+- **Bcrypt** has a cost setting that controls how much internal work each hash takes. It has been battle-tested since 1999 with no fundamental breaks, which is a meaningful record in cryptography. Its weakness compared with newer options is that it isn't **memory-hard**, so it's a little easier to crack in parallel on custom hardware.
+- **Scrypt** introduced memory-hardness: each hash needs a set amount of RAM. That makes cheap, massively parallel cracking hardware much harder to build, because GPUs and custom chips have far less memory per core than a normal CPU.
+- **Argon2**, winner of the 2015 Password Hashing Competition, refined this further. Its **Argon2id** variant, which resists both GPU attacks and side-channel attacks, is OWASP's current recommendation for new applications.
 
 ```python
 # Argon2id via the argon2-cffi library
@@ -94,20 +100,24 @@ except Exception:
     pass
 ```
 
-## Choosing and tuning parameters
+## Choosing and tuning the settings
 
-The right cost parameters depend on your server's available CPU and memory and should target roughly 250-500ms per hash operation on your actual production hardware: enough to meaningfully slow an attacker without degrading login latency for real users. Retest these parameters periodically; hardware gets faster, and a cost factor that was appropriately slow three years ago may be comparatively cheap today. Most password hashing libraries expose a way to detect when a stored hash used outdated parameters, so you can transparently re-hash a user's password with updated cost settings the next time they log in successfully.
+The right settings depend on your server's CPU and memory. Aim for roughly **250 to 500 ms per hash** on your actual production hardware: slow enough to really hurt an attacker, quick enough that real users don't notice at login.
 
-## The parts that are easy to get wrong anyway
+Re-check these settings every so often. Hardware keeps getting faster, and a cost that was suitably slow three years ago may be cheap today. Most password libraries can tell you when a stored hash used old settings, so you can quietly re-hash a user's password with the new settings the next time they log in successfully.
 
-Never cap password length in a way that truncates before hashing, since some poor bcrypt implementations silently ignore characters past 72 bytes: validate this against your specific library rather than assuming. Never roll a custom hashing scheme by combining a fast hash with a manual salt and a loop counter; the failure modes of naive iterated hashing are well documented and a purpose-built algorithm has already solved them correctly. And keep in mind that password hashing only protects against a stolen database. It does nothing against credential stuffing, weak or reused passwords, or a compromised endpoint, so it belongs alongside rate limiting, breach-password checks, and multi-factor authentication rather than in place of them.
+## Easy mistakes to make anyway
 
-## A worked failure mode
+- **Truncation.** Never cut passwords short before hashing. Some bcrypt implementations silently ignore everything after 72 bytes, so check your specific library rather than assuming.
+- **Home-made schemes.** Never build your own from a fast hash, a manual salt and a loop. The ways naive repeated hashing fails are well documented, and a purpose-built algorithm already gets them right.
+- **Forgetting what it protects against.** Password hashing only protects a **stolen database**. It does nothing against credential stuffing, weak or reused passwords, or a compromised device. Use it alongside rate limiting, checks against breached-password lists, and multi-factor authentication, not instead of them.
 
-MD5 is "salted" in application code. bcrypt is used with a cost of 4, or on a truncated 72-byte secret that silently drops entropy. Pepper is in the same database. The failure is hashing as folklore. Use a modern KDF with a tuned cost, full password, unique salt, and pepper in a KMS.
+## A real way this goes wrong
 
-## When this is the wrong tool
+One team uses MD5 "with a salt" in application code. Another uses bcrypt with a cost of 4, or feeds it a secret longer than 72 bytes and silently loses the extra entropy. A third stores the **pepper**, a secret added to every password, in the same database it's meant to protect.
 
-Password hashing is the wrong tool if you should be using a passkey or SSO. Do not hash API keys the same way you hash passwords if you need fast lookup: use HMAC or a table of hashes designed for that. Store passwords only if you must.
+The fix: use a modern password hashing function with a tuned cost, hash the full password with a unique salt, and keep any pepper in a key management service (KMS).
 
-A second, quieter failure is operational: the idea is copied from a talk into a path that has no rollback, no owner, and no metric that would show the invariant breaking. For "Password Storage: bcrypt, scrypt, Argon2, and Why Plain Hashing Fails", that usually means a Friday deploy with production as the first realistic test. Write down the user-visible symptom, the invariant, and the revert before you scale the pattern. If revert is a data rewrite, you do not have a revert. You have a project. Practice the failure in staging with production-sized data at least once, or you will practice it on customers.
+## When it's the wrong tool
+
+If you could use passkeys or single sign-on instead, do that, and store passwords only when you must. And don't hash API keys the way you hash passwords if you need to look them up quickly; use HMAC, or a table of hashes designed for fast lookup.

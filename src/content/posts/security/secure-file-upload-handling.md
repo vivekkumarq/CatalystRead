@@ -12,11 +12,15 @@ tags:
   - Web Development
 ---
 
-File upload features carry a disproportionate share of risk relative to how simple they look, because they hand a remote user the ability to place arbitrary bytes into your infrastructure and then, often, get your server or another user's browser to do something with those bytes. Getting this right requires treating every stage (accepting the file, storing it, and serving it back) as its own decision point, because a single gap in any one of them can undo the care taken in the others.
+File uploads carry far more risk than their simple look suggests. You're letting a stranger put any bytes they like onto your infrastructure, and then, often, getting your server or another user's browser to do something with those bytes.
 
-## Validate content, not just the filename or extension
+Getting it right means treating each stage as its own decision: **accepting** the file, **storing** it, and **serving** it back. One gap in any of them can undo all the care taken in the others.
 
-Trusting a file's claimed extension or its `Content-Type` header is trusting the client, and the client is exactly what you can't trust here. Both are trivially set to whatever an attacker wants regardless of the file's actual content. Validate by inspecting the file's actual content: checking magic bytes against the expected format, or better, using a library that fully parses the file to confirm it's structurally valid for its claimed type, not just superficially similar.
+## Check the content, not the name
+
+Trusting a file's extension or its `Content-Type` header means trusting the client, and the client is exactly who you can't trust here. Both can be set to anything, whatever the file really contains.
+
+Check the actual bytes instead. Compare the file's **magic bytes** (the signature at the start of the file) with the expected format. Better still, use a library that fully parses the file to confirm it really is a valid file of that type, not just something that looks similar at first glance.
 
 ```python
 import magic  # python-magic, wraps libmagic
@@ -28,30 +32,40 @@ def validate_upload(file_bytes, allowed_types):
     return detected_type
 ```
 
-Enforce a strict allowlist of accepted types rather than a blocklist of rejected ones. A blocklist has to anticipate every dangerous format in advance, while an allowlist only has to name what the feature actually needs to support. Set a firm maximum file size before any processing begins, since an unbounded upload is a straightforward denial-of-service vector against disk space, memory, or processing time.
+Use a strict **allow-list** of accepted types, not a block-list of rejected ones. A block-list has to predict every dangerous format in advance; an allow-list only has to name what the feature actually needs.
 
-## Storage decisions that limit blast radius
+Also set a firm **maximum size** before any processing starts. An unlimited upload is an easy way to exhaust your disk, memory or processing time.
 
-Never store uploaded files inside the web root or any path your application server would execute code from. This single decision eliminates the entire category of attack where an uploaded file gets interpreted and run as a script by the server. Generate a new, random filename on storage rather than trusting the client's original one, which also sidesteps path traversal attempts hidden in a crafted filename and collisions between users uploading files with the same name.
+## Store files where they can't hurt you
 
-Object storage services like S3 or an equivalent, kept entirely outside the application server's execution path, are generally a safer default than storing files on the same disk the application runs from. It structurally separates "a file exists" from "a file can be executed."
+**Never store uploads inside the web root**, or anywhere your server might run code from. That one decision removes a whole class of attack, where an uploaded file gets treated as a script and executed by the server.
 
-## Serving files back without creating new risk
+**Give every file a new random name** instead of keeping the user's original one. That also blocks path-traversal tricks hidden in crafted filenames (like `../../etc/passwd`) and stops two users' identically named files from colliding.
 
-Files served back to users need their own content-type handling, independent of whatever was inferred at upload time: set the `Content-Type` header explicitly based on your validated, allowlisted type rather than re-trusting anything client-supplied, and pair it with `X-Content-Type-Options: nosniff` so the browser can't override your declared type based on content sniffing. For any file type that could plausibly contain active content (SVGs with embedded scripts are a classic case that looks like a harmless image format but isn't) serve it with `Content-Disposition: attachment` to force a download rather than inline rendering, or better, strip active content out during processing before it's ever stored.
+Object storage, like S3 or an equivalent, kept completely outside the app server's execution path, is usually a safer default than the app server's own disk. It separates "a file exists" from "a file can be run" by design.
 
-Serving user-uploaded content from a separate domain or subdomain than your main application is worth the setup cost specifically because it isolates any content that does slip through from your primary site's cookies and session context, limiting what a successful attack through that path could actually reach.
+## Serving files back safely
 
-## Scan, but don't rely on scanning alone
+When you send a file back to users:
 
-Running uploaded files through malware and antivirus scanning is a reasonable additional layer, especially for files that will be shared with other users or downloaded broadly, but it should never be the only defense: scanners miss novel payloads by design, and their absence of a detection is not proof of safety. Treat every control here (content validation, storage isolation, correct serving headers, scanning) as one layer in a stack, because any single one of them failing alone shouldn't be enough to compromise the system.
+- **Set `Content-Type` yourself**, based on the type you validated, never on anything the client sent.
+- **Add `X-Content-Type-Options: nosniff`**, so the browser can't override your declared type by guessing from the content.
+- **Watch for file types that can contain active content.** SVG is the classic case: it looks like a harmless image format but can contain scripts. Serve such files with `Content-Disposition: attachment` to force a download instead of displaying them, or better, strip out active content during processing before it's ever stored.
 
-## A worked failure mode
+It's also worth serving user uploads from a **separate domain or subdomain** from your main app. If something malicious does slip through, it's cut off from your main site's cookies and session, which limits what an attack through that path can reach.
 
-Uploads keep user filenames and are served as `image/jpeg` based on extension; a polyglot HTML file is executed. Size is unbounded. AV is skipped. The file is scanned by an ImageMagick with a known CVE. The failure is trusting clients. Random keys, separate domain, content sniffing disabled, size limits, and a pipeline you patch.
+## Scan, but don't rely on scanning
 
-## When this is the wrong tool
+Scanning uploads for malware is a reasonable extra layer, especially for files shared with other users or downloaded widely. But it must never be your only defence. Scanners miss new payloads by design, and "nothing detected" isn't proof of safety.
 
-A custom upload stack is the wrong tool if a signed S3 POST with a virus-scan lambda exists. Do not store uploads in the webroot. Skip building a CDN for three internal PDFs. Use uploads with a hard boundary from your origin.
+Treat every control here (content checking, isolated storage, correct serving headers, scanning) as one layer in a stack. No single one failing should be enough to compromise the system.
 
-A worked anti-pattern: the team ships the architecture, then staffs it like a toy. "Secure File Upload Handling" needs boring operations: backups, timeouts, ownership, and a budget for the tax the idea always charges (compaction, replay, dual writes, extra latency, extra types). Unstaffed taxes come due at 2am. Put the tax in the design doc's cost section. If leadership wants the benefit without the tax, the honest answer is a smaller idea, not a heroic on-call rotation.
+## A real way this goes wrong
+
+An app keeps users' filenames and serves files as `image/jpeg` because of their extension. Someone uploads a **polyglot** file that's valid both as an image and as HTML, and it runs in other users' browsers. There's no size limit. Malware scanning is skipped. And images are processed with an ImageMagick version that has a known vulnerability.
+
+The underlying mistake is trusting the client. Use random keys, a separate domain, `nosniff`, size limits, and a processing pipeline you keep patched.
+
+## Don't build more than you need
+
+If a signed S3 upload plus a virus-scanning function already exists, don't build a custom upload stack. Never store uploads in the web root. Don't build a CDN for three internal PDFs. Whatever you build, keep a hard boundary between uploaded files and your main site.

@@ -16,7 +16,9 @@ sources:
     url: "https://developer.mozilla.org/en-US/docs/Web/HTTP/CORS"
 ---
 
-CORS is a **browser** policy about whether JavaScript in origin A may read a response from origin B. It is not a firewall. A mobile app, `curl`, and a malicious server-side program can still hit the URL. If you "secured" a JSON API with `Access-Control-Allow-Origin` and no auth, you secured the *reading of the response in a stranger's browser*, not the API.
+**CORS** (cross-origin resource sharing) is a **browser** rule. It decides whether JavaScript running on one website (origin A) may read a response from another (origin B). It is not a firewall.
+
+A mobile app, `curl`, or a malicious server can still call your URL. If you "secured" a JSON API with `Access-Control-Allow-Origin` and no login, all you've controlled is whether a page in a stranger's browser can read the response, not who can call your API.
 
 ```flow
 {
@@ -85,9 +87,11 @@ CORS is a **browser** policy about whether JavaScript in origin A may read a res
 
 ## Simple requests versus preflight
 
-A GET with ordinary headers goes to the server immediately. If the response lacks the right `Access-Control-Allow-Origin`, JS cannot read the body; the request still happened. A PUT, or a `Content-Type: application/json` POST, or a custom header, triggers a preflight `OPTIONS` first. The browser asks permission; if OPTIONS fails, the real request never fires.
+A plain `GET` with ordinary headers goes straight to the server. If the response lacks the right `Access-Control-Allow-Origin` header, the page's JavaScript can't read the body, but the request still happened.
 
-That is why "it works in Postman but fails in the SPA" is the most common CORS ticket. Postman does not implement CORS.
+Anything less simple, like a `PUT`, a `POST` with `Content-Type: application/json`, or a custom header, triggers a **preflight** first. The browser sends an `OPTIONS` request to ask permission. If that fails, the real request is never sent.
+
+That's why "it works in Postman but fails in the web app" is the most common CORS ticket: Postman doesn't apply CORS at all.
 
 ```http
 Access-Control-Allow-Origin: https://app.example.com
@@ -95,51 +99,54 @@ Access-Control-Allow-Credentials: true
 Vary: Origin
 ```
 
-You cannot combine `Allow-Origin: *` with credentials. The spec forbids it so a random site cannot silently use the user's cookies against you *and* read the result. Reflecting any `Origin` header without a allowlist is the same bug with extra steps.
+You **can't** combine `Allow-Origin: *` with credentials such as cookies. The spec forbids it, so a random website can't quietly use your user's cookies against you **and** read the result. Echoing back whatever `Origin` header arrives, with no allow-list, is the same bug with extra steps.
 
-## What to put on the server
+## What to set on the server
 
-Allowlist exact SPA origins. Expose only the headers the client must read (`Authorization` is request-side; `ETag` might be response-side). Keep preflight `Max-Age` reasonable so you are not OPTIONS-flooding, but not so long that a header policy change takes a day to roll out in cached preflights.
+- Allow-list the exact origins of your front-end apps.
+- Expose only the response headers the client actually needs to read. `Authorization` is something the client sends; `ETag` is something it might need to read back.
+- Keep the preflight `Max-Age` sensible. Long enough that you aren't flooded with `OPTIONS` requests, but not so long that a policy change takes a day to reach browsers that cached the old answer.
 
-CSRF is a different problem. CORS does not replace anti-CSRF tokens for cookie-authenticated form posts from other origins; in fact cookie SPA architectures need both a tight CORS allowlist *and* CSRF defenses depending on the cookie's `SameSite` story.
+**CSRF** (cross-site request forgery) is a different problem. CORS doesn't replace anti-CSRF tokens for cookie-based form posts from other sites. Apps that use cookies usually need both a tight CORS allow-list **and** CSRF defences, depending on their cookies' `SameSite` setting.
 
-When a ticket says "add CORS," ask whether they mean "the SPA cannot parse JSON" or "we need to block the internet from calling us." Only the first is CORS. The second is authentication, network policy, or both.
+When a ticket says "add CORS", ask whether they mean "our web app can't read the JSON" or "we need to block the internet from calling us". Only the first is a CORS problem. The second is about authentication, network rules, or both.
 
-## A worked preflight
+## A preflight, step by step
 
-The SPA at `https://app.example.com` POSTs `application/json` with `Authorization: Bearer …`. The browser sends OPTIONS with `Access-Control-Request-Method: POST` and `Access-Control-Request-Headers: authorization,content-type`. The API must answer those headers in `Allow-Methods` and `Allow-Headers`, plus an exact `Allow-Origin` (not `*` with credentials, and Bearer-in-header usually does not need credentials mode, which is a separate fork).
+The web app at `https://app.example.com` sends a JSON `POST` with `Authorization: Bearer …`.
 
-If the SPA uses `fetch(url, { credentials: "include" })` for cookie sessions, `Allow-Credentials: true` is required and `Allow-Origin` must echo a single allowlisted origin. Forgetting `Vary: Origin` on a CDN means one client’s origin gets cached for everyone else, and the second SPA origin fails randomly.
+1. The browser first sends `OPTIONS` with `Access-Control-Request-Method: POST` and `Access-Control-Request-Headers: authorization,content-type`.
+2. The API must answer with those in `Allow-Methods` and `Allow-Headers`, plus an exact `Allow-Origin`.
+3. Only then does the browser send the real `POST`.
 
-A missing OPTIONS route on the load balancer is the other classic: nginx returns 405, the browser never sends POST, and the API logs look empty. Fix the gateway, not the Angular `HttpClient`.
+A bearer token in a header usually doesn't need credentials mode, which is a separate setting.
 
-## Failure modes
+If the app uses `fetch(url, { credentials: "include" })` for cookie sessions, you need `Allow-Credentials: true`, and `Allow-Origin` must echo one specific allowed origin.
 
-**Reflecting `Origin`.** `Allow-Origin: <whatever the request sent>` with credentials is “allow any website to read this user’s responses.” Allowlist exact origins. Subdomains like `*.example.com` are still a policy; `null` as Origin (sandboxed iframe, some redirects) should not be allowlisted.
+Forget `Vary: Origin` behind a CDN, and one client's origin gets cached and served to everyone, so your second front-end app fails at random.
 
-**Thinking CORS hides the API.** Scrapers and mobile apps ignore it. Secrets go in tokens or mTLS, not in the absence of a header.
+Another classic: the load balancer has no route for `OPTIONS`. Nginx returns 405, the browser never sends the `POST`, and the API logs look empty. Fix the gateway, not your front-end HTTP client.
 
-**`Access-Control-Allow-Headers: *` as a habit.** Some browsers treat `*` differently with credentials. Name the headers you actually send. Custom `X-` headers are why you have a preflight in the first place.
+## Common mistakes
 
-**Cached preflight vs a policy change.** `Max-Age: 86400` means a removed header stays allowed in that browser for a day. Shorten Max-Age before a breaking header change, then lengthen it again.
+- **Echoing back any `Origin`.** Reflecting whatever the request sent, with credentials allowed, means any website can read this user's responses. Allow-list exact origins. Subdomain patterns like `*.example.com` are still a policy decision, and never allow-list `null`, which comes from sandboxed iframes and some redirects.
+- **Thinking CORS hides the API.** Scrapers and mobile apps ignore it completely. Protect APIs with tokens or mutual TLS, not by leaving out a header.
+- **`Access-Control-Allow-Headers: *` out of habit.** Some browsers treat `*` differently when credentials are involved. List the headers you actually send. Custom `X-` headers are why you have a preflight in the first place.
+- **A long cached preflight versus a policy change.** With `Max-Age: 86400`, a header you just removed stays allowed in that browser for a day. Shorten `Max-Age` before a breaking change, then lengthen it again.
 
 ## When CORS is the wrong ticket
 
-Blocking a partner’s server-to-server call is firewall or IAM. First-party form posts that should not run cross-site are CSRF and `SameSite`. Reading a font or image in CSS is often a different CORS mode (`crossorigin` on the tag). Do not paste the JSON API allowlist onto a static asset bucket unless you meant to.
+Blocking a partner's server-to-server calls is a job for a firewall or access management. Stopping your own forms from being submitted from other sites is CSRF plus `SameSite`. Fonts and images loaded from CSS often use a different CORS mode (`crossorigin` on the tag). Don't copy your JSON API's allow-list onto a static file bucket unless you meant to.
 
-## Review checklist
+## Checklist
 
-- Allowlist exact SPA origins; never `*` with cookies.
-- OPTIONS reaches the app or is answered correctly at the edge; `Vary: Origin` on varying responses.
-- Credentials mode matches the actual auth (cookies vs Bearer).
-- CSRF is decided separately from CORS for cookie apps.
+- Allow-list exact front-end origins, and never use `*` with cookies.
+- `OPTIONS` reaches your app, or is answered correctly at the edge, and responses that vary by origin carry `Vary: Origin`.
+- Credentials mode matches how you actually authenticate (cookies or bearer tokens).
+- For cookie-based apps, CSRF is handled separately from CORS.
 
-## A worked failure mode
+## A real way this goes wrong
 
-`Access-Control-Allow-Origin: *` with credentials imagined to work; they do not, so someone reflects the request Origin and allows credentials: now any site can call the API as the user. A server-side `fetch` is expected to be blocked by CORS (it is not). The failure is CORS as an ACL. CORS is a browser rule. Authenticate and authorize on the server; reflect origins from an allow-list only.
+Someone tries `Access-Control-Allow-Origin: *` with credentials. It doesn't work, so they "fix" it by echoing the request's `Origin` with credentials allowed. Now any website can call the API as the logged-in user and read the results. Meanwhile another team expects CORS to block a server-side `fetch`, which it never does.
 
-## When this is the wrong tool
-
-CORS config is the wrong tool to protect a secret API from curl. Do not use CORS to hide an admin endpoint. Same-site cookies and authz are the real controls. Tune CORS when you have a legitimate browser cross-origin client.
-
-Treat the counterexample as part of the spec. Someone will apply "CORS, Without the Folklore: What the Browser Actually Checks" to a problem that only looks similar at the noun level, same words, different constraints. Require a one-page fit check: scale, consistency, failure domains, and who is on call. If two of those are guesses, run a spike, not a rewrite. The expensive bugs are not the ones in the happy-path tutorial; they are the ones where the tutorial's silent assumptions were load-bearing.
+The mistake both times is treating CORS as access control. It's a browser rule. Authenticate and authorise on the server, and only echo origins from an allow-list. Tune CORS when you have a legitimate front end on another origin, not to hide an admin endpoint.

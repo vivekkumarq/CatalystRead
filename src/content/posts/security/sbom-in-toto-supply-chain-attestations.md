@@ -19,13 +19,23 @@ sources:
     url: "https://spdx.dev/"
 ---
 
-An **SBOM** (Software Bill of Materials) lists packages, versions, and often licenses: SPDX or CycloneDX JSON that a scanner can diff against CVE feeds. That answers "what is in the artifact." It does not prove **who built it**, on which commit, after which tests, without an extra unsigned tarball appearing in the middle. **in-toto** (Torres-Arias et al., USENIX Security 2019) is a framework for that second claim: a **layout** signed by a project owner names the steps, the expected materials and products, and which keys may sign each step's **link** metadata.
+An **SBOM** (software bill of materials) lists the packages in a piece of software, with their versions and often their licences, usually as SPDX or CycloneDX JSON that a scanner can compare against vulnerability feeds. It answers "what's in this artefact?".
 
-SLSA provenance is a related, widely deployed attestation format; this article is about the in-toto model that SLSA's attestations sit in, and about not treating an SBOM as a complete supply-chain story.
+It doesn't prove **who built it**, from which commit, after which tests, or that nobody slipped an extra unsigned file in halfway through.
 
-## SBOMs are necessary and forgeable
+**in-toto** (Torres-Arias and others, USENIX Security 2019) is a framework for proving that second part. The project owner signs a **layout**, a recipe that names:
 
-Generate CycloneDX at build time from the resolved graph (`npm`, Maven, Go modules), not from a wiki. Sign or attest the SBOM **with** the artifact (`cosign attest`, Sigstore). A scanner that downloads a random `sbom.json` from a ticket is theater. SBOMs go stale the moment someone `docker cp`s a binary into an image after the scan.
+- each step of the build;
+- what goes into and comes out of each step;
+- whose keys are allowed to sign each step's record, called its **link** metadata.
+
+SLSA provenance is a related, widely used attestation format built on the in-toto model. This article is about that model, and about not mistaking an SBOM for the whole supply chain story.
+
+## SBOMs are necessary, and easy to fake
+
+Generate your CycloneDX SBOM **at build time** from the actual resolved dependencies (npm, Maven, Go modules), not from a wiki page. Sign or attest it **together with** the artefact, for example with `cosign attest` and Sigstore.
+
+A scanner that downloads some `sbom.json` attached to a ticket is theatre. And an SBOM goes stale the moment someone `docker cp`s a binary into an image after it was scanned.
 
 ```text
 layout (signed by owner): clone → build → test → package
@@ -35,14 +45,22 @@ final verification: links match layout, hashes chain
 
 ## in-toto's layout versus "we use GitHub"
 
-in-toto verification fails if a step is skipped, if products do not match the next step's materials, or if an unexpected key signed the build. That is stronger than "the Actions log looks green." The cost is key management for functionaries (CI workers) and writing a layout that matches reality. A layout that says "test" but CI can skip tests will verify a skip if you modeled a skip.
+in-toto verification fails if:
 
-in-toto does not replace reproducible builds. If the build is non-deterministic, product hashes in links will not match a second verifier's rebuild. Pair with pinning, locked dependencies, and where possible reproducible flags.
+- a step was skipped;
+- one step's outputs don't match the next step's inputs; or
+- an unexpected key signed the build.
 
-## How to use both without a research team
+That's much stronger than "the Actions log looks green". The cost is managing keys for the workers that run each step (your CI runners), and writing a layout that matches what really happens. If your layout allows a step called "test" that CI is able to skip, verification will happily approve a skipped test. The layout can only check what you modelled.
 
-Emit an SBOM every release and gate deploys on critical CVEs in that SBOM. Attach SLSA/in-toto provenance that names the builder identity (`github.com/org/repo/.github/workflows/release.yml@sha`). Admission control in Kubernetes (policy engines, Sigstore policy) should require the attestation, not merely the presence of a scanner badge.
+in-toto doesn't replace **reproducible builds**, either. If your build isn't deterministic, the output hashes recorded in the links won't match when someone else rebuilds to verify. Pair it with pinned versions, locked dependencies and, where possible, reproducible build flags.
 
-Do not confuse license SBOMs with security SBOMs; they overlap. Do not expect in-toto to detect a compromised compiler that still hashes consistently; that's scoped trust in the builder.
+## Using both without a research team
 
-Read the USENIX in-toto paper's farm-to-table metaphor, then look at one artifact in your registry and ask: can a machine check the SBOM **and** the builder identity? If only humans can, you have documentation, not attestation.
+1. Produce an SBOM for every release, and block deploys on critical CVEs found in it.
+2. Attach SLSA/in-toto provenance that names the exact builder, for example `github.com/org/repo/.github/workflows/release.yml@sha`.
+3. Have admission control in Kubernetes (a policy engine, or a Sigstore policy) **require** that attestation, not just the presence of a scanner badge.
+
+Two cautions. Licence SBOMs and security SBOMs overlap, but they aren't the same thing. And in-toto won't catch a compromised compiler that still produces consistent hashes; you're still trusting the builder within its scope.
+
+The paper describes this with a farm-to-table metaphor that's worth reading. Then pick one artefact in your registry and ask: can a **machine** check both its SBOM and who built it? If only humans can, you have documentation, not attestation.
