@@ -12,29 +12,75 @@ tags:
   - Networking
 ---
 
-When Spotify launched in 2008, streaming a large, on-demand music catalog to a growing user base with limited server infrastructure was a genuine bandwidth problem. Rather than relying purely on a client-server model where every playback request pulled directly from Spotify's own servers, Spotify's early desktop client used a peer-to-peer architecture (the same class of technology behind BitTorrent) to offload a meaningful share of delivery bandwidth onto other users' machines, alongside caching from Spotify's own servers and each client's local disk cache.
+When Spotify launched in 2008, streaming a large on-demand music catalogue to a growing user base, with limited server infrastructure, was a genuine **bandwidth** problem.
+
+Instead of a pure **client-server** model, where every playback request pulled directly from Spotify's servers, the early desktop client used a **peer-to-peer (P2P)** architecture: the same class of technology behind BitTorrent.
+
+Audio came from three places:
+
+- **other users' machines**, which took on a meaningful share of delivery bandwidth,
+- **Spotify's own servers**,
+- each client's **local disk cache**.
 
 ## Why peer-to-peer made sense early on
 
-At launch, Spotify was a comparatively small, capital-constrained company competing with piracy and needing playback to start near-instantly to feel legitimate against alternatives. Building out server and bandwidth capacity purely centrally would have been expensive relative to the company's size at the time. Peer-to-peer delivery let each additional user who was already listening to a popular track also become a small source of that track's data for other nearby listeners, meaningfully reducing how much bandwidth Spotify's own infrastructure needed to shoulder directly, particularly for the popular tracks that dominated a large share of total listening.
+At launch, Spotify was a **small, capital-constrained** company.
+
+- It was competing with **piracy**.
+- Playback had to start **near-instantly** to feel legitimate against the alternatives.
+
+Building all that server and bandwidth capacity **centrally** would have been expensive for a company that size.
+
+With P2P, every extra user **already listening** to a popular track also became a small **source** of that track for other nearby listeners.
+
+That meaningfully reduced how much bandwidth Spotify's own infrastructure had to carry, especially for the **popular tracks** that dominated listening.
 
 ## The trade-offs that eventually caught up with it
 
-Peer-to-peer delivery brought real complexity: playback quality depended partly on the availability and bandwidth of other users' machines, which Spotify didn't fully control, and running peer-to-peer software persistently in the background raised both technical complexity (NAT traversal, peer discovery) and user trust considerations, since users were effectively relaying data for others through their own connection. As Spotify's business matured, server and bandwidth costs that had been prohibitively expensive for a small startup became comparatively far more affordable at Spotify's later scale and revenue, while the operational and quality-control benefits of controlling delivery entirely through infrastructure Spotify itself managed became correspondingly more attractive.
+P2P brought real complexity:
 
-## Moving fully to server and CDN-based delivery
+- **Playback quality** depended partly on other users' machines and bandwidth, which Spotify didn't control.
+- **Technical complexity**: NAT traversal, peer discovery, background networking.
+- **User trust**: users were effectively **relaying data for others** through their own connection.
 
-Spotify eventually phased out its peer-to-peer delivery component entirely, moving to a model built around its own servers and content delivery networks, later further optimized following its migration to Google Cloud. This gave Spotify direct, predictable control over playback quality and latency, without depending on the availability of other users' machines, and simplified the client considerably by removing peer-to-peer networking logic altogether. It also removed a class of user trust and platform concerns around relaying data through other users' connections that had become less palatable as streaming services matured and user expectations around control over their own bandwidth shifted.
+Meanwhile, the economics shifted:
 
-## What a mid-size team can steal from Spotify's delivery shift
+- Server and bandwidth costs that were prohibitive for a **small startup** became far more affordable at Spotify's **later scale and revenue**.
+- The operational and quality benefits of **controlling delivery entirely** became correspondingly more attractive.
 
-Spotify's early P2P helper reduced CDN bills when the catalog and client base made peering worthwhile. It also created NAT, ISP, and security complexity that eventually lost to cheap, ubiquitous HTTP CDNs. Mid-size steal: use a commercial CDN, immutable audio segments, and origin shields. Do not build a peer protocol because a 2010 blog post made it look clever.
+## Moving fully to servers and CDNs
 
-The concrete failure mode of leftover P2P thinking is clients that fetch from unpredictable peers and then fail in locked-down enterprise networks or on cellular, while your metrics still look fine on office Wi-Fi. Another is mixed encryption: if peers see clear segments, the catalog leaks. Operational gotcha: moving to CDN without cache-friendly URLs (signed URLs that expire too fast, or query strings that include user id) so you pay origin on every listen. Put identity in the manifest or cookie, not the object key. Pre-announce popular podcast drops to the CDN. Adaptive bitrate for audio is less sexy than video but still needed on bad networks; a single 320kbps file will buffer in markets you want. Steal telemetry on rebuffer ratio, not only CDN hit rate. If you still need P2P, it is a cost optimization with a kill switch to pure CDN, not a core availability story.
+Spotify eventually **phased out P2P** entirely, moving to delivery from **its own servers** and **content delivery networks (CDNs)**, later further optimized after its move to Google Cloud.
 
-## What you can borrow
+That gave Spotify:
 
-- An architecture that makes sense given your company's cost constraints at one stage (like offloading bandwidth to peer-to-peer when centralized infrastructure is expensive relative to your size) can become the wrong trade-off once those constraints change; revisit foundational infrastructure decisions as your scale and economics shift, don't treat them as permanent.
-- Any architecture that depends on infrastructure you don't fully control (other users' machines, third-party networks) trades cost savings for reduced predictability: be explicit about whether that trade is still worth it as reliability expectations rise.
-- Centralizing delivery through infrastructure you control directly often pays off in simplified operations and more predictable quality, even at higher direct infrastructure cost, once you can afford it.
-- Client complexity that was once justified by a real infrastructure constraint is worth removing once the constraint is gone: carried-along complexity has an ongoing maintenance cost long after its original reason disappears.
+- **direct, predictable control** over playback quality and latency,
+- a much **simpler client**, with no P2P networking logic,
+- no more trust concerns about **relaying data through users' connections**, which had become less acceptable as user expectations about their own bandwidth shifted.
+
+## How it goes wrong
+
+Spotify's early P2P helper cut CDN bills when the catalogue and client base made peering worthwhile. It also brought NAT, ISP and security complexity that eventually **lost to cheap, ubiquitous HTTP CDNs**.
+
+A mid-size version: use a **commercial CDN**, **immutable** audio segments, and **origin shields**. Don't build a peer protocol because a 2010 blog post made it look clever.
+
+**Leftover P2P thinking.** Clients that fetch from unpredictable peers fail in **locked-down enterprise networks**, or on **cellular**, while your metrics still look fine on office Wi-Fi.
+
+**Leaky encryption.** If peers can see segments in the clear, the **catalogue leaks**.
+
+**URLs that defeat the cache.** Moving to a CDN with **signed URLs that expire too fast**, or **query strings that include the user ID**, means you pay the origin on **every listen**. Put identity in the **manifest or a cookie**, not the object key.
+
+**Big launches.** Pre-announce popular **podcast drops** to the CDN, so caches are warm.
+
+**Bad networks.** Adaptive bitrate for audio is less exciting than for video, but still needed. A single 320 kbps file will **buffer** in markets you want to win.
+
+**Measuring the wrong thing.** Track the **rebuffer ratio**, not just the CDN hit rate.
+
+If you still need P2P, treat it as a **cost optimization** with a **kill switch** back to pure CDN, not a core availability story.
+
+## What to take away
+
+- An architecture that fits your cost constraints at one stage (offloading bandwidth to P2P when central infrastructure is expensive for your size) can become the wrong trade-off once those constraints change. Revisit foundational decisions as your scale and economics shift.
+- Any design that depends on infrastructure you don't control (users' machines, third-party networks) trades cost savings for predictability. Be explicit about whether that trade is still worth it as reliability expectations rise.
+- Centralizing delivery on infrastructure you control often pays off in simpler operations and more predictable quality, even at higher direct cost, once you can afford it.
+- Remove client complexity once the constraint that justified it is gone. Carried-along complexity keeps costing maintenance long after its reason has disappeared.
