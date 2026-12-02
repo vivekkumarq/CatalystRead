@@ -16,11 +16,15 @@ sources:
     url: "https://www.w3.org/TR/css-cascade-5/"
 ---
 
-Specificity was a reasonable rule until every team owned a slice of the CSS and "just make this selector stronger" became the culture. Cascade layers (`@layer`) add an **author-controlled order** that beats specificity between layers. A `.btn` in a later layer wins over a `.header .nav .btn` in an earlier layer, without a specificity arms race.
+Specificity is the rule CSS uses to decide which style wins when two rules target the same element. More precise selectors win. That worked fine until many teams were writing CSS for the same page, and the habit became "just make my selector stronger". Each fix made the next fix harder.
 
-## Unlayered CSS still wins
+Cascade layers (`@layer`) add a new rule that comes before specificity: **an order that you choose**. If two rules are in different layers, the later layer wins, no matter how specific the selectors are. So a plain `.btn` in a later layer beats `.header .nav .btn` in an earlier one. No more selector arms race.
 
-Declarations **not** in a layer are treated as a final implicit layer. They beat layered styles. That is the trap when you mix a layered design system with a random `<style>` in a template. Put everything in a named layer, or you will debug "why didn't my layer apply" for an afternoon.
+## CSS outside any layer still wins
+
+Any CSS that isn't inside a layer is treated as if it were in one final, invisible layer at the very end. That means it beats every layered style.
+
+This is the usual trap. You build a neat layered design system, and then a stray `<style>` tag in some template overrides it. Put everything into a named layer, or you will spend an afternoon asking "why isn't my layer working?"
 
 ```css
 @layer reset, tokens, third-party, components, utilities, overrides;
@@ -34,53 +38,56 @@ Declarations **not** in a layer are treated as a final implicit layer. They beat
 }
 ```
 
-Utilities in a later layer can zero padding on a button without `!important`. Overrides are for the rare app-level exception, not for every page.
+Here, a utility class can remove a button's padding without `!important`, because `utilities` comes after `components`. The `overrides` layer is for rare app-wide exceptions, not for every page.
 
-## Third-party sheets
+## Third-party stylesheets
 
-Import Bootstrap or a date-picker into `@layer third-party` so your components layer can override it with ordinary class names. Without a layer, vendor selectors with IDs will keep winning.
+Load Bootstrap, a date picker or any other vendor CSS into `@layer third-party`. Then your own components layer can override it with ordinary class names. Without a layer, vendor selectors that use IDs will keep beating yours.
 
-`!important` still exists and still inverts the cascade in painful ways. Layers reduce how often you reach for it; they do not make important go away inside a layer.
+`!important` still exists, and it still flips the order in confusing ways. Layers mean you need it far less often, but they don't make it go away.
 
-## Migration
+## Moving an existing codebase over
 
-Start by wrapping existing files in `@layer leftover` and declare `leftover` last among app layers. New code goes into the proper layer. Shrink `leftover` over time. Shadow DOM and Tailwind's own layer system (`@layer base/components/utilities`) need a documented map so you do not nest competing orders.
+1. Wrap your existing CSS files in a layer called `leftover`, and list `leftover` last among your app layers.
+2. Put all new code into the right layer.
+3. Move things out of `leftover` bit by bit until it is empty.
 
-If a PR adds a selector with three classes "for specificity," that is the signal to use a layer (or a utility) instead. The cascade should be an architecture, not a high-score list.
+If a pull request adds a selector with three classes "to make it win", that is your sign to use a layer or a utility class instead. The cascade should be planned, not a contest of who writes the longest selector.
 
-## A layer map that survives a design system
+## One file for the layer order
 
-Write the layer order in one file that every entrypoint imports first. The names are a contract: tokens never override components; utilities may override components; overrides are last and rare. When a new package lands, it gets a layer assignment in that file, not a comment in a Slack thread.
+Write the layer order in a single file that every entry point imports first. Treat the names as an agreement:
 
-Shadow DOM still has its own cascade. A layered page stylesheet does not automatically win inside a closed shadow root. Document which tokens pierce (`:host`, CSS variables on `:root`) and which component styles stay encapsulated. Teams that treat `@layer` as a substitute for shadow boundaries end up with parts styled twice.
+- Tokens never override components.
+- Utilities may override components.
+- Overrides come last and are rare.
 
-Tailwind’s `@layer base, components, utilities` is a second order. Nesting Tailwind inside your `utilities` layer, or importing it unlayered, will scramble which `.p-0` wins. Pick one: either Tailwind owns the utility layer and your components sit earlier, or you disable Tailwind layers and emit utilities into your named map. Both work. Two maps do not.
+When a new package is added, it gets its layer in that file, not in a chat message somebody will forget.
 
-## Failure modes
+**Shadow DOM** has its own cascade. A layered page stylesheet doesn't automatically win inside a closed shadow root. Write down which things cross the boundary (`:host`, CSS variables on `:root`) and which component styles stay sealed inside. Teams that treat `@layer` as a replacement for shadow boundaries end up styling the same parts twice.
 
-**Unlayered leftovers.** A CMS “custom CSS” field, a Storybook decorator, or a `style` attribute on a layout component is unlayered and beats everything. `style=""` is not a layer problem (inline styles are a different cascade origin) but unlayered author CSS is. Hunt `<style>` tags in templates during the migration.
+**Tailwind** has its own layers: `@layer base, components, utilities`. If you nest Tailwind inside your `utilities` layer, or import it without a layer, it becomes unclear which `.p-0` wins. Pick one approach: either Tailwind owns the utilities layer and your components sit before it, or you turn off Tailwind's layers and put its utilities into your own order. Either works. Two competing orders don't.
 
-**`!important` inside an early layer.** Important declarations compare across layers in reverse order: important in `reset` can beat important in `overrides`. If someone “fixes” a token with `!important` in `reset`, you will spend a day learning that rule. Ban important except in the documented override layer, and even then prefer a later layer without important.
+## Common mistakes
 
-**Import order versus `@layer` names.** `@import "vendor.css" layer(third-party)` is the reliable wrap. Importing vendor CSS without the `layer()` function, then hoping a later `@layer third-party` wraps it, does not rewind the unlayered sheet.
+**CSS left outside any layer.** A CMS "custom CSS" box, a Storybook decorator or a stray `<style>` tag in a template is unlayered, so it beats everything. Inline `style=""` attributes are a separate thing (they come from a different part of the cascade), but unlayered stylesheets are a layer problem. Search templates for `<style>` tags while you migrate.
 
-## When layers are the wrong tool
+**`!important` in an early layer.** For important declarations, the layer order is reversed: an important rule in `reset` beats an important rule in `overrides`. If someone "fixes" a token with `!important` in `reset`, you'll lose a day discovering this rule. Only allow important in the documented overrides layer, and even there prefer a later layer without it.
 
-A single-author stylesheet of a few hundred lines does not need seven layers. Specificity and source order are enough. Layers pay off when multiple teams and vendors share one document. They also do not replace cascade *origins* (user agent, user, author) or `@scope`. If the bug is “this component should not see page styles,” encapsulation or a shadow root is the fix, not a later layer.
+**Import order.** `@import "vendor.css" layer(third-party)` is the reliable way to put a vendor file in a layer. Importing it normally and then hoping a later `@layer third-party` block wraps it does not work. The file is already unlayered.
+
+**Different orders in different bundles.** If two bundles declare the layers in a different order, the result depends on which loads first. Declare the order once.
+
+## When layers are not worth it
+
+- A small stylesheet written by one person, a few hundred lines long, doesn't need seven layers. Specificity and source order are enough. Layers pay off when several teams and vendors share one page.
+- Layers won't fix inline styles injected by a CMS.
+- Don't mix layers with CSS-in-JS without a plan for how they fit together.
+- Layers don't replace cascade origins (browser styles, user styles, your styles) or `@scope`. If the real problem is "this component shouldn't see page styles at all", the answer is encapsulation or a shadow root, not another layer.
 
 ## Review checklist
 
-- Layer order is declared once; new files only *fill* named layers.
-- No unlayered author CSS in app templates; leftover is a named, shrinking layer.
-- Vendor CSS enters through `layer()`.
-- A PR that adds three classes “to win” is sent back to change layer or use a utility.
-
-## A worked failure mode
-
-`@layer` is adopted but a third-party stylesheet is unlayered and always wins. `!important` is still used inside layers, undoing the point. Order of layers is declared differently in two bundles. The failure is layers without a total order. Define layer order once, import third parties into a layer, and ban important except overrides you document.
-
-## When this is the wrong tool
-
-Cascade layers are the wrong tool for a 20-line page. They will not fix inline styles from a CMS. Do not mix layers and a CSS-in-JS soup without a plan. Use layers when many sources compete.
-
-A worked anti-pattern: the team ships the architecture, then staffs it like a toy. "CSS Cascade Layers: Ending Specificity Wars Without !important" needs boring operations, backups, timeouts, ownership, and a budget for the tax the idea always charges (compaction, replay, dual writes, extra latency, extra types). Unstaffed taxes come due at 2am. Put the tax in the design doc's cost section. If leadership wants the benefit without the tax, the honest answer is a smaller idea, not a heroic on-call rotation.
+- The layer order is declared in one place. New files only fill existing layers.
+- No unlayered CSS in app templates. `leftover` is a named layer that keeps shrinking.
+- Vendor CSS is loaded with `layer()`.
+- A pull request that adds three classes "to win" goes back for a layer change or a utility.

@@ -13,9 +13,16 @@ tags:
 trending: true
 ---
 
-Animating between two UI states (a list item expanding into a detail view, a full page navigation, a theme toggle sweeping across the screen) used to mean capturing a "before" snapshot, applying the DOM change, measuring the "after" state, and animating between the two by hand, usually with a library shouldering that coordination. The View Transitions API moves that entire choreography into the browser: you make the DOM change, and the browser captures both states and animates between them for you.
+Animating between two states of a page used to be a lot of work. Think of a list item growing into a detail view, a full page navigation, or a theme switch sweeping across the screen. You had to:
 
-## The Core API, Same-Document
+1. capture how things looked before,
+2. change the DOM,
+3. measure how things look after, and
+4. animate between the two by hand, usually with a library.
+
+The View Transitions API moves all of that into the browser. You just change the DOM, and the browser takes a snapshot before and after and animates between them.
+
+## The basic API, within one page
 
 ```javascript
 function updateFilter(newFilter) {
@@ -30,11 +37,13 @@ function updateFilter(newFilter) {
 }
 ```
 
-`startViewTransition` takes a callback, snapshots the DOM before running it, lets the callback make whatever changes it wants, snapshots the DOM again, and cross-fades between the two snapshots by default. No configuration required for a basic transition. The feature-detection check matters: this API isn't universal yet, and the fallback is simply applying the change with no transition, which degrades gracefully rather than breaking.
+`startViewTransition` takes a function. It snapshots the page, runs your function (which can change anything), snapshots the page again, and cross-fades between the two. A basic transition needs no setup.
 
-## Naming Elements for Targeted Transitions
+Keep the feature check at the top. Not every browser supports this yet. In those browsers the change simply happens with no animation, which is a perfectly good fallback.
 
-A blanket cross-fade is the default, but the more compelling use case is animating a *specific* element smoothly from one position and size to another. A thumbnail expanding into a full detail view. That's controlled with `view-transition-name`:
+## Naming elements so they move, not fade
+
+A cross-fade is the default. The more impressive use is moving one specific element smoothly from its old position and size to its new one, like a thumbnail growing into a full detail image. You do this with `view-transition-name`:
 
 ```css
 .product-thumbnail {
@@ -46,11 +55,11 @@ A blanket cross-fade is the default, but the more compelling use case is animati
 }
 ```
 
-When both elements share a `view-transition-name` and one is being swapped for the other inside a `startViewTransition` callback, the browser doesn't cross-fade. It morphs: interpolating position, size, and (where geometry allows) shape between the two, producing the "shared element transition" effect seen in native mobile apps, achieved here with two CSS declarations and no JavaScript animation code.
+When the old element and the new one share the same `view-transition-name`, the browser doesn't fade between them. It morphs one into the other, smoothly changing position, size and (where it can) shape. This is the "shared element transition" you see in native mobile apps, done here with two lines of CSS and no animation code.
 
-## Customizing the Animation
+## Changing the animation
 
-The browser generates pseudo-elements you can target directly with standard CSS animation properties, replacing the default cross-fade with anything you want:
+The browser creates pseudo-elements for the before and after snapshots, and you can style them with normal CSS animations:
 
 ```css
 ::view-transition-old(product-hero) {
@@ -67,11 +76,11 @@ The browser generates pseudo-elements you can target directly with standard CSS 
 }
 ```
 
-`::view-transition-old` and `::view-transition-new` are pseudo-elements representing the before and after snapshots for a given `view-transition-name` — style them like any other animated element, with full access to `animation`, `transition`, and `transform`.
+`::view-transition-old` is the "before" snapshot and `::view-transition-new` is the "after" one, for a given name. You can use `animation`, `transition` and `transform` on them like any other element.
 
-## Cross-Document Transitions
+## Transitions between pages
 
-The same mechanism now extends across full page navigations within the same origin, not just single-page-app state changes. The piece that makes this relevant to sites that aren't SPAs at all:
+This also works across full page loads on the same site, not just inside single-page apps. That makes it useful for ordinary multi-page sites too:
 
 ```css
 @view-transition {
@@ -79,11 +88,11 @@ The same mechanism now extends across full page navigations within the same orig
 }
 ```
 
-Add that one at-rule to a page's CSS, and standard link navigations between pages on the site get an automatic cross-fade transition, with the same `view-transition-name` mechanism available for matching elements (a header logo or a hero image) across the two separately-loaded documents.
+Add that rule to your CSS, and normal link clicks between pages on your site get an automatic cross-fade. You can also use `view-transition-name` to morph matching elements, like a header logo or a hero image, between the two pages.
 
-## Respecting Reduced Motion
+## Respect reduced motion
 
-A transition system is also a motion system, and it inherits the same obligation as any other animation:
+A transition is an animation, so it has the same accessibility duty as any other animation:
 
 ```css
 @media (prefers-reduced-motion: reduce) {
@@ -95,18 +104,29 @@ A transition system is also a motion system, and it inherits the same obligation
 }
 ```
 
-Users with `prefers-reduced-motion: reduce` set should see the state change happen instantly, not a slower or smaller version of the same animation. This override is not optional polish, it's the same accessibility requirement that applies to any other CSS animation.
+Users who have turned on `prefers-reduced-motion: reduce` should see the change happen instantly, not a slower or smaller version of the animation. This isn't optional polish. It's a basic accessibility requirement.
 
-## Where It Actually Fits
+## Where it fits
 
-Reach for this on state changes that benefit from spatial continuity (filtering a grid, expanding a card, switching tabs, navigating between a list and a detail page) where showing the relationship between old and new state genuinely helps the user track what happened. It's a poor fit forced onto every DOM update indiscriminately; a transition on content that has no meaningful before/after relationship just adds latency to the interaction for no comprehension benefit.
+Use it when seeing how the old state became the new one helps the user follow what happened:
 
-## A worked failure mode
+- filtering a grid,
+- expanding a card,
+- switching tabs,
+- going from a list to a detail page and back.
 
-A view transition animates a list keyed poorly; the wrong row flies. Reduced-motion users still get a 500ms fade. A transition holds a large snapshot and janks on low-end phones. The failure is animation without identity and a11y. Stable names, respect `prefers-reduced-motion`, and keep snapshots small.
+Don't put it on every DOM update. If there's no meaningful link between before and after, the transition only makes the interaction slower and helps nobody understand anything.
 
-## When this is the wrong tool
+## Common mistakes
 
-View transitions are the wrong tool if you need IE11. They are extra for a settings form. Do not animate layout that users are trying to read. Use them for navigations where motion helps orientation.
+- **Wrong element flies.** In a list where items don't have stable, unique names, the wrong row animates to the new position. Give each item a stable name.
+- **Ignoring reduced motion.** Users who asked for less motion still get a 500 ms fade.
+- **Huge snapshots.** Snapshotting a very large area can stutter on cheap phones. Keep the animated parts small.
 
-When this pattern is stretched past its assumptions, the first outage looks like a mysterious performance cliff instead of a design limit. "The View Transitions API: Native Animation Between States" fails that way when traffic mix, data shape, or team skill does not match the blog that sold the approach. Keep a kill switch: feature flag, smaller blast radius, or an older path that still works. Measure the thing the idea claims to improve, not a vanity graph. If you cannot name a workload where you would refuse to use it, you have not finished the design.
+## When not to use it
+
+- If you still need to support very old browsers like IE11.
+- A settings form doesn't need it.
+- Don't animate content while users are trying to read it.
+
+Use it for navigations where the motion helps people understand where they are.

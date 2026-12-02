@@ -12,11 +12,13 @@ tags:
   - Networking
 ---
 
-Reaching for WebSockets by default for anything "real-time" is common, but it's often the wrong tool: full-duplex connection management and reconnection logic are real complexity you don't need if your data only ever flows one direction. Picking between these three transports mostly comes down to one question: does the client need to send data continuously, or just receive it?
+Many teams reach for WebSockets for anything "real-time". Often that's the wrong choice. WebSockets mean managing a two-way connection and writing your own reconnection logic. That's real work you don't need if data only ever flows one way.
 
-## Server-Sent Events: one-way, and simpler than people assume
+Choosing between the three options mostly comes down to one question: **does the client need to keep sending data, or only receive it?**
 
-SSE is plain HTTP kept open, streaming `text/event-stream` data server-to-client, with automatic reconnection built into the browser's `EventSource` API. No reconnection logic to write yourself.
+## Server-Sent Events: one way, and simpler than people think
+
+Server-Sent Events (SSE) are a normal HTTP response that the server keeps open and keeps writing to, in a format called `text/event-stream`. Data flows from server to browser only. The browser's `EventSource` API reconnects automatically if the connection drops, so there's no reconnection code to write.
 
 ```javascript
 const events = new EventSource('/api/notifications');
@@ -32,7 +34,7 @@ events.addEventListener('error', () => {
 });
 ```
 
-Server side, it's just a long-lived HTTP response with a specific content type:
+On the server, it's just a long-running HTTP response with a special content type:
 
 ```
 Content-Type: text/event-stream
@@ -43,11 +45,13 @@ data: {"type": "price_drop", "productId": 8832}
 
 ```
 
-SSE runs over regular HTTP, so it works through existing proxies and load balancers without special configuration, and it degrades gracefully. It's just a fetch that keeps streaming. The real limitation is the browser's per-domain connection cap: over HTTP/1.1, six open EventSource connections to the same origin exhausts the browser's connection pool for that domain, though HTTP/2 removes this ceiling by multiplexing streams over one connection.
+Because SSE is ordinary HTTP, it works through existing proxies and load balancers with no special setup. It's basically a request that keeps streaming.
 
-## WebSockets: full duplex, more to manage
+The main limit is the browser's cap on connections per site. Over HTTP/1.1, six open `EventSource` connections to the same site use up all the browser's connections to it. HTTP/2 removes this limit by sharing one connection between many streams.
 
-When the client needs to send frequent messages too. A collaborative editor, a multiplayer game, a chat app, WebSockets are the natural fit, at the cost of connection lifecycle management you don't get for free:
+## WebSockets: both ways, more to manage
+
+When the client also sends messages often, as in a shared document editor, a multiplayer game or a chat app, WebSockets are the natural fit. The cost is that you manage the connection yourself:
 
 ```javascript
 const socket = new WebSocket('wss://api.example.com/chat');
@@ -57,11 +61,11 @@ socket.addEventListener('message', (e) => renderMessage(JSON.parse(e.data)));
 socket.addEventListener('close', () => scheduleReconnect()); // no automatic retry, unlike SSE
 ```
 
-Unlike `EventSource`, a closed `WebSocket` does not reconnect on its own. You're responsible for detecting the close, implementing backoff, and re-establishing any server-side session state the reconnect needs to restore.
+Unlike `EventSource`, a closed `WebSocket` does not reconnect on its own. You have to notice the close, wait a bit longer between each retry (backoff), and restore whatever state the server needs after reconnecting.
 
-## WebTransport: built for unreliable, high-throughput streams
+## WebTransport: fast streams that can drop packets
 
-WebTransport runs over HTTP/3 and QUIC, and its standout feature is support for unreliable, unordered datagrams alongside reliable streams. Something neither WebSockets nor SSE offer, since TCP underneath both enforces strict ordering.
+WebTransport runs over HTTP/3 and QUIC. Its stand-out feature is that, as well as reliable streams, it can send **unreliable, unordered datagrams**: small messages that might get lost and might arrive out of order. Neither WebSockets nor SSE can do that, because both run on TCP, which always delivers everything in order.
 
 ```javascript
 const transport = new WebTransport('https://example.com/webtransport');
@@ -71,32 +75,40 @@ const writer = transport.datagrams.writable.getWriter();
 await writer.write(new Uint8Array([/* game state delta */]));
 ```
 
-For something like real-time multiplayer position updates, losing an occasional packet and letting the next one supersede it is preferable to TCP's head-of-line blocking, where one dropped packet stalls every message queued behind it, even ones that arrived fine. This matters most on lossy networks (mobile connections switching towers, congested Wi-Fi) where TCP-based transports visibly stall in a way QUIC's independent streams don't.
+Why would you want messages that can get lost? Think of player positions in a multiplayer game. If one update is lost, the next one replaces it anyway. With TCP, one lost packet holds up every message behind it, even the ones that arrived fine, until it is resent. This is called head-of-line blocking. It hurts most on unreliable networks, like a phone switching cell towers or busy Wi-Fi, where TCP-based connections visibly freeze and QUIC's independent streams keep going.
 
-## Picking one
+## How to choose
 
-Server-to-client only, and simplicity matters: SSE. Bidirectional and both sides send regularly, over infrastructure you're confident supports it: WebSockets, still the safer default given near-universal proxy and load balancer support. Bidirectional with tolerance for occasional loss and a need for genuinely low latency, on infrastructure that supports HTTP/3: WebTransport, though verify your CDN and proxy layer actually support it in production before betting critical infrastructure on it, since HTTP/3 support is still less universal than HTTP/2.
+- **Server to client only, and you want it simple:** SSE.
+- **Both sides send regularly:** WebSockets. Still the safer default, because almost every proxy and load balancer supports them.
+- **Both ways, some loss is fine, and latency really matters:** WebTransport, if your setup supports HTTP/3. Check that your CDN and proxies actually support it in production first. HTTP/3 support is still less common than HTTP/2.
+- **Normal request and response:** plain HTTP. None of these.
 
-## A worked example
+## Examples
 
-Stock ticks to 50k browsers: SSE from a fanout service, one-way, HTTP/2 friendly, automatic reconnect with `Last-Event-ID`. A collaborative editor: WebSocket with a message schema and heartbeat. A game with unreliable datagrams: WebTransport when the browser matrix allows, else WebSocket.
+- **Stock prices to 50,000 browsers:** SSE from a fan-out service. It's one-way, works well with HTTP/2, and reconnects automatically, using `Last-Event-ID` to pick up where it left off.
+- **A shared document editor:** WebSocket, with a defined message format and a regular heartbeat.
+- **A game that can tolerate lost packets:** WebTransport where the browsers you support allow it, otherwise WebSocket.
 
-You load-test SSE vs WS on your proxy; some CDNs buffer SSE badly.
+Load-test SSE and WebSockets through your own proxy. Some CDNs buffer SSE badly, which delays every message.
 
-## Failure modes
+## Common mistakes
 
-WebSockets through a proxy that times out idle connections. SSE in HTTP/1.1 eating a browser connection slot. Using WS for a one-shot request. No backpressure: server sends faster than the client parses. Sticky sessions required but the load balancer is round-robin. WebTransport blocked on corporate networks.
+- A proxy that closes connections after a period of silence, with no heartbeat to keep them alive.
+- SSE over HTTP/1.1 using up one of the browser's few connection slots.
+- Using a WebSocket for a single request and response.
+- Using a WebSocket for one-way server updates, then fighting proxies that buffer it and kill it when idle.
+- Trying to send binary data or uploads through SSE. It only carries text, and only from server to client.
+- No backpressure: the server sends faster than the client can process.
+- Needing sticky sessions (each client always goes to the same server) while the load balancer spreads requests round-robin.
+- WebTransport blocked on corporate networks.
+- JSON messages with no size limit.
 
-JSON-per-message without a size cap.
+## When none of these is right
 
-## When this is the wrong tool
+- For a notification badge count, checking every 30 seconds (polling) is enough.
+- WebSockets are the wrong tool for normal create, read, update and delete requests. Use HTTP.
+- WebTransport is the wrong default for a simple dashboard if you aren't sure about Safari support or the proxies in between.
+- Don't use any of them as a job queue between your backend services. Use a message broker.
 
-Polling every 30s is enough for a badge count. SSE cannot push binary easily or client-to-server. WebSockets are the wrong tool for request/response CRUD: use HTTP. WebTransport is the wrong default for a CRUD dashboard in 2026 if Safari support or intermediaries are unknown. Do not use any of them to replace a job queue between services; use a broker.
-
-## A worked failure mode
-
-A WebSocket is used for one-way server ticks; proxies buffer and kill idle connections; there is no heartbeat. SSE is used for a binary upload. WebTransport is chosen for a form that needed HTTP. The failure is the wrong channel. SSE for one-way text with auto-reconnect; WebSockets for duplex with pings; HTTP for request/response.
-
-WebSockets are the wrong tool for a stock quote you can poll every 30s. WebTransport is overkill without a need. Match the primitive to direction and payload.
-
-When this pattern is stretched past its assumptions, the first outage looks like a mysterious performance cliff instead of a design limit. "WebSockets vs. Server-Sent Events vs. WebTransport" fails that way when traffic mix, data shape, or team skill does not match the blog that sold the approach. Keep a kill switch: feature flag, smaller blast radius, or an older path that still works. Measure the thing the idea claims to improve, not a vanity graph. If you cannot name a workload where you would refuse to use it, you have not finished the design.
+Match the tool to which way the data flows and what kind of data it is.

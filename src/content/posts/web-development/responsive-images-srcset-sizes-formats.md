@@ -12,11 +12,13 @@ tags:
   - Web Development
 ---
 
-Serving one image file to every device means either shipping a desktop-resolution image to a phone on a metered connection, or capping quality for everyone to keep mobile payloads reasonable. `srcset` and `sizes` let the browser make that decision itself, per device, using information (actual viewport width, pixel density, connection speed on some browsers) that isn't available at build time.
+If you serve one image file to every device, you have to pick a bad option. Either phones on slow, metered connections download a huge desktop image, or everyone gets a lower-quality image so phones stay fast.
+
+`srcset` and `sizes` let the browser choose instead. The browser knows things you can't know when you build the site: the real screen width, the pixel density, and on some browsers even the connection speed. You give it a list of options and describe your layout, and it picks the best file for each device.
 
 ## srcset with width descriptors
 
-The most common pattern describes several source files by their intrinsic width, using the `w` descriptor:
+The most common pattern lists several versions of the image with their real pixel widths, using `w`:
 
 ```html
 <img
@@ -32,11 +34,19 @@ The most common pattern describes several source files by their intrinsic width,
 />
 ```
 
-`sizes` is the part people skip, and skipping it breaks the whole mechanism, without it, the browser assumes the image renders at 100% viewport width and picks accordingly, which is wrong for anything narrower, like a half-width column on desktop. The `sizes` value above tells the browser: below 600px viewport, this image renders at full viewport width; below 1200px, at half; otherwise, a fixed 800px. The browser combines that with its own device pixel ratio and viewport width to pick the best-matching `srcset` candidate. You're not choosing the image, you're describing layout so the browser can choose correctly.
+People often skip `sizes`, and that breaks the whole thing. Without it, the browser assumes the image fills the full window width. That's wrong for anything narrower, such as a half-width column on desktop, so the browser downloads a file that's too big.
+
+The `sizes` value above tells the browser:
+
+- When the window is under 600px wide, the image fills the full width.
+- When it's under 1200px, the image takes half the width.
+- Otherwise, it's a fixed 800px.
+
+The browser combines this with the screen's pixel density and picks the best match from `srcset`. You aren't choosing the image. You're describing the layout so the browser can choose correctly.
 
 ## Density descriptors for fixed-size images
 
-When an image renders at a fixed CSS size regardless of viewport (an avatar, a logo) density descriptors (`1x`, `2x`) are simpler than width descriptors, since there's no layout variation to describe:
+Some images are always the same size on screen, like an avatar or a logo. For these, density descriptors (`1x`, `2x`, `3x`) are simpler, because there's no layout to describe. `2x` is for screens with twice as many pixels per inch, like most modern phones:
 
 ```html
 <img
@@ -48,9 +58,9 @@ When an image renders at a fixed CSS size regardless of viewport (an avatar, a l
 />
 ```
 
-## Serving modern formats with graceful fallback
+## Modern formats with a fallback
 
-`<picture>` with multiple `<source>` elements lets the browser pick the first format it supports, falling back to the `<img>` at the end for anything older:
+A `<picture>` element with several `<source>` tags lets the browser use the first format it supports. Older browsers fall back to the plain `<img>` at the end:
 
 ```html
 <picture>
@@ -60,11 +70,11 @@ When an image renders at a fixed CSS size regardless of viewport (an avatar, a l
 </picture>
 ```
 
-AVIF typically produces smaller files than WebP at comparable visual quality, and WebP smaller than JPEG, so this ordering tries the best option first and degrades gracefully. Combine `<picture>`'s format fallback with `srcset`/`sizes` inside each `<source>` for the full matrix of format and resolution selection together.
+AVIF files are usually smaller than WebP at the same visual quality, and WebP is smaller than JPEG. So this order tries the best option first and falls back gracefully. You can also put `srcset` and `sizes` inside each `<source>` to choose both the format and the size.
 
-## width, height, and layout shift
+## Set width and height to stop layout jumps
 
-Always set explicit `width` and `height` (or `aspect-ratio` in CSS) even when using `srcset` — the browser needs to reserve layout space before the image downloads, and without it, images loading in cause a cumulative layout shift as content jumps to accommodate them once they arrive:
+Always set `width` and `height` attributes (or `aspect-ratio` in CSS), even with `srcset`. The browser needs to save space for the image before it downloads. Without that, the content below jumps down when the image arrives. This is called layout shift, and it hurts your CLS score.
 
 ```css
 img {
@@ -72,15 +82,17 @@ img {
 }
 ```
 
-## Lazy loading as the last easy win
+## Lazy loading: the last easy win
 
 ```html
 <img src="below-fold.jpg" loading="lazy" alt="Supplementary chart" width="600" height="400" />
 ```
 
-`loading="lazy"` defers offscreen image requests until the user scrolls near them, native to the browser with no library required: reserve it for genuinely below-the-fold images, since applying it to a hero image or anything near the initial viewport delays a paint that should have started immediately, directly hurting Largest Contentful Paint.
+`loading="lazy"` waits to download an image until the user scrolls near it. It's built into the browser, so no library is needed.
 
-## A worked example
+Only use it for images that start off screen. If you put it on the hero image, or anything visible when the page opens, you delay an image that should load straight away. That directly hurts Largest Contentful Paint.
+
+## An example
 
 ```html
 <img
@@ -92,24 +104,28 @@ img {
 />
 ```
 
-`sizes` matches the actual layout width, not 100vw if the image is in a 600px column. You serve AVIF/WebP via `<picture>` with JPEG fallback. Width/height attributes prevent CLS.
+Notice that `sizes` matches the real layout. The image sits in a 600px column, so `sizes` says 600px, not `100vw`. Serve AVIF or WebP through `<picture>` with a JPEG fallback. The width and height attributes prevent layout shift.
 
-A lab test: narrow viewport downloads the 400w resource, not the 1200w.
+To check it works, load the page at a narrow width in the lab and confirm the browser downloads the 400w file, not the 1200w one.
 
-## Failure modes
+## Common mistakes
 
-Wrong `sizes` so the browser picks a 3x file. Only 1x in srcset. Forgetting density in `sizes`. Hero as CSS background without image-set. Art direction needed but you only resized. CDN that strips srcset. No width/height.
+- A wrong `sizes` value, so the browser picks a file three times too big. The classic case: `srcset` lists the widths, but `sizes` says `100vw` for an image in a 200px column, and phones download a 2000px image.
+- Only including a 1x version in `srcset`.
+- Using `100vw` for a sidebar image.
+- A hero image set as a CSS background without `image-set`, so none of this applies.
+- Only resizing the image when you needed art direction. On a small screen, a cropped face can become unrecognizable, so you need a different crop, not just a smaller file.
+- A CDN or image service that strips out `srcset`.
+- Serving WebP with no JPEG fallback to an old in-app browser.
+- Leaving out `width` and `height`.
 
-Using 100vw for a sidebar image.
+## When you don't need all this
 
-## When this is the wrong tool
+- Small icons should be SVG or a sprite, not five raster versions.
+- Don't make five versions of a 20 KB logo, or 20 versions of a tiny thumbnail.
+- If users upload images and you have no image processing pipeline, you can't create `srcset` versions out of thin air.
+- Background videos are a separate problem.
+- If the image is purely decorative and set in CSS, `image-set` may fit better than `<img>`.
+- Skip AVIF if encoding time on upload is your real bottleneck and WebP is good enough.
 
-Tiny icons should be SVG or a sprite, not five raster srcsets. Do not srcset a 20 KB logo five ways. User-generated images without an image pipeline cannot magically grow srcset. Background videos are a different problem. If the image is decorative CSS, `image-set` may fit better than `<img>`. Skip AVIF if encode time in the upload path is the product bottleneck and WebP is enough.
-
-## A worked failure mode
-
-`srcset` lists widths but `sizes` is `100vw` for a 200px column; mobile downloads a 2000px image. Art direction is skipped and a cropped face is unreadable. A WebP is served without a JPEG fallback to an old webview. The failure is srcset without sizes. Match sizes to layout, provide fallbacks, and test DPR.
-
-Responsive images are the wrong tool for a 12kb SVG icon. Do not generate 20 variants for a tiny thumbnail. Use them when photographic bytes dominate LCP.
-
-A second, quieter failure is operational: the idea is copied from a talk into a path that has no rollback, no owner, and no metric that would show the invariant breaking. For "Responsive Images: srcset, sizes, and Modern Formats", that usually means a Friday deploy with production as the first realistic test. Write down the user-visible symptom, the invariant, and the revert before you scale the pattern. If revert is a data rewrite, you do not have a revert. You have a project. Practice the failure in staging with production-sized data at least once, or you will practice it on customers.
+Use responsive images when large photos make up most of the bytes behind your LCP.

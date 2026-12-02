@@ -12,16 +12,16 @@ tags:
   - Rendering
 ---
 
-"Why is this animation janky" almost always traces back to which stage of the rendering pipeline a given style change has to re-run. Not every CSS property costs the same (some trigger the full pipeline from the top, others skip straight to the cheapest final stage) and knowing which is which is the difference between an animation that holds 60fps and one that visibly stutters under load.
+When someone asks "why is this animation janky?", the answer is usually about how much work the browser has to redo for each frame. Every time a style changes, the browser runs some or all of its rendering steps again. Some CSS properties restart the whole process. Others only touch the last, cheapest step. Knowing which is which is what separates a smooth 60 frames per second from a visible stutter.
 
-## The stages, in order
+## The four steps, in order
 
-1. **Style**: compute which CSS rules apply to each element and resolve final computed values.
-2. **Layout (reflow)**: calculate the geometry: position and size of every element, given the computed styles and the content.
-3. **Paint**: fill in pixels for each layer: text, colors, borders, shadows, recorded as drawing instructions.
-4. **Composite**: combine painted layers into the final image, applying transforms and opacity on the GPU.
+1. **Style**: work out which CSS rules apply to each element and what the final values are.
+2. **Layout** (also called reflow): work out where every element sits and how big it is.
+3. **Paint**: draw the pixels for each layer, such as text, colors, borders and shadows.
+4. **Composite**: stack the painted layers into the final picture. The GPU (the graphics chip) does this step, and it also applies transforms and opacity here.
 
-A change to `width`, `top`, or `font-size` invalidates layout, which cascades: paint and composite have to re-run too, because they depend on layout's output. A change to `transform` or `opacity` can skip layout and paint entirely and go straight to composite, because the GPU can apply those transformations to an already-painted layer without recalculating anything underneath it.
+Think of it like redecorating a room. Changing `width`, `top` or `font-size` is like moving a wall: you have to re-measure the room (layout), repaint it (paint) and re-arrange the furniture (composite). Changing `transform` or `opacity` is like sliding a picture along the wall. Nothing else needs to be measured or repainted, so the browser jumps straight to composite.
 
 ## Why transform beats top/left for animation
 
@@ -46,11 +46,14 @@ A change to `width`, `top`, or `font-size` invalidates layout, which cascades: p
 }
 ```
 
-The visual output is identical. The cost is not — `left` forces the browser to redo geometry for every affected element on every animation frame, while `transform` is handled almost entirely by the compositor thread, which keeps running smoothly even if the main thread is busy with JavaScript.
+Both look exactly the same on screen. The cost is very different:
 
-## Forcing a layer with will-change
+- `left` makes the browser redo geometry for every affected element on every frame.
+- `transform` is handled by the compositor thread, which is separate from the main thread. So the animation stays smooth even if your JavaScript is busy.
 
-Promoting an element to its own compositor layer ahead of time avoids a layer-creation cost mid-animation:
+## Giving an element its own layer with will-change
+
+You can ask the browser to put an element on its own layer before the animation starts. That way it doesn't have to create the layer in the middle of the animation:
 
 ```css
 .modal-content {
@@ -58,11 +61,11 @@ Promoting an element to its own compositor layer ahead of time avoids a layer-cr
 }
 ```
 
-Use this sparingly: every promoted layer consumes GPU memory, and applying `will-change` broadly (or leaving it on indefinitely rather than toggling it around the actual animation) can degrade performance instead of improving it, especially on memory-constrained mobile devices.
+Use this only where it is needed. Every layer takes GPU memory. If you put `will-change` on lots of elements, or leave it on forever instead of adding it just around the animation, things can get slower, not faster. Low-memory phones suffer the most.
 
-## Layout thrashing: the JavaScript-side trap
+## Layout thrashing: the JavaScript trap
 
-Reading a layout-dependent property (`offsetHeight`, `getBoundingClientRect()`) immediately after writing a style forces the browser to synchronously recalculate layout right then, rather than batching it with the next natural frame:
+Some properties, like `offsetHeight` and `getBoundingClientRect()`, need up-to-date layout to answer. If you change a style and then read one of these straight away, the browser has to stop and recalculate layout on the spot. Do that in a loop and it recalculates once per element. This is called layout thrashing.
 
 ```javascript
 // forces layout recalculation on every iteration — classic thrashing
@@ -72,29 +75,42 @@ elements.forEach(el => {
 });
 ```
 
-Batch all reads before all writes to let the browser compute layout once instead of once per element:
+The fix is to do all the reads first and all the writes after. Then the browser only calculates layout once:
 
 ```javascript
 const heights = elements.map(el => el.offsetHeight); // all reads first
 elements.forEach((el, i) => { el.style.width = heights[i] + 'px'; }); // then all writes
 ```
 
-## Measuring which stage is actually the bottleneck
+## Finding out which step is slow
 
-The Performance panel in Chrome DevTools color-codes each stage (purple for layout, green for paint, and a distinct compositor track) directly in the flame chart. When frames are dropping, that's the first place to look before guessing; it tells you definitively whether the cost is layout thrashing, expensive paint (large shadows, filters), or something on the main thread blocking composite from running at all.
+Don't guess. Open the Performance panel in Chrome DevTools and record the slow interaction. Each step has its own color in the flame chart: purple for layout, green for paint, and a separate track for the compositor. That tells you whether the cost is layout thrashing, expensive painting (big shadows, filters) or main-thread work that is stopping the frame from finishing.
 
-## A worked example
+## An example
 
-A sticky header with `transform: translateY` on scroll stays on the compositor if you only change transform/opacity. Changing `top` or `height` on each scroll forces layout. DevTools Performance: purple layout bars vs green paint vs composite. You replace `offsetHeight` reads in a loop (forced sync layout) with one read.
+Say you have a sticky header that slides as the user scrolls.
 
-`will-change: transform` on the animated node, not on `body`.
+- If you move it with `transform: translateY`, it stays on the compositor and costs almost nothing.
+- If you change `top` or `height` on every scroll event, the browser runs layout on every frame.
+- In DevTools you would see purple layout bars on every frame. If there is also an `offsetHeight` read inside a loop, replace it with one read before the loop.
 
-## Failure modes
+Put `will-change: transform` on the header itself, not on `body`.
 
-Reading layout then writing in a loop. Animating `box-shadow` on a huge layer. Too many layers (memory). `filter` on a parent forcing a huge paint. Intersection observers that mutate layout of all items. SVG filters on scroll.
+## Common mistakes
 
-Blaming React for layout thrash caused by CSS.
+- Reading layout and then writing styles inside the same loop.
+- Animating `box-shadow` on a large element. Shadows are expensive to paint.
+- Creating too many layers, which uses up GPU memory.
+- A `filter` on a parent element, which forces a large area to repaint.
+- Intersection observer callbacks that change the layout of every item in a list.
+- SVG filters on elements that move while scrolling.
+- Blaming React for layout thrashing that is really caused by CSS.
 
-## When this is the wrong tool
+## When this won't help
 
-The pipeline model will not fix a 4 MB image. Do not promote every element to a layer. Canvas/WebGL have a different path. If the cost is JS (JSON parse), rendering is not the first profile. Print stylesheets and accessibility zoom change the rules. Micro-optimizing composite for a static article is wasted time.
+- The rendering pipeline won't fix a 4 MB image. Shrink the image.
+- Don't promote every element to its own layer.
+- Canvas and WebGL draw in a different way, so these rules don't apply the same way.
+- If the slow part is JavaScript, such as parsing a huge JSON file, look at that first.
+- Print stylesheets and browser zoom for accessibility can change how things behave.
+- Tuning the composite step for a static article page is wasted effort.

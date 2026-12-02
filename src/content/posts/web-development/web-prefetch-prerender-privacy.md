@@ -18,13 +18,23 @@ sources:
     url: "https://www.w3.org/TR/referrer-policy/"
 ---
 
-Browsers will **prefetch** a URL (download, maybe not execute) or **prerender** (run the page in a hidden context) to make the next navigation feel instant. Speculation Rules and `rel=prefetch` are how sites opt in. The privacy problem is simple: a prefetch is a **network request** to an origin the user has not committed to visiting. If that URL contains an email, a session-shaped token, or "next article the model thinks you'll read," you just told the destination (and any observer on the path) something the user did not confirm.
+To make the next page feel instant, browsers can load it before the user clicks:
 
-There is already a speculation-rules performance article on this site. This one is the **privacy and credential** half.
+- **Prefetch** downloads the page, but may not run it.
+- **Prerender** loads and runs the whole page in a hidden tab.
 
-## What actually goes on the wire
+Sites opt in with Speculation Rules or `rel=prefetch`.
 
-Prefetch may use a partitioned cache and a less-privileged context, but it still hits your analytics if you do not distinguish `Sec-Purpose: prefetch` (or equivalent) from a real view. Counting prefetches as "reads" inflates metrics and can fire marketing pixels. Prerender can run JS; a prerender that `POST`s "user viewed" is a bug.
+The privacy problem is simple. A prefetch is a real network request to a site the user hasn't chosen to visit yet. If the URL contains an email address, something that looks like a session token, or "the article our model thinks you'll read next", you've just told the destination (and anyone watching the network) something the user never agreed to share.
+
+Another article on this site covers the performance side of speculation rules. This one covers privacy and credentials.
+
+## What actually gets sent
+
+Browsers may give a prefetch its own separate cache and fewer privileges. But it still reaches your server, and your analytics, unless you tell a prefetch apart from a real visit using the `Sec-Purpose: prefetch` header (or similar).
+
+- If you count prefetches as reads, your numbers are inflated and marketing pixels may fire.
+- Prerender can run JavaScript. A prerendered page that sends a "user viewed this" `POST` is a bug.
 
 ```html
 <script type="speculationrules">
@@ -32,16 +42,30 @@ Prefetch may use a partitioned cache and a less-privileged context, but it still
 </script>
 ```
 
-Do not match `/account/*`, logout URLs, or anything with a one-time token. Do not prerender third-party checkout. Cross-origin speculation is extra sensitive: it can leak **that the user was on your site** to another origin via the request.
+Rules for what to match:
+
+- Never match `/account/*`, logout URLs, or anything containing a one-time token.
+- Never prerender a third-party checkout.
+- Be extra careful with other sites. A cross-origin speculative request can reveal to that other site **that the user was on yours**.
 
 ## Referrers and cookies
 
-A prefetch with a full referrer URL that contains a query token leaks. Set a strict referrer policy. Cross-site cookies in prerender are constrained by the browser; do not rely on "hidden page" to skip consent. SameSite and CHIPS still apply.
+When a prefetch is sent, it can carry a referrer: the URL of the page the user is on. If that URL has a token in its query string, the token leaks. Set a strict referrer policy.
 
-User preferences: `Save-Data`, reduced data, and some privacy modes reduce speculation. Respect them; forcing prefetch against a hint is hostile.
+Browsers limit cross-site cookies in prerendered pages. Don't treat "the page is hidden" as a way around cookie consent. SameSite and CHIPS (partitioned cookies) still apply.
 
-## A policy
+Respect user preferences too. `Save-Data`, reduced-data settings and some privacy modes cut down speculation. Forcing prefetch against those hints works against your users.
 
-Allowlist public docs and marketing. Deny authenticated app shells. Deduplicate analytics on prefetch. Document `Sec-Purpose` in the logging pipeline. If legal cares about "processing before click," speculation is processing.
+## A simple policy
 
-Read Speculation Rules' privacy considerations and referrer policy. Then grep for `prefetch` URLs that include query params with PII. Instant navigation is not a reason to GET the password-reset link in the background. The fastest page is still the one you were allowed to request.
+1. Allow speculation only on public pages, like docs and marketing.
+2. Block it on logged-in app pages.
+3. Don't count prefetches in analytics.
+4. Record `Sec-Purpose` in your logging pipeline so prefetches can be filtered out.
+5. If your legal team cares about "processing data before the click", remember that speculation is processing.
+
+## Getting started
+
+Read the privacy section of the Speculation Rules spec and the docs on referrer policy. Then search your code for prefetched URLs with query parameters that contain personal data.
+
+Faster navigation is no excuse to fetch a password-reset link in the background. The fastest page is still only one you were allowed to request.

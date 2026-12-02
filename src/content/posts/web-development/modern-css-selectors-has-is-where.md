@@ -11,11 +11,11 @@ tags:
   - Frontend Engineering
 ---
 
-For years, "style a parent based on its children" was the canonical example of something CSS simply could not do. You reached for JavaScript to add a class, every time. `:has()` closed that gap directly in the selector language, and it arrived alongside two other selectors, `:is()` and `:where()`, that solve a much more mundane but equally common problem: repetitive, hard-to-maintain selector lists.
+For years, "style a parent based on what's inside it" was the classic example of something CSS couldn't do. Every time, you wrote JavaScript to add a class to the parent. `:has()` finally fixed that. It arrived together with two other selectors, `:is()` and `:where()`, which fix a more everyday problem: long, repetitive selector lists that are hard to maintain.
 
-## :has(). The parent selector, finally
+## :has(): the parent selector, at last
 
-`:has()` matches an element if the selector inside it matches something within that element's descendants (or, with combinators, siblings).
+`:has()` matches an element if something inside it matches the selector you pass in. With combinators like `+`, it can also look at siblings.
 
 ```css
 /* style a form group differently when it contains an invalid input,
@@ -36,11 +36,11 @@ For years, "style a parent based on its children" was the canonical example of s
 }
 ```
 
-That last example is the one that used to require JavaScript unconditionally: CSS has no ancestor combinator otherwise, and `:has()` combined with `:checked` gives you a checkbox-driven visual state on an ancestor without a single line of script.
+The last example always needed JavaScript before. CSS had no way to select upwards to an ancestor. With `:has()` and `:checked` together, a checkbox can change how its whole row looks, with no script at all.
 
-## :is(), collapsing repetitive selector lists
+## :is(): shorter selector lists
 
-Before `:is()`, targeting several different contexts with the same rule meant spelling out every combination:
+Before `:is()`, applying one rule in several places meant writing out every combination:
 
 ```css
 /* the old way */
@@ -55,11 +55,13 @@ section h2, section h3, section h4 {
 }
 ```
 
-`:is()` takes a selector list and matches if *any* selector in it matches, functioning like a combinatorial shorthand. It also has a practical resilience benefit: if one selector in the list is invalid or unsupported, the entire un-grouped rule in old-style CSS would fail to apply at all for some browsers' parsing behavior, whereas `:is()`'s forgiving list means a single bad entry doesn't necessarily invalidate the whole selector.
+`:is()` takes a list and matches if *any* item in it matches. Think of it as shorthand for "any of these".
 
-## :where(). The same grouping, zero specificity
+It is also more forgiving. In an old-style comma list, one invalid selector can make the browser throw away the whole rule. Inside `:is()`, one bad entry doesn't break the rest.
 
-`:is()` takes on the specificity of its most specific argument. `:where()` is functionally identical for matching purposes but always contributes zero specificity, which makes it the right choice for reset-style or utility base styles that should be trivially overridable:
+## :where(): the same thing, with zero specificity
+
+Specificity is the score CSS uses to decide which rule wins. `:is()` takes the score of the most specific item in its list. `:where()` matches in exactly the same way, but always scores zero. That makes it ideal for base styles that anyone should be able to override easily:
 
 ```css
 /* :where() so any component-level class can override this without !important
@@ -75,9 +77,9 @@ section h2, section h3, section h4 {
 }
 ```
 
-Library and design-system authors lean on `:where()` heavily for exactly this reason: base styles that consumers can override with an ordinary single class, without needing to out-specificity a selector list they didn't write.
+This is why library and design-system authors use `:where()` so much. People using the library can override its base styles with one ordinary class, without having to out-score a selector they didn't write.
 
-## Combining all three
+## Using all three together
 
 ```css
 /* highlight any card-like container that has an unread badge inside it,
@@ -87,22 +89,32 @@ Library and design-system authors lean on `:where()` heavily for exactly this re
 }
 ```
 
-## Performance note on :has()
+## A note on :has() performance
 
-`:has()` is more expensive to evaluate than a simple selector because, depending on the browser's implementation, it may need to check descendants to determine whether the ancestor matches at all. It's well-optimized in current engines for typical use, but avoid attaching it to extremely broad selectors — `body:has(.some-rare-class)` evaluated against every state change is a different cost profile than a scoped `.form-group:has(input:invalid)`.
+`:has()` costs more than a simple selector, because the browser may have to look through an element's children to decide whether it matches. Modern browsers handle normal uses well. But avoid very broad ones. `body:has(.some-rare-class)`, checked on every change to the page, costs far more than a scoped `.form-group:has(input:invalid)`.
 
-## A worked example
+## A quick example
 
-`.card:has(input:invalid) { border-color: red }` styles a parent when a child is invalid. No JS. `:is(h1, h2, h3) a` groups without repeating. `:where(.nav a)` keeps specificity at 0 for easy overrides. You use `:has(+ .tooltip)` for adjacent UI.
+- `.card:has(input:invalid) { border-color: red }` styles the card when a field inside is invalid. No JavaScript.
+- `:is(h1, h2, h3) a` styles links in any heading without repeating yourself.
+- `:where(.nav a)` keeps specificity at zero so it's easy to override.
+- `:has(+ .tooltip)` styles an element when a tooltip comes right after it.
 
-A test in Playwright asserts the card class computed border after typing an invalid email.
+You can check it with a Playwright test: type an invalid email, then assert the card's computed border color.
 
-## Failure modes
+## Common mistakes
 
-`:has` that is too broad (`:has(*)`) and slow. Specificity surprises with `:is()` taking the highest in the list. Nesting plus `:has` creating unreadability. Using `:has` where a class on the parent from JS is cheaper on a 10k-node table. Missing old-browser fallbacks if you still support them.
+- A `:has()` that is far too broad, like `:has(*)`, which is slow.
+- Being surprised that `:is()` takes the specificity of the strongest item in its list.
+- Nesting plus `:has()` until nobody can read the selector.
+- Using `:has()` on a 10,000-row table where adding a class from JavaScript would be cheaper.
+- Forgetting fallbacks for old browsers you still support.
+- Using `:where()` everywhere, then losing an override you actually needed against a third-party widget.
 
-`:where` making it too easy to lose a needed override war you actually needed for a third-party widget.
+## Where these selectors stop
 
-## When this is the wrong tool
-
-`:has` is not a replacement for accessibility state (`aria-invalid` still matters). Do not use selectors as a database query over the whole document every frame. If the relationship is not in the DOM (portal), CSS cannot see it. JS is required for the actual validation. Shadow DOM: `:has` will not cross the shadow root the way you hope.
+- `:has()` doesn't replace accessibility state. `aria-invalid` still matters for screen readers.
+- Don't treat selectors like a database query over the whole page on every frame.
+- If two elements aren't related in the DOM (for example, one is rendered in a portal), CSS can't see the link between them.
+- The actual form validation still needs JavaScript or HTML validation. CSS only styles the result.
+- `:has()` doesn't cross into Shadow DOM the way you might hope.

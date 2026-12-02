@@ -16,11 +16,21 @@ sources:
     url: "https://developer.mozilla.org/en-US/docs/Web/API/Speculation_Rules_API"
 ---
 
-The fastest navigation is the one that already happened in the background. Speculation Rules let you declare JSON in a script tag (or a header) that tells supporting browsers to **prefetch** or **prerender** likely next URLs. Unlike a scatter of `<link rel="prefetch">` tags, you can match document URLs with `where` clauses and set eagerness (`conservative`, `moderate`, `eager`).
+The fastest page load is one that already happened in the background before the user clicked.
 
-## Prefetch versus prerender
+Speculation Rules let you tell the browser which pages the user is likely to visit next, so it can get them ready early. You write the rules as JSON inside a script tag (or send them in a header). Browsers that support it will then **prefetch** or **prerender** those pages.
 
-Prefetch downloads the HTML (and depending on configuration, more). Prerender speculatively loads the page in a hidden navigational context, running JS. Prerender is faster when you guess right and expensive when you guess wrong: CPU, battery, and server QPS.
+This is better than scattering `<link rel="prefetch">` tags around, because:
+
+- you can match many URLs at once with `where` rules, and
+- you can set how eager the browser should be: `conservative`, `moderate` or `eager`.
+
+## Prefetch or prerender?
+
+- **Prefetch** downloads the page's HTML (and sometimes more) so it's ready.
+- **Prerender** goes further. It loads the whole page in a hidden tab, JavaScript and all. When the user clicks, the page appears instantly.
+
+Prerender is faster when you guess right, and costly when you guess wrong: it uses CPU, battery and server capacity for pages nobody looks at.
 
 ```html
 <script type="speculationrules">
@@ -33,25 +43,34 @@ Prefetch downloads the HTML (and depending on configuration, more). Prerender sp
 </script>
 ```
 
-Do not prerender URLs that increment a "view" counter on GET, charge an API quota, or start a websocket. Those GETs are no longer "just a hover." Prefetch is milder but still hits your origin.
+Never prerender URLs where a GET request does something: adds to a view counter, uses up an API quota, or opens a websocket. Once speculation is on, a GET is no longer "just looking". Prefetch is gentler, but it still hits your server.
 
 ## Analytics and ads
 
-Hidden prerenders have historically double-fired analytics. Use the prerendering APIs (`document.prerendering`, `prerenderingchange`) to delay `gtag` pageviews until activation. If your measurement vendor is old, test or you will inflate traffic after a "performance win."
+Hidden prerenders have a history of counting page views twice. Use the prerendering APIs (`document.prerendering` and the `prerenderingchange` event) to hold back analytics until the user actually opens the page. If your analytics vendor is old, test this, or your "performance win" will quietly inflate your traffic numbers.
 
-## What not to speculate
+## What not to speculate on
 
-Authenticated bank dashboards, logout links, add-to-cart GETs (they should not be GETs), and typeahead endpoints. Search-as-you-type plus eager prefetch is a self-inflicted DDoS.
+- Logged-in banking dashboards.
+- Logout links.
+- Add-to-cart links that use GET (these shouldn't be GETs anyway).
+- Search-as-you-type endpoints. Combined with eager prefetch, these turn into a denial-of-service attack you aimed at yourself.
 
-Start with moderate prefetch of article-to-article links on a content site (this publication's shape). Measure extra bandwidth and bounce. Promote to prerender only for a small set of high-probability next URLs. Instant is a budget, not a default.
+## A step-by-step plan for a content site
 
-## A worked path on a content site
+**Step 1: start with prefetch.** Use `eagerness: "moderate"` and an `href_matches` pattern that only covers your real article URLs. Leave out URLs with query strings (`?utm_`, pagination, print views), or you'll prefetch the same article ten different ways.
 
-Ship prefetch first, with `eagerness: "moderate"` and an `href_matches` list that only covers canonical article URLs. Exclude query strings (`?utm_`, pagination, print views) or you will prefetch the same essay ten ways. After a week, look at three numbers: extra origin bandwidth, cache-hit rate on speculated HTML, and whether bounce or engagement moved. If bandwidth rose and bounce did not fall, the guesses are wrong: tighten the matcher before you prerender.
+**Step 2: measure for a week.** Look at three numbers:
 
-Promote a *named* list of next URLs to prerender: next chapter, “continue reading,” the logged-out homepage. Named lists are easier to reason about than a glob when a CMS editor adds `/articles/preview/*`. Keep prerender off for anything that runs a checkout, a paywall meter, or a personalization GET that writes a last-seen cookie.
+- extra bandwidth on your server,
+- how often the prefetched HTML actually gets used,
+- whether bounce rate or engagement changed.
 
-On activation, gate third-party tags:
+If bandwidth went up and bounce rate didn't go down, your guesses are wrong. Tighten the pattern before you try prerendering.
+
+**Step 3: prerender a short, named list.** Pick specific next pages: the next chapter, a "continue reading" link, the logged-out homepage. A named list is easier to reason about than a wildcard, especially when someone in the CMS adds `/articles/preview/*`. Keep prerender off for anything with a checkout, a paywall counter, or a personalized GET that writes a "last seen" cookie.
+
+**Step 4: hold back third-party scripts until the page is actually opened.**
 
 ```javascript
 if (document.prerendering) {
@@ -61,31 +80,27 @@ if (document.prerendering) {
 }
 ```
 
-If `startBeacons` also boots ads, those slots must wait too. An ad auction in a hidden prerender is both wasted money and a policy problem with some networks.
+If `startBeacons` also starts ads, the ad slots must wait too. Running an ad auction inside a hidden prerender wastes money and breaks some ad networks' rules.
 
-## Failure modes that look like a performance win
+## Problems that look like a speed win
 
-**Stampede.** A listing page with fifty article cards and `eager` prefetch will fire fifty GETs on first paint. Conservative or moderate eagerness exists because hover/pointer intent is a better prior than “everything in the DOM.”
+**Stampede.** A list page with fifty article cards and `eager` prefetch fires fifty requests as soon as it loads. `conservative` and `moderate` exist because a hover or press is a much better hint than "every link on the page".
 
-**Auth cookies on prerender.** A prerender of `/account` can run authenticated JS against a session the user did not mean to “visit.” Prefer prefetch-only for logged-in surfaces, or restrict speculation to public origins.
+**Logged-in prerenders.** A prerender of `/account` can run logged-in JavaScript for a page the user never meant to open. Use prefetch only for logged-in pages, or limit speculation to public pages.
 
-**CDN cache poisoning of the guess.** If your HTML varies on `Cookie` or `Accept-Language` and the speculation request is a cache miss with a different cookie jar, you prerender the wrong variant and then swap it on activation. Vary and cache keys must match real navigations.
+**The wrong cached version.** If your HTML varies by `Cookie` or `Accept-Language`, and the speculative request gets a different variant than a real click would, you prerender the wrong version and then swap it in. Make sure `Vary` and cache keys match what real navigations send.
 
-**BFCache and prerender together.** Back-forward cache and speculation both create “the page existed before the click.” Do not assume `pageshow` and `prerenderingchange` are interchangeable; test both.
+**Back/forward cache.** The back-forward cache and speculation both mean "the page existed before the click". Don't assume the `pageshow` and `prerenderingchange` events behave the same. Test both.
+
+**Prerendering everything.** If prerender covers every link, including logout and checkout, analytics count twice and a prerender can call a paid API. A rule that prerenders a page depending on earlier POST data breaks too. Use an allow-list of cheap, safe GET pages.
 
 ## Review checklist
 
-- Matcher cannot hit logout, cart, search-as-you-type, or unbounded query strings.
-- Analytics and ads wait for activation; a QA run compares pageview counts with speculation off.
-- Prefetch is the default; prerender is an allowlist with a measured bandwidth budget.
-- Origin rate limits and WAF rules treat speculation QPS as real traffic, because it is.
+- The URL pattern can't match logout, cart, search-as-you-type or open-ended query strings.
+- Analytics and ads wait until the page is actually opened. A QA run compares page-view counts with speculation on and off.
+- Prefetch is the default. Prerender is a short allow-list with a measured bandwidth budget.
+- Server rate limits and firewall rules treat speculative requests as real traffic, because they are.
 
-## A worked failure mode
+## When not to use it
 
-Prerender is enabled for every link including logout and checkout; analytics double-count and a prerender hits a billed API. A same-origin rule prerenders a page that depends on POST state. The failure is speculation without an allow-list. Restrict to cheap GETs, exclude authenticated mutating paths, and de-dupe analytics.
-
-## When this is the wrong tool
-
-Speculation rules are the wrong tool if the next page is personalized and expensive. Do not prerender the whole site on mobile data. Use them for likely, cheap, idempotent next views.
-
-A second, quieter failure is operational: the idea is copied from a talk into a path that has no rollback, no owner, and no metric that would show the invariant breaking. For "Speculation Rules: Prefetch and Prerender Without Wrecking Analytics", that usually means a Friday deploy with production as the first realistic test. Write down the user-visible symptom, the invariant, and the revert before you scale the pattern. If revert is a data rewrite, you do not have a revert. You have a project. Practice the failure in staging with production-sized data at least once, or you will practice it on customers.
+If the next page is personalized and expensive to build, don't speculate on it. Don't prerender the whole site for users on mobile data. Use speculation for next pages that are likely, cheap and safe to load more than once.

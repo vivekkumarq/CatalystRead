@@ -12,60 +12,83 @@ tags:
   - Web Performance
 ---
 
-Most "why is the old version still showing" bugs trace back to a cache header nobody set deliberately, or two caching layers disagreeing about who's in charge. Browsers, CDNs, and reverse proxies each maintain their own cache with their own rules, and `Cache-Control` is the one header that's supposed to govern all of them, but only if you use its directives correctly.
+Most "why is the old version still showing?" bugs come from one of two things: a cache header nobody set on purpose, or two caches disagreeing about who is in charge. The browser, the CDN and any reverse proxy each keep their own cache with their own rules. `Cache-Control` is the one header meant to control all of them, but only if you use it correctly.
 
-## The core directives
+## The main directives
 
 ```
 Cache-Control: public, max-age=31536000, immutable
 ```
 
-`max-age` sets freshness lifetime in seconds; `public` allows any cache, including shared CDN caches, to store the response; `immutable` tells the browser not to even revalidate on refresh, which matters because browsers otherwise issue a conditional request on hard refresh regardless of `max-age`. This combination is the standard for content-hashed static assets — `app.a3f9c1.js` — where a new deploy produces a new filename, so caching forever is safe by construction.
+- `max-age` is how long, in seconds, the response stays fresh.
+- `public` lets any cache store it, including shared caches like a CDN.
+- `immutable` tells the browser not to check again even when the user refreshes. Without it, browsers send a "has this changed?" request on a hard refresh, whatever `max-age` says.
 
-For anything that can change without a URL change. An HTML document, an API response — `max-age=0` alone isn't enough on its own:
+Use this combination for static files with a content hash in the name, like `app.a3f9c1.js`. Every deploy creates a new file name, so caching the old one forever is safe.
+
+For anything that can change while its URL stays the same, like an HTML page or an API response, `max-age=0` on its own isn't enough. Use:
 
 ```
 Cache-Control: no-cache
 ```
 
-`no-cache` is misleadingly named. It doesn't forbid caching, it forbids using the cached copy *without revalidating first*. `no-store` is the directive that actually prevents storage entirely, appropriate for responses containing sensitive per-user data.
+The name is misleading. `no-cache` does not mean "don't cache". It means "you may keep a copy, but check with the server before using it". If you really want nothing stored, for example for private per-user data, use `no-store`.
 
-## ETags: revalidation without re-downloading
+## ETags: checking without downloading again
 
-An `ETag` is a fingerprint of the response body. On a subsequent request, the browser sends it back in `If-None-Match`, and the server responds `304 Not Modified` with no body if the fingerprint still matches:
+An `ETag` is a fingerprint of the response. Next time, the browser sends it back in an `If-None-Match` header. If the fingerprint still matches, the server replies `304 Not Modified` with no body:
 
 ```
 Request:  If-None-Match: "33a64df551"
 Response: HTTP/1.1 304 Not Modified
 ```
 
-This is what `no-cache` is actually enabling. The cached copy stays around, but every use gets a cheap round trip to confirm it's still current before serving it, instead of a full re-download. Pair it with `Last-Modified` as a fallback for servers or proxies that strip ETags, since some CDN configurations do.
+This is what makes `no-cache` cheap. The copy stays in the cache, and each use costs one small round trip to confirm it's current, instead of a full download. Also send `Last-Modified` as a backup, because some proxies and CDN setups strip ETags.
 
-## Where the CDN layer disagrees with the browser
+## When the CDN and the browser need different rules
 
-A CDN edge node has its own cache, governed by the same `Cache-Control` header by default, but it can be overridden independently:
+A CDN edge server has its own cache. By default it follows the same `Cache-Control` header, but you can give it separate instructions:
 
 ```
 Cache-Control: public, max-age=60, s-maxage=86400
 ```
 
-`s-maxage` applies only to shared caches, the CDN edge, and takes precedence over `max-age` there, while browsers ignore it and use `max-age`. This split lets you serve a fast, edge-cached response globally for a day while still forcing each individual browser to revalidate every minute, which is a common pattern for content that changes occasionally but where a slightly stale browser cache is more tolerable than an origin hit on every edge miss.
+`s-maxage` only applies to shared caches like the CDN, and overrides `max-age` there. Browsers ignore it and use `max-age`.
+
+In this example, the CDN keeps the page for a day, while each browser checks every minute. That's a common setup for content that changes now and then: a slightly stale browser copy is fine, but you don't want every CDN miss to hit your origin server.
 
 ## The purge gap
 
-Even with `s-maxage` set correctly, updating content before its TTL expires requires an explicit CDN purge. Most providers expose this via API or dashboard. Teams that skip building purge into their deploy pipeline end up either setting `max-age` far lower than the content actually needs, sacrificing cache-hit ratio to compensate, or shipping updates that silently don't appear for existing edge caches until the TTL naturally expires. If your deploy process changes content at a stable URL, wiring a purge call into that same pipeline is the fix, not shortening the TTL until the problem becomes invisible rather than solved.
+Even with `s-maxage` set right, if you change content before its time is up, you have to purge (clear) it from the CDN yourself. Most providers offer an API or dashboard button for this.
+
+Teams that don't add a purge step to their deploy usually end up doing one of two bad things:
+
+- setting a very short `max-age`, which wastes most of the cache's benefit, or
+- shipping updates that silently don't show up until the old copies expire.
+
+If your deploy changes content at a fixed URL, add a purge call to the same deploy pipeline. Shortening the cache time just hides the problem.
 
 ## Vary: the header people forget
 
-If a response differs by `Accept-Encoding`, `Accept-Language`, or an auth-dependent header, `Vary` tells caches to key on that header too: omitting it is how a CDN ends up serving one user's gzip-negotiated or localized response to someone else entirely.
+If a response changes based on a request header, such as `Accept-Encoding`, `Accept-Language` or something tied to login, the `Vary` header tells caches to store a separate copy for each value. Forget it, and a CDN can serve one user's compressed or translated page to someone else entirely.
 
-## A worked failure mode
+## A real way this goes wrong
 
-`Cache-Control: public` on HTML with user names. ETags are weak and generated from timestamps so they never match. A CDN ignores `Vary: Cookie` and serves mixed users. The failure is caching personalized responses. Private/no-store for personalized; hashed assets with long cache; CDNs that honor Vary or split caches.
+- HTML that shows the user's name is sent with `Cache-Control: public`.
+- ETags are generated from timestamps, so they never match and every request downloads the full page.
+- The CDN ignores `Vary: Cookie` and serves one user's page to another.
 
-## When this is the wrong tool
+The root mistake is caching personalized responses. The fix:
 
-HTTP caching is the wrong tool to hide a missing index. ETags are the wrong validator if you can hash content. Do not cache POSTs. Cache immutable bytes aggressively; be conservative on HTML.
+- Use `private` or `no-store` for anything personalized.
+- Give hashed static files a long cache time.
+- Use a CDN setup that respects `Vary`, or splits the cache by user.
 
-Treat the counterexample as part of the spec. Someone will apply "HTTP Caching: Cache-Control, ETags, and CDN Interplay" to a problem that only looks similar at the noun level, same words, different constraints. Require a one-page fit check: scale, consistency, failure domains, and who is on call. If two of those are guesses, run a spike, not a rewrite. The expensive bugs are not the ones in the happy-path tutorial; they are the ones where the tutorial's silent assumptions were load-bearing.
-A CDN that ignores `Cache-Control` because a legacy page rule says "cache everything" will outrank your origin headers. Inventory those rules the same week you ship new directives, and test with a logged-in cookie and a logged-out request. If those two responses can ever share a cache key, you have a privacy incident, not a performance win.
+Also check for old CDN rules. A page rule that says "cache everything" will override your origin's headers. Review those rules the same week you ship new headers. Then test with a logged-in request and a logged-out one. If those two can ever share a cache entry, you have a privacy incident, not a performance win.
+
+## When caching is the wrong fix
+
+- Don't use HTTP caching to hide a slow query that really needs a database index.
+- If you can hash the content, a hash makes a better ETag than a timestamp.
+- Don't cache POST requests.
+- Cache files that never change aggressively, and be careful with HTML.
