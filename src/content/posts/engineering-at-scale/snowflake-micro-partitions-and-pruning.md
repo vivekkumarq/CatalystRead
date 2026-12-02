@@ -20,28 +20,78 @@ sources:
     url: "https://dl.acm.org/doi/10.1145/2882903.2903741"
 ---
 
-Once table bytes live in object storage, query speed is mostly "how many files did you open?" Snowflake writes tables as *micro-partitions*: contiguous compressed chunks, typically tens to hundreds of megabytes uncompressed, each carrying column-level stats (min, max, distinct-ish sketches, null counts). The optimizer uses those stats to prune partitions that cannot contain rows matching the predicates. A query with `WHERE event_date = '2026-10-11'` on a table clustered by date should touch a sliver of the table. A query that filters on an uncorrelated column may still scan everything. Clustering is how you make the common predicates align with how data is laid out on disk.
+Once a table's bytes live in **object storage**, query speed is mostly about **"how many files did you open?"**
 
-## Automatic clustering versus hope
+Snowflake writes tables as **micro-partitions**:
 
-Load order often happens to be roughly time-ordered, so time filters work on day one. Then a MERGE, a backfill, or a wide dimension update scatters keys across partitions and pruning collapses. Snowflake's automatic clustering service rewrites micro-partitions in the background to restore locality on declared cluster keys, billed as extra compute. That is a deliberate product: clustering is not a one-time `ALTER` you forget. It is a maintenance process with a lag.
+- **contiguous, compressed chunks**, typically tens to hundreds of megabytes uncompressed,
+- each carrying **column-level statistics**: min, max, approximate distinct counts, null counts.
 
-Choosing cluster keys is capacity planning. High-cardinality unique IDs make terrible sole cluster keys (every partition's min/max covers almost the whole domain). Low-cardinality keys (country) prune coarsely. Compound keys (date, then a selective id) are the usual compromise. Engineers who copy a primary key from OLTP into a warehouse cluster key recreate OLTP's access path, which is not the warehouse's.
+The optimizer uses those stats to **prune** (skip) partitions that **can't** contain rows matching the query's predicates.
 
-## Metadata, overlap, and the scan you did not expect
+- A query with `WHERE event_date = '2026-10-11'`, on a table **clustered by date**, should touch **a sliver** of the table.
+- A query that filters on an **uncorrelated** column may still **scan everything**.
 
-Pruning quality depends on *overlap*. If many partitions have overlapping min/max for the filter column, the optimizer cannot skip them. That happens after random inserts. Depth maps and clustering ratios in Snowflake's documentation exist so you can see overlap before you blame the warehouse size. Partitioning in the Hive sense (explicit directory partitions) is a coarser tool Snowflake still supports via table structure, but micro-partitions are the fine-grained default.
+**Clustering** is how you make the **common predicates** line up with **how data is laid out on disk**.
 
-Writes create new micro-partitions rather than updating in place, which plays nicely with immutable object storage and time travel. The cost is table churn: frequent small writes produce many small partitions, which hurts both pruning metadata overhead and scan efficiency. COPY and larger batched loads produce healthier layouts than row-by-row inserts. Search optimization service (a secondary structure for point lookups) is Snowflake admitting that not every query is a range scan on the cluster key.
+## Automatic clustering, versus hope
 
-The borrow, even if you are on another engine, is the same as good Parquet hygiene: file sizes in a sweet spot, min/max in the footer, layout matching predicates, and a paid or scheduled rewrite when DML wrecks locality. Snowflake productized that loop.
+**Load order** is often roughly **time-ordered**, so time filters **work on day one**.
 
-Query profiles that show "partitions scanned vs. partitions total" should be on the same dashboard as warehouse credits. A doubling of scanned partitions after a MERGE is a clustering incident, not a "we need 2XL" incident. Teams that only watch queue time will scale compute over a layout that a rewrite would have fixed for less money and more stable latency.
+Then a **MERGE**, a **backfill**, or a wide **dimension update** scatters keys across partitions, and **pruning collapses**.
 
-## What you can borrow
+Snowflake's **automatic clustering** service **rewrites micro-partitions** in the background, to **restore locality** on declared **cluster keys**. It's billed as **extra compute**.
 
-- Store per-file column min/max (and similar sketches) and prune before IO.
+That's a deliberate product. **Clustering isn't a one-time `ALTER`** you forget. It's a **maintenance process**, with **a lag**.
+
+**Choosing cluster keys is capacity planning.**
+
+- **High-cardinality unique IDs** make **terrible** sole cluster keys. Every partition's min/max covers almost the whole range.
+- **Low-cardinality** keys (like country) prune only **coarsely**.
+- **Compound** keys (date, then a selective ID) are the usual **compromise**.
+
+Engineers who copy an **OLTP primary key** into a warehouse cluster key recreate **OLTP's access path**, which **isn't the warehouse's**.
+
+## Metadata, overlap, and the scan you didn't expect
+
+**Pruning quality depends on *overlap*.**
+
+If many partitions have **overlapping** min/max ranges for the filter column, the optimizer **can't skip** them. That happens after **random inserts**.
+
+**Depth maps** and **clustering ratios** in Snowflake's documentation exist so you can **see overlap**, before blaming the warehouse size.
+
+**Hive-style** partitioning (explicit directory partitions) is a **coarser** tool, which Snowflake still supports. But **micro-partitions** are the **fine-grained default**.
+
+**Writes create new micro-partitions**, instead of updating in place. That fits nicely with **immutable** object storage, and **time travel**.
+
+**The cost is churn.** **Frequent small writes** produce **many small partitions**, which hurts both:
+
+- **metadata overhead** for pruning,
+- **scan efficiency**.
+
+**COPY**, and **larger batched loads**, produce healthier layouts than **row-by-row inserts**.
+
+The **search optimization service** (a secondary structure for **point lookups**) is Snowflake admitting that **not every query is a range scan** on the cluster key.
+
+**It applies beyond Snowflake.** The same lessons apply even on another engine. It's the same as **good Parquet hygiene**:
+
+- file sizes in a **sweet spot**,
+- **min/max in the footer**,
+- layout **matching your predicates**,
+- a **paid or scheduled rewrite** when DML wrecks locality.
+
+Snowflake **productized** that loop.
+
+**Watch pruning next to credits.** **Query profiles** showing **partitions scanned versus partitions total** belong on the **same dashboard** as warehouse credits.
+
+A **doubling** of scanned partitions after a MERGE is a **clustering incident**, not a "we need a 2XL" incident.
+
+Teams that only watch **queue time** will **scale compute** over a layout problem that a **rewrite** would have fixed, for **less money**, and with **more stable latency**.
+
+## What to take away
+
+- Store per-file column min/max (and similar sketches), and prune before doing I/O.
 - Align physical layout with the predicates you actually run, then measure overlap after DML.
-- Batch writes so files stay in a healthy size band; tiny files destroy pruning and planning time.
-- Budget background reclustering; load order is not a forever clustering guarantee.
-- Do not cluster on high-cardinality unique IDs unless point lookup is the workload and you have a structure for it.
+- Batch writes so files stay in a healthy size band. Tiny files destroy pruning and planning time.
+- Budget for background reclustering. Load order isn't a permanent clustering guarantee.
+- Don't cluster on high-cardinality unique IDs, unless point lookups are the workload and you have a structure for them.
