@@ -12,11 +12,15 @@ tags:
   - Model Evaluation
 ---
 
-`train_test_split` with `shuffle=True` is the default in most tutorials, and it's the wrong choice for a surprising fraction of real problems. The split strategy needs to mirror how the model will actually be used in production, and for most business problems (forecasting, fraud detection, churn prediction) that means respecting time, not ignoring it.
+Most tutorials use `train_test_split` with `shuffle=True` by default. For a surprising number of real problems, that's the wrong choice.
 
-## Why a random split lies to you on time-ordered data
+Your split strategy should **mirror how the model will be used in production**. For most business problems (forecasting, fraud detection, churn prediction), that means respecting time, not ignoring it.
 
-If you shuffle rows before splitting, your model can end up training on data from next month and being validated on data from last month. In production, you will never have next month's data when predicting this month's outcome, so a random split systematically overstates how well the model will perform. The fix is a chronological split: everything before a cutoff date is training, everything after is validation, and nothing crosses that boundary.
+## Why a random split lies on time-ordered data
+
+If you shuffle rows before splitting, the model can train on next month's data and be validated on last month's. In production, you'll never have next month's data when predicting this month's outcome. So a random split consistently overstates how well the model will perform.
+
+The fix is a **chronological split**: everything before a cut-off date is training, everything after is validation, and nothing crosses that line.
 
 ```python
 df = df.sort_values("event_date")
@@ -30,7 +34,9 @@ test = df[df["event_date"] >= cutoff_val]
 
 ## Cross-validation on time series needs its own shape
 
-Standard k-fold cross-validation shuffles data into folds, which has the same future-leakage problem as a naive train/test split, just repeated k times. `TimeSeriesSplit` in scikit-learn instead grows the training window forward and always validates on the period immediately following it:
+Standard k-fold cross-validation shuffles data into folds. That's the same future-leakage problem as a naive split, just repeated k times.
+
+Scikit-learn's **`TimeSeriesSplit`** instead grows the training window forward, and always validates on the period right after it:
 
 ```python
 from sklearn.model_selection import TimeSeriesSplit
@@ -41,11 +47,13 @@ for train_idx, val_idx in tscv.split(df):
     y_train, y_val = y.iloc[train_idx], y.iloc[val_idx]
 ```
 
-The `gap` parameter is worth calling out specifically. It leaves a buffer between train and validation windows, which matters when your features have any kind of lag (a 7-day rolling feature computed right up to the boundary would otherwise still leak information about the validation window through overlap).
+The **`gap`** parameter deserves a mention. It leaves a buffer between the training and validation windows. That matters whenever features look back in time. For example, a 7-day rolling feature computed right up to the boundary would otherwise still leak information about the validation window through the overlap.
 
 ## When grouping matters more than time
 
-Time isn't the only dimension that can leak. If your data has a natural entity (customers, patients, devices) and multiple rows per entity, a random or even chronological row-level split can still let the same entity appear in both train and test, letting the model memorize entity-specific quirks rather than general patterns. `GroupKFold` splits by entity instead of by row:
+Time isn't the only way to leak. If your data has natural entities (customers, patients, devices), with several rows per entity, a row-level split can still put the same entity in both train and test. The model then memorizes that entity's quirks instead of learning general patterns.
+
+**`GroupKFold`** splits by entity instead of by row:
 
 ```python
 from sklearn.model_selection import GroupKFold
@@ -55,9 +63,14 @@ for train_idx, val_idx in gkf.split(X, y, groups=df["patient_id"]):
     ...
 ```
 
-For time-series-with-entities problems (the common case in practice) you often need both constraints simultaneously: an entity's data shouldn't cross the time boundary, and no entity should appear split across train and validation at a single point in time. This usually means writing a custom splitter rather than relying on a single scikit-learn utility.
+For time series *with* entities, which is the common real-world case, you often need both rules at once:
 
-## Choosing split sizes and what test is actually for
+- an entity's data mustn't cross the time boundary, and
+- no entity should be split across train and validation at a given point in time.
+
+That usually means writing your own splitter, rather than relying on one scikit-learn utility.
+
+## Split sizes, and what the test set is really for
 
 | Split | Typical size | Purpose |
 |---|---|---|
@@ -65,18 +78,27 @@ For time-series-with-entities problems (the common case in practice) you often n
 | Validation | 10-20% | Tune hyperparameters, select model, early stopping |
 | Test | 10-20% | Final, untouched estimate of production performance |
 
-The discipline that's easy to lose in practice: the test set gets touched exactly once, at the very end. If you evaluate on it repeatedly while iterating, you've turned it into a second validation set, and your final reported number stops meaning what you think it means: you've effectively overfit to the test set through your own iteration process, even without a single line of code doing anything wrong.
+The discipline that's easy to lose: **the test set gets touched exactly once, at the very end.**
+
+If you evaluate on it again and again while iterating, it becomes a second validation set, and your final number no longer means what you think. You've overfit to the test set through your own iteration process, even though no single line of code did anything wrong.
 
 ## The one question that decides everything
 
-Before picking a split strategy, ask what information will genuinely be available at prediction time in production. The split's job is to simulate that condition as closely as possible during evaluation. Everything else (the exact percentages, the number of folds) is a secondary decision that matters far less than getting this one right.
+Before choosing a split, ask: **what information will really be available at prediction time, in production?** The split's job is to simulate that as closely as possible during evaluation.
 
-## A worked failure mode
+Everything else, like the exact percentages or the number of folds, matters far less than getting this right.
 
-Rows are shuffled despite being users with many sessions; the same user is in train and test. Hyperparameters are tuned on test because validation was burned. A time-based product is split randomly. The failure is a split that is not the production unit. Split by user or time, nest model selection inside validation, and touch test once.
+## A real way this goes wrong
 
-## When this is the wrong tool
+- Rows are shuffled, even though each user has many sessions, so the same user ends up in both train and test.
+- Hyperparameters are tuned on the test set, because the validation set was "used up".
+- A product that's inherently time-based is split at random.
 
-A three-way split is awkward if you have 80 rows, then you need more data or nested CV, not a fake test set. Do not hold out a test set you peek weekly. Use disciplined splits when you will make a ship decision.
+The root mistake is a split that doesn't match the unit you'll predict on in production. Split by user or by time, do all model selection inside the validation data, and touch the test set once.
 
-When this pattern is stretched past its assumptions, the first outage looks like a mysterious performance cliff instead of a design limit. "Train/Validation/Test Splits Done Right (Including Time Series)" fails that way when traffic mix, data shape, or team skill does not match the blog that sold the approach. Keep a kill switch: feature flag, smaller blast radius, or an older path that still works. Measure the thing the idea claims to improve, not a vanity graph. If you cannot name a workload where you would refuse to use it, you have not finished the design.
+## When a three-way split is the wrong tool
+
+- With only 80 rows, a three-way split is awkward. You need more data, or nested cross-validation, not a fake test set.
+- Don't hold out a test set you peek at every week.
+
+Use disciplined splits when you'll make a real decision about shipping.

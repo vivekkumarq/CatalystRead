@@ -16,46 +16,70 @@ sources:
     url: "https://arxiv.org/abs/2010.11929"
 ---
 
-CNNs bake in locality and translation equivariance. Vision Transformer does not, at least not in the stem: you cut the image into 16×16 patches, linearly embed them, add position embeddings, and run a standard transformer encoder with a class token (or later, global pool). Dosovitskiy and colleagues showed that on large enough pretrain sets (JFT-300M / ImageNet-21k scale in the paper's setting), ViT matches or beats ResNets while being compute-efficient at pretrain time. On mid-size ImageNet-1k *from scratch*, the missing conv bias hurts unless you regularize heavily or distill (DeiT, later).
+CNNs have two assumptions built in:
 
-The engineering fork is data and compute, not "attention is better pixels." If you have 5k labeled photos, a ResNet-50 or a conv-stem hybrid is still the adult choice.
+- **locality**: nearby pixels matter most, and
+- **translation equivariance**: a cat is a cat wherever it appears in the image.
 
-## Patch size is stride
+The **Vision Transformer (ViT)**, from Dosovitskiy and colleagues, drops those assumptions, at least at the start of the network. Instead it:
 
-16×16 on 224px is a 14×14 token grid. Smaller patches mean more tokens, quadratic attention cost, finer detail. 32×32 is cheaper and blinder. This is your resolution knob. Position embeddings are learned for a grid; interpolating them for new sizes works sometimes and is a known fine-tune trick. If you change aspect ratio a lot (wide dashcam), 2D interpolation of 1D-reshaped embeddings is a detail you must test.
+1. cuts the image into 16×16 **patches**,
+2. turns each patch into a vector with a linear layer,
+3. adds **position embeddings**,
+4. runs a standard transformer encoder, with a special **class token** (or, in later versions, pooling across all patches).
 
-Hybrid models (conv stem then transformer) add back locality. The pure ViT paper is the existence proof that you *can* go conv-free at scale. It is not a mandate to throw away a useful stem.
+On large enough pretraining datasets (JFT-300M or ImageNet-21k scale in the paper), ViT matches or beats ResNets, while being efficient to pretrain.
 
-## Compute vs accuracy plots
+But trained *from scratch* on mid-sized ImageNet-1k, the missing convolutional assumptions hurt, unless you regularize heavily or use distillation (as DeiT later did).
 
-They emphasize FLOPs and TPUv3 days, not only top-1. A ViT-L at 224 vs a ResNet-152 is a systems comparison. Copy their honesty: report pretrain data size. "ViT-B/16" without the pretrain set is an incomplete name.
+So the real choice is about **data and compute**, not "attention sees pixels better". If you have 5,000 labelled photos, a ResNet-50, or a hybrid with a convolutional stem, is still the grown-up choice.
 
-## A worked 1k-from-scratch miss
+## Patch size is your stride
 
-ViT-B/16, ImageNet-1k only, light aug, 90 epochs. It loses to ResNet-50. You add RandAugment, mixup, longer training, or DeiT-style distillation. Or you pretrain on a larger set. The paper already told you this. Do not conclude transformers cannot see.
+On a 224-pixel image, 16×16 patches give a 14×14 grid of tokens.
 
-## Failure modes
+- **Smaller patches** mean more tokens, quadratically more attention cost, and finer detail.
+- **32×32 patches** are cheaper, and blinder.
 
-**No positional embeddings.**
+That's your resolution dial.
 
-**Class token pooling vs mean pool** copied from the wrong descendant.
+Position embeddings are learned for one specific grid. Interpolating them for a new image size sometimes works, and is a known fine-tuning trick. If you change the aspect ratio a lot (say, a wide dashcam image), test that interpolation carefully.
 
-**Fine-tuning at a new resolution without interpolating posemb.**
+**Hybrid models** (a convolutional stem, then a transformer) bring locality back. The pure ViT paper proves you *can* go without convolutions at scale. It isn't an order to throw away a useful stem.
 
-**Quadratic cost at 512px with tiny patches** on a GPU that was fine at 224.
+## Compute versus accuracy
 
+The paper emphasizes FLOPs and days of TPUv3 time, not just top-1 accuracy. ViT-L at 224 pixels versus ResNet-152 is a comparison of whole systems.
+
+Copy their honesty and always report the pretraining dataset size. "ViT-B/16" without the pretraining set is an incomplete name.
+
+## An example: training on ImageNet-1k from scratch
+
+You train ViT-B/16 on ImageNet-1k only, with light augmentation, for 90 epochs. It loses to ResNet-50.
+
+Your options: add RandAugment and mixup, train longer, use DeiT-style distillation, or pretrain on a larger dataset. The paper already warned you about this. Don't conclude that transformers can't see.
+
+## Common mistakes
+
+- **Leaving out the positional embeddings.**
+- **Copying class-token pooling versus mean pooling** from the wrong descendant model.
+- **Fine-tuning at a new resolution without interpolating** the position embeddings.
+- **Quadratic cost at 512 pixels with tiny patches**, on a GPU that was fine at 224.
 
 ## Class token versus pooling
 
-The original ViT uses a learned class token. Many later recipes mean-pool patch tokens. Mixing pretrained weights from one with a head expecting the other is a silent accuracy drop. When you load a checkpoint, assert the pooling mode. For dense prediction, you need patch tokens anyway; the class token is a classification convenience. DeiT's distillation token is yet another variant. Name the pooling in the model card the way you name the patch size.
+The original ViT uses a learned class token. Many later recipes average (mean-pool) the patch tokens instead.
 
+Loading pretrained weights from one style into a head that expects the other causes a silent drop in accuracy. When you load a checkpoint, check the pooling mode.
 
-Hardware likes ViT because it is large GEMMs. That does not mean a ViT-L is cheaper than a CNN at batch 1 on CPU. Benchmark the device you ship, not the TPU pretrain graph. Patch embedding can be a surprising fraction of time at small resolution.
+For dense prediction you need the patch tokens anyway. The class token is just a convenience for classification. DeiT's distillation token is yet another variant. Write the pooling mode in the model card, the same way you write the patch size.
 
-## What you can borrow
+**Hardware likes ViT**, because it's made of big matrix multiplications. That doesn't mean ViT-L is cheaper than a CNN at batch size 1 on a CPU. Benchmark the device you'll actually ship on, not the TPU used for pretraining. At small resolutions, the patch embedding step can take a surprising share of the time.
 
-- Treat patches as tokens when you have scale; use a transformer encoder as a vision backbone.
-- Match model size to pretrain data; mid-size data still likes conv bias or distillation.
-- Treat patch size and image size as coupled compute knobs.
-- Interpolate position embeddings deliberately on resolution change.
-- Keep CNNs when labels are few and pretrain is ImageNet-1k-scale.
+## What to take away
+
+- When you have scale, treat patches as tokens, and use a transformer encoder as your vision backbone.
+- Match the model size to the pretraining data. Mid-sized datasets still benefit from convolutional assumptions or distillation.
+- Treat patch size and image size as linked compute dials.
+- Interpolate position embeddings deliberately when you change resolution.
+- Keep CNNs when labels are few and pretraining is only ImageNet-1k scale.

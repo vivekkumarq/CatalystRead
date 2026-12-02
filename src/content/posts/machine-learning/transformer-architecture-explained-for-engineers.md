@@ -18,17 +18,28 @@ sources:
     url: "https://arxiv.org/abs/1706.03762"
 ---
 
-Every modern language model you've touched, from code completion tools to translation systems, is built on the same core idea introduced in 2017: replace recurrence with attention. Once you understand why that trade worked, the rest of the architecture stops feeling like magic and starts feeling like an engineering decision you'd have made too, given the constraints.
+Every modern language model you've used, from code completion to translation, is built on one core idea from 2017: **replace recurrence with attention**.
+
+Once you understand why that trade worked, the rest of the architecture stops feeling like magic. It starts to feel like an engineering decision you'd have made too, given the same constraints.
 
 ## The problem with recurrent models
 
-RNNs and LSTMs process sequences token by token, carrying a hidden state forward. That's a sequential dependency. You cannot compute step 50 until step 49 finishes. On modern hardware, where you have thousands of parallel cores sitting idle, that's a bad trade. It also means information from early tokens has to survive dozens of hidden-state updates to influence a decision late in the sequence, and in practice it degrades.
+RNNs and LSTMs process a sequence one token at a time, carrying a hidden state forward. That creates two problems:
 
-Transformers solve both problems at once. Every token attends to every other token directly, in a single matrix multiplication, with no sequential bottleneck.
+1. **It's sequential.** You can't compute step 50 until step 49 is done. On modern hardware, with thousands of parallel cores sitting idle, that's a bad trade.
+2. **Early information fades.** Information from early tokens has to survive dozens of hidden-state updates to influence a decision late in the sequence, and in practice it degrades.
 
-## Self-attention, mechanically
+Transformers solve both at once. Every token attends directly to every other token, in a single matrix multiplication, with no sequential bottleneck.
 
-For each token, you compute three vectors: a query (Q), a key (K), and a value (V), each via a learned linear projection of the token's embedding. The attention score between token i and token j is the dot product of i's query and j's key, scaled and passed through softmax:
+## How self-attention works
+
+For each token, you compute three vectors, each through its own learned linear projection of the token's embedding:
+
+- a **query (Q)**: what this token is looking for,
+- a **key (K)**: what this token offers,
+- a **value (V)**: the content it passes on.
+
+The attention score between token i and token j is the dot product of i's query and j's key, scaled, then passed through softmax. The output is a weighted mix of the values.
 
 ```python
 import numpy as np
@@ -43,17 +54,21 @@ def self_attention(X, Wq, Wk, Wv):
     return weights @ V
 ```
 
-The scaling by `sqrt(d_k)` matters more than it looks, without it, dot products grow large as dimensionality increases, softmax saturates, and gradients vanish. This is one of those details that's easy to skip in a from-scratch implementation and then wonder why training stalls.
+**Dividing by `sqrt(d_k)`** matters more than it looks. Without it, dot products grow large as the number of dimensions increases. Softmax then saturates, and gradients vanish. It's an easy detail to skip when writing your own implementation, and then wonder why training stalls.
 
-## Why multiple heads instead of one
+## Why several heads instead of one
 
-A single attention head learns one notion of "relatedness." Multi-head attention runs several smaller attention operations in parallel, each with its own Q/K/V projections, then concatenates and linearly projects the results. In practice, different heads specialize. Some track syntactic dependencies, others track coreference, others attend mostly to adjacent tokens. You get this specialization for free from gradient descent; nobody hand-assigns roles to heads.
+A single attention head learns one idea of "relatedness". **Multi-head attention** runs several smaller attention operations in parallel, each with its own Q, K and V projections, then joins and projects the results.
+
+In practice, different heads specialize. Some track grammar, some track which words refer to the same thing, others mostly look at neighbouring tokens. You get this specialization for free from gradient descent. Nobody assigns roles to the heads by hand.
 
 ## Positional encoding: attention has no sense of order
 
-Self-attention treats the input as a set, not a sequence: swap two tokens and the attention weights between all other pairs are unaffected. That's a problem for language, where order carries meaning. The fix is to inject position information directly into the embeddings, either via fixed sinusoidal functions or, more commonly in current architectures, learned or rotary positional embeddings (RoPE), which encode relative position by rotating query and key vectors as a function of their distance apart.
+Self-attention treats its input as a **set**, not a sequence. Swap two tokens, and the attention between all the other pairs is unchanged. That's a problem for language, where word order carries meaning.
 
-## What actually differs between encoder, decoder, and encoder-decoder stacks
+The fix is to add position information into the embeddings. Options include fixed sinusoidal functions, learned position embeddings, or, more common in current models, **rotary positional embeddings (RoPE)**, which encode *relative* position by rotating the query and key vectors according to how far apart they are.
+
+## Encoder, decoder, and encoder-decoder stacks
 
 | Variant | Attention pattern | Typical use |
 |---|---|---|
@@ -61,20 +76,30 @@ Self-attention treats the input as a set, not a sequence: swap two tokens and th
 | Decoder-only (GPT-style) | Causal mask: token i only sees j <= i | Text generation |
 | Encoder-decoder (T5-style) | Encoder bidirectional, decoder causal + cross-attention | Translation, summarization |
 
-The causal mask in decoder-only models is just an additive matrix of negative infinity above the diagonal, applied before the softmax. It costs almost nothing computationally but is the entire reason these models can be trained to predict the next token without seeing the future.
+The **causal mask** in decoder-only models is just a matrix of negative infinity above the diagonal, added before the softmax. It costs almost nothing to compute. Yet it's the whole reason these models can be trained to predict the next token without seeing the future.
 
-## Practical implications
+## What this means in practice
 
-If you're fine-tuning rather than building from scratch, the two knobs that matter most day to day are context length (which scales attention cost quadratically, so doubling context roughly quadruples the attention FLOPs) and the number of layers versus heads per layer, which trades depth of reasoning against breadth of parallel relational tracking. Neither is free, and neither is "more is strictly better": profile before you scale either one.
+If you're fine-tuning rather than building from scratch, two settings matter most day to day:
 
-The 2017 paper is short by modern standards and still worth reading end to end. The architecture table, the scaled-dot-product formula, and the argument against recurrence are the parts that aged; later papers (FlashAttention, RoPE, grouped-query attention, mixture-of-experts) are mostly about making that same core cheaper or longer-context, not replacing it.
+- **Context length.** Attention cost grows with the *square* of the sequence length, so doubling the context roughly quadruples the attention FLOPs.
+- **Number of layers versus heads per layer.** This trades depth of reasoning against breadth of parallel relationships.
 
-## A worked failure mode
+Neither is free, and "more" isn't automatically better. Profile before scaling either one.
 
-An engineer copies a transformer block into a latency-critical ranker with 8k tokens of unstructured text per request, no pooling plan, and a CPU. p99 is seconds. Another drops positional encodings because "attention is permutation-invariant" and then cannot tell order-dependent queries apart. The failure is architecture tourism. Transformers cost quadratic attention unless you window or otherwise restrict; positions are part of the model. Start from the sequence length you can afford.
+The 2017 paper is short by modern standards, and still worth reading end to end. Its architecture table, the scaled dot-product formula and the argument against recurrence have all aged well. Later work (FlashAttention, RoPE, grouped-query attention, mixture-of-experts) is mostly about making the same core cheaper or able to handle longer contexts, not replacing it.
 
-## When this is the wrong tool
+## A real way this goes wrong
 
-A transformer is the wrong tool for a handful of numeric features. It is the wrong first model on 500 labeled rows. Do not use one to replace a SQL lookup. Use it when sequence structure matters and you have compute, data, and a serving budget.
+- An engineer copies a transformer block into a latency-critical ranking service, with 8,000 tokens of unstructured text per request, no plan for pooling, and only a CPU. The slowest requests take seconds.
+- Another drops the positional encodings "because attention is permutation-invariant", and then the model can't tell apart queries where word order matters.
 
-When this pattern is stretched past its assumptions, the first outage looks like a mysterious performance cliff instead of a design limit. "The Transformer Architecture, Explained for Engineers" fails that way when traffic mix, data shape, or team skill does not match the blog that sold the approach. Keep a kill switch: feature flag, smaller blast radius, or an older path that still works. Measure the thing the idea claims to improve, not a vanity graph. If you cannot name a workload where you would refuse to use it, you have not finished the design.
+The root mistake is architecture tourism. Attention costs grow quadratically unless you window or restrict it, and positions are part of the model. Start from the sequence length you can actually afford.
+
+## When a transformer is the wrong tool
+
+- A handful of numeric features.
+- A first model on 500 labelled rows.
+- Replacing a SQL lookup.
+
+Use one when sequence structure really matters, and you have the compute, the data and a serving budget.

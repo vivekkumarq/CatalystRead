@@ -16,46 +16,63 @@ sources:
     url: "https://arxiv.org/abs/1506.01497"
 ---
 
-Fast R-CNN still depended on Selective Search for proposals. A CPU algorithm that dominated runtime. Faster R-CNN inserts a Region Proposal Network (RPN) on the same convolutional backbone: slide anchors of several scales and aspect ratios, predict objectness and box deltas, then feed the top proposals into the Fast R-CNN head (RoI pooling, classify, refine). Ren et al. share features so proposal and detection are one trained system.
+An object detector has to do two things: guess *where* objects might be (**proposals**), then decide *what* each one is and draw a tight box around it.
 
-Two-stage detection remains the accuracy default in a lot of scientific and industrial stacks even after YOLO-class models got good. The RPN is the idea to steal: if a search is slow and differentiable, replace it with a head.
+The earlier Fast R-CNN still relied on **Selective Search** for its proposals. That was a CPU algorithm, and it took up most of the running time.
 
-## Anchors are a prior
+**Faster R-CNN**, by Ren and colleagues, replaced it with a **Region Proposal Network (RPN)** that runs on the same convolutional backbone as the detector:
 
-You place translation-invariant anchors at each spatial location. If your objects look nothing like those aspect ratios (long cables, tiny screws), assignment suffers. Anchor-free later papers exist because this prior leaks. For a first two-stage detector, start with the paper's scales and then look at the histogram of your box shapes. Re-anchor is cheaper than a new backbone.
+1. Slide a set of **anchors** (template boxes of several sizes and shapes) over every position of the feature map.
+2. For each anchor, predict whether it contains an object (**objectness**), and how to adjust the box.
+3. Feed the best proposals into the Fast R-CNN head, which pools each region (RoI pooling), classifies it and refines the box.
 
-RoI pooling (and later RoIAlign) must not quantize away the object. Mask R-CNN's Align paper is the footnote you hit when boxes are small. If you still use coarse pooling in 2026, know why.
+Because proposals and detection share features, the whole thing is one trained system.
 
-## Four-step versus joint training
+Two-stage detection is still the accuracy default in many scientific and industrial systems, even after YOLO-style models got good. The idea worth stealing from the RPN is this: **if a search step is slow, replace it with a learned head.**
 
-The original describes careful training stages so RPN and detector do not destroy each other. Later implementations jointly train with losses summed. If you diverge, try the staged recipe before you invent a new neck. Two-stage systems have more losses (RPN cls/reg, head cls/reg). Log them separately. One term will dominate if the weights are wrong.
+## Anchors are a built-in assumption
 
-## A worked proposal starvation
+You place the same set of anchors at every position. If your objects look nothing like those shapes (long cables, tiny screws), matching anchors to objects suffers. Later "anchor-free" papers exist because this assumption leaks.
 
-RPN recall at 300 proposals is low on a crowded scene. The detector never sees the objects. You raise NMS on the RPN, more anchors, or FPN. Debugging only the classifier head will not help. Two-stage means two failure points; measure RPN recall as its own KPI.
+For a first two-stage detector, start with the paper's anchor sizes, then look at a histogram of your actual box shapes. Re-fitting anchors is cheaper than switching backbones.
 
-## Failure modes
+**RoI pooling** (and later **RoIAlign**) mustn't round away the object. The Mask R-CNN paper introduced RoIAlign for exactly this, and it's what you'll run into when boxes are small. If you're still using coarse pooling in 2026, know why.
 
-**Image scaling policies** that break anchor scales between train and serve.
+## Training in stages, or all together
 
-**Sharing backbone weights** after training RPN and detector on different strides.
+The original paper describes a careful training sequence, so the RPN and the detector don't wreck each other. Later implementations train both together, adding up their losses.
 
-**Evaluating with oracle proposals** and then shipping RPN proposals.
+If training diverges, try the staged recipe before inventing a new network neck.
 
-**Too few proposals on dense scenes.**
+Two-stage detectors have more losses: the RPN's classification and box losses, plus the head's classification and box losses. Log them separately. If the loss weights are wrong, one term will dominate.
 
+## An example: starving the detector of proposals
 
-## Feature pyramids arrived later
+In a crowded scene, the RPN's recall at 300 proposals is low. The detector never even sees many of the objects.
 
-The 2015 Faster R-CNN is a single-stride map. FPN (Lin et al.) is the usual 2017 add-on for small objects. If your "Faster R-CNN" is Detectron2 defaults, you already have a pyramid, better pooling, and a different LR schedule. Cite the 2015 paper for the RPN idea; cite the stack you actually trained when you report mAP. Mixing those citations is how a team debugs the wrong decade's hyperparameters.
+The fixes are on the RPN side: loosen the RPN's non-maximum suppression, add more anchors, or add a feature pyramid (FPN). Tweaking only the classifier head won't help.
 
+Two stages means two places to fail. Track **RPN recall** as its own metric.
 
-Labeling policy matters as much as the RPN. If annotators skip crowded boxes, the RPN learns to skip them. Audit recall of the *labels* on a gold set before you raise proposal count. Garbage proposals cannot fix missing supervision, and extra anchors will not invent boxes nobody drew.
+## Common mistakes
 
-## What you can borrow
+- **Different image scaling in training and serving**, which breaks the anchor sizes.
+- **Sharing backbone weights** after training the RPN and detector at different strides.
+- **Evaluating with perfect ("oracle") proposals**, then shipping with the RPN's real proposals.
+- **Too few proposals** for dense scenes.
 
-- Replace external proposal generators with a learned RPN on shared features when you need two-stage accuracy.
-- Fit anchors to your box statistics.
-- Track RPN recall independently of final mAP.
-- Use RoIAlign-class pooling for small or aligned objects.
-- Choose single-shot when your latency budget cannot afford the second stage and AP_small is acceptable.
+## Feature pyramids came later
+
+The 2015 Faster R-CNN uses a single feature map at one stride. **Feature Pyramid Networks** (FPN, by Lin and colleagues) became the usual 2017 add-on for small objects.
+
+If your "Faster R-CNN" is really Detectron2's defaults, you already have a pyramid, better pooling and a different learning rate schedule. Cite the 2015 paper for the RPN idea, but cite the stack you actually trained when you report mAP. Mixing those up is how a team ends up debugging the wrong decade's hyperparameters.
+
+**Labelling policy matters as much as the RPN.** If annotators skipped boxes in crowded areas, the RPN learns to skip them too. Before raising the proposal count, check the recall of the *labels* themselves on a gold-standard set. Extra proposals can't fix missing supervision, and extra anchors won't invent boxes nobody drew.
+
+## What to take away
+
+- When you need two-stage accuracy, replace external proposal generators with a learned RPN on shared features.
+- Fit your anchors to your actual box shapes.
+- Track RPN recall separately from final mAP.
+- Use RoIAlign-style pooling for small or precisely aligned objects.
+- Choose a single-stage detector when your latency budget can't afford a second stage, and its accuracy on small objects is acceptable.

@@ -16,46 +16,60 @@ sources:
     url: "https://www.bioinf.jku.at/publications/older/2604.pdf"
 ---
 
-Vanilla RNNs multiply a hidden state by a recurrent matrix every step. If that map's singular values are off, gradients explode or die, and the net cannot learn dependencies tens or hundreds of steps apart. LSTM adds a cell state designed to carry information with (near) identity transitions, plus learned gates (input, forget (in later popular formulations), output) that *multiply* to decide what to write, erase, and read. Hochreiter and Schmidhuber's 1997 paper is the analysis of vanishing error plus the constant-error carousel, not the exact `nn.LSTM` you import from a 2026 framework.
+A basic **recurrent neural network (RNN)** multiplies its hidden state by the same matrix at every time step. If that matrix's scale is even slightly off, gradients either **explode** or **vanish** as they travel back through many steps. Then the network can't learn connections that are tens or hundreds of steps apart.
 
-The forget gate that everyone uses was popularized in later refinements (Gers et al.). If you implement "LSTM from the 1997 equations" and compare to PyTorch, you will mismatch. Read a modern reference implementation for production; read 1997 for *why gates exist*.
+**LSTM** (long short-term memory) fixes this with two ideas:
 
-## Why transformers did not delete the idea
+- A **cell state**, designed to carry information forward almost unchanged from step to step (a near-identity path).
+- **Learned gates** that *multiply* to control the flow: what to write into the cell, what to erase, and what to read out. These are the input, forget and output gates. (The forget gate came from a later refinement.)
 
-Attention gives global mixing without a single path through time. LSTMs still show up in small on-device models, some speech stacks, and as a pedagogical baseline. More importantly, the *gated identity path* is the same instinct as residual nets and as the transformer residual stream: default to carrying state, learn the delta. If your custom recurrent block has no highway, you will rediscover 1997 the hard way.
+Hochreiter and Schmidhuber's 1997 paper is the analysis of vanishing errors, plus this "constant error carousel". It isn't the exact `nn.LSTM` you import from a 2026 framework.
 
-Training still needs clipping, init, and sometimes truncated BPTT. LSTM is not "the vanishing gradient solved forever." It is "the vanishing gradient delayed long enough to learn interesting lags on the tasks of the day."
+The forget gate everyone uses today was popularized later, by Gers and colleagues. If you implement "LSTM from the 1997 equations" and compare it with PyTorch, the two won't match. Read a modern reference implementation for production code. Read 1997 for *why gates exist*.
 
-## Peepholes, bidirectionality, and stacking
+## Why transformers didn't kill the idea
 
-Peephole connections, bidirectional LSTMs, and multilayer stacks are later standard tools. Bidirectional LSTMs leak the future; they are wrong for true online decoding. People still paste `bidirectional=True` into a streaming tagger. That is not Hochreiter's fault.
+Attention mixes information across the whole sequence at once, without one long path through time. LSTMs still appear in small on-device models, some speech systems, and as a teaching baseline.
 
-## A worked gate init
+More importantly, the **gated identity path** is the same instinct behind residual networks and the transformer's residual stream: by default, carry the state forward, and learn only the change.
 
-Forget gates initialized to remember (bias positive) help long-run training. Zero biases can start the cell as a brick. If your LSTM does not learn a 50-step delay copy task, check forget bias and whether you are feeding the target as input (teacher forcing leaks). The copy task is still a good unit test for a recurrent core.
+If you design a custom recurrent block without such a highway, you'll rediscover 1997 the hard way.
 
-## Failure modes
+Training still needs gradient clipping, good initialization, and sometimes truncated backpropagation through time. LSTM didn't solve vanishing gradients forever. It delayed them long enough to learn useful time lags on the tasks of its day.
 
-**BPTT through 10k steps** without truncation or checkpointing, then OOM, then "LSTM is dead."
+## Peepholes, bidirectional LSTMs and stacking
 
-**Using LSTM for bag-of-words problems.**
+Peephole connections, bidirectional LSTMs and multi-layer stacks are later standard tools.
 
-**Stacked LSTMs without residuals** at large depth.
+Be careful with **bidirectional** LSTMs: they read the sequence backwards too, so they see the future. That's wrong for true real-time decoding. People still paste `bidirectional=True` into streaming taggers. That isn't Hochreiter's fault.
 
-**Comparing an untuned LSTM to a tuned transformer** on a huge corpus and calling it science.
+## An example: initializing the forget gate
 
+Initializing the forget gate's bias to a positive value, so it starts out "remembering", helps training over long sequences. A zero bias can make the cell start out useless.
 
-## Framework LSTM is a bundle
+If your LSTM can't learn a simple task like "copy this input 50 steps later", check the forget bias, and check that you aren't feeding the target in as input (teacher forcing can leak it). That copy task is still a good unit test for any recurrent core.
 
-`nn.LSTM` includes later gates, optional projections, and packed sequences. Packed padded sequences are how you avoid attending to pad in the recurrent sense. If you hand-roll a cell for a paper repro, test against a known delay task and against finite-difference gradients on a tiny example. Most "LSTM is unstable" reports are exploding grads on unbounded inputs or a learning rate copied from Adam+transformer. Clip, lower LR, and confirm the cell state is not NaN after 100 steps of noise.
+## Common mistakes
 
+- **Backpropagating through 10,000 steps** with no truncation or checkpointing, running out of memory, then declaring "LSTM is dead".
+- **Using an LSTM for bag-of-words problems**, where word order doesn't matter.
+- **Deep stacks of LSTMs without residual connections.**
+- **Comparing an untuned LSTM against a tuned transformer** on a huge corpus, and calling it science.
 
-Layer-normalized LSTMs (later work) are often easier to train than the 1997 cell on deep stacks. If you need a recurrent core in 2026, consider LN-LSTM or a tiny SSM before you debug raw LSTM init for a week. Keep 1997 as the reason gates exist.
+## The framework LSTM is a bundle
 
-## What you can borrow
+`nn.LSTM` includes the later gates, optional projections and support for packed sequences. **Packed padded sequences** are how you stop the recurrence from running over padding.
 
-- Put a multiplicative gate on an identity-ish state when you need long lag with sequential compute.
-- Initialize forget-like gates to remember; test on a synthetic delay task.
-- Keep unidirectional cores for streaming.
-- Prefer transformers when you have parallel hardware and long-range mixing budget.
-- Do not drop residual/highway thinking just because you left RNNs behind.
+If you hand-write a cell to reproduce a paper, test it on a known delay task, and against finite-difference gradients on a tiny example.
+
+Most reports of "LSTM is unstable" are really exploding gradients from unbounded inputs, or a learning rate copied from an Adam-plus-transformer recipe. Clip gradients, lower the learning rate, and check that the cell state isn't NaN after 100 steps of random noise.
+
+Layer-normalized LSTMs (from later work) are often easier to train than the 1997 cell in deep stacks. If you need a recurrent core in 2026, consider an LN-LSTM, or a small state-space model, before spending a week debugging raw LSTM initialization. Keep 1997 as the explanation of why gates exist.
+
+## What to take away
+
+- When you need long time lags with step-by-step computation, put a multiplicative gate on a near-identity state.
+- Initialize forget-style gates to remember, and test on a synthetic delay task.
+- Keep the core one-directional for streaming.
+- Prefer transformers when you have parallel hardware and the budget for long-range mixing.
+- Don't drop residual, highway-style thinking just because you've left RNNs behind.

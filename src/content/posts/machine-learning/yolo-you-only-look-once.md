@@ -16,46 +16,69 @@ sources:
     url: "https://arxiv.org/abs/1506.02640"
 ---
 
-R-CNN-family detectors proposed regions, then classified them. YOLO said: divide the image into an S×S grid, let each cell predict bounding boxes and class scores in one forward pass, train with a multi-part loss on box coordinates, objectness, and classification. Redmon et al. optimized for real-time (45 FPS in the original paper's setting) and accepted that a coarse grid struggles with small objects and unusual aspect ratios.
+Detectors in the R-CNN family worked in two steps: first propose regions that might hold objects, then classify each region.
 
-That trade is the paper. If you need every distant pedestrian, a two-stage detector or a later multi-scale YOLO may win. If you need a camera loop on an embedded GPU, single-shot grid detection is still the shape of the solution, even if the 2016 backbone is gone.
+**YOLO** ("You Only Look Once"), from Redmon and colleagues, did it in one step:
 
-## The loss is a pile of heuristics
+1. Divide the image into an S×S **grid**.
+2. Let each grid cell predict bounding boxes and class scores, all in **one forward pass**.
+3. Train with a multi-part loss covering box coordinates, "objectness" (is there an object here?) and classification.
 
-Coordinates, sqrt-of-width tricks, objectness versus class, λ weights for box vs empty cells. The original loss is a carefully unbalanced sum because most cells are empty. If you reimplement YOLO and "simplify to cross-entropy," you will train a classifier that ignores boxes. Read the loss section like production code.
+It was built for real-time speed (45 frames per second in the original paper's setting). The price: a coarse grid struggles with **small objects** and unusual shapes.
 
-Non-max suppression is part of the system. The net's many overlapping boxes are not a bug. If you skip NMS, you will count three people. If you NMS too aggressively, you will merge two. Thresholds belong in the eval, not only in a demo GIF.
+That trade-off *is* the paper.
 
-## What did not survive 2016
+- If you need to catch every distant pedestrian, a two-stage detector, or a later multi-scale YOLO, may win.
+- If you need a camera loop on an embedded GPU, single-shot grid detection is still the shape of the solution, even though the 2016 backbone is long gone.
 
-The specific GoogLeNet-ish backbone, the 7×7 grid, and the two-boxes-per-cell design were era choices. Anchor-based and anchor-free descendants, FPN necks, and better assignment (OTA, etc.) are later. Citing Redmon to justify a 2026 YOLOv8 train is history, not a recipe. Citing it to justify *single-pass detection as the product architecture* is fair.
+## The loss is a pile of carefully tuned heuristics
 
-## A worked small-object miss
+The loss combines several parts: box coordinates, a square-root trick for widths and heights, objectness versus class, and λ weights balancing box cells against empty cells.
 
-Warehouse SKUs on a far shelf. Grid cell is huge relative to the box. Recall dies. You raise input resolution, add a finer grid or an FPN, or two-stage the small objects. The failure is the 2016 inductive bias, not "CNNs cannot detect." Measure AP_small, not only mAP.
+It's deliberately unbalanced, because **most cells are empty**. If you reimplement YOLO and "simplify" it to plain cross-entropy, you'll train a classifier that ignores boxes. Read the loss section as carefully as production code.
 
-## Failure modes
+**Non-maximum suppression (NMS)** is part of the system. The network outputs many overlapping boxes for the same object. That's expected, not a bug. NMS keeps the best one.
 
-**Training on un-normalized box coordinates** in the wrong cell frame.
+- Skip NMS, and you'll count three people where there's one.
+- Apply it too aggressively, and you'll merge two people into one.
 
-**Class imbalance** with empty cells dominating.
+The thresholds belong in your evaluation, not just in a demo GIF.
 
-**Eval without the same NMS as production.**
+## What didn't survive 2016
 
-**Square-image letterboxing ignored**, so boxes shift.
+The specific GoogLeNet-like backbone, the 7×7 grid and two boxes per cell were choices of their era. Anchor-based and anchor-free descendants, FPN necks, and better assignment methods (like OTA) came later.
 
+Citing Redmon to justify how you train a 2026 YOLOv8 is history, not a recipe. Citing it to justify **single-pass detection as your product architecture** is fair.
 
-## Assignment and later YOLO heads
+## An example: missing small objects
 
-2016 YOLO's cell assignment (object center falls in a cell, two boxes per cell) is not YOLOv5/v8 assignment. If you debug a modern YOLO with the 2016 loss in your head, you will misread objectness. Use the 2016 paper to explain single-shot detection to a new teammate, then read the actual head you compiled. Input letterboxing, stride, and the list of class names must match between train and ONNX. Most "YOLO is bad in prod" tickets are a 4-pixel shift from preprocessing.
+Picture warehouse SKUs on a distant shelf. Each grid cell is huge compared with the boxes, and recall collapses.
 
+The fixes: raise the input resolution, add a finer grid or an FPN, or use a two-stage detector for the small objects.
 
-Class taxonomy changes require retraining the head, not a prompt. If you add a class in production YAML but not in the weight file, you will silently drop or remap IDs. Version the names file with the ONNX the same way you version a tokenizer.
+The problem is the 2016 design assumption, not that "CNNs can't detect". Measure **AP on small objects** (AP_small), not just overall mAP.
 
-## What you can borrow
+## Common mistakes
 
-- Put detection in one network when latency is the spec; jointly predict geometry and class.
-- Weight the loss so empty space cannot dominate.
-- Keep NMS (or a learned replacement) in the shipped pipeline and in the eval.
+- **Training on box coordinates that aren't normalized** to the right cell's frame of reference.
+- **Class imbalance**, with empty cells dominating the loss.
+- **Evaluating with different NMS settings** from production.
+- **Ignoring letterboxing** (padding a non-square image to a square), so the boxes shift.
+
+## Assignment in later YOLO versions
+
+2016 YOLO's assignment rule (an object belongs to the cell its centre falls in, with two boxes per cell) isn't how YOLOv5 or v8 assign objects. If you debug a modern YOLO with the 2016 loss in your head, you'll misread objectness.
+
+Use the 2016 paper to explain single-shot detection to a new teammate, then read the actual head you compiled.
+
+Input letterboxing, stride and the list of class names must all match between training and the exported ONNX model. Most "YOLO is bad in production" tickets turn out to be a 4-pixel shift from preprocessing.
+
+**Changing the classes means retraining the head**, not editing a prompt. If you add a class in a production YAML file but not in the weights, IDs will silently be dropped or remapped. Version the class-names file together with the ONNX model, the same way you'd version a tokenizer.
+
+## What to take away
+
+- When latency is the requirement, do detection in one network that predicts geometry and class together.
+- Weight the loss so empty space can't dominate.
+- Keep NMS (or a learned replacement) in both the shipped pipeline and the evaluation.
 - Watch small-object AP when the grid is coarse.
-- Use two-stage or multi-scale methods when recall on tiny instances is the business metric.
+- Use two-stage or multi-scale methods when recall on tiny objects is the business metric.

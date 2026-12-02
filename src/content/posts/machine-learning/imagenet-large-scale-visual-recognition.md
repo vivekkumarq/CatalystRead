@@ -16,45 +16,61 @@ sources:
     url: "https://ieeexplore.ieee.org/document/5206848"
 ---
 
-Before ImageNet, many vision papers lived on tens of thousands of images and a handful of classes. Deng and colleagues organized millions of images under WordNet synsets and argued that scale and diversity were necessary for real category recognition. The later ILSVRC challenge (1000 classes, fixed train/val/test) became the gravity well for AlexNet, VGG, GoogLeNet, ResNet. The 2009 paper is the dataset and the ontology, not the 2012 neural net.
+Before ImageNet, many computer vision papers worked with tens of thousands of images and a handful of classes.
 
-If you train "on ImageNet" you inherit a particular 1000-way slice, a particular sense of what a "class" is (often object-centric photos), and a decade of leakage into papers that overfit the val set. Treat it as a standard, not as the world.
+Deng and colleagues organized **millions** of images under **WordNet synsets** (WordNet's groups of words with the same meaning), and argued that real category recognition needs both scale and variety.
 
-## Hierarchy is a feature and a trap
+The **ILSVRC** challenge that followed, with 1,000 classes and fixed training, validation and test sets, became the centre of gravity for AlexNet, VGG, GoogLeNet and ResNet.
 
-WordNet synsets split fine concepts (lots of dog breeds) and lump others. That is why so many models are oddly good at terriers and weak at industrial parts: the ontology is not your warehouse. Hierarchical evaluation was discussed; most deep-learning papers optimized flat top-1. If your product cares about parent categories, a flat 1000-way head is a mismatch even if pretrained on ILSVRC.
+The 2009 paper is about the **dataset and its category system**, not the 2012 neural network.
 
-Collection via search engines and human annotation does not yield a uniform world prior. Geographic, cultural, and photographer biases are now well documented. Using ImageNet-pretrained features on medical or satellite images is a convenience, not a fairness or domain story.
+If you train "on ImageNet", you inherit:
 
-## What the dataset did to engineering
+- one particular 1,000-class slice,
+- one particular idea of what a "class" is (usually photos centred on a single object),
+- a decade of papers that leaked information by overfitting the validation set.
 
-Fixed-size training, heavy augmentation, 224×224 crops, and "1-crop vs 10-crop val" all grew up around this benchmark. Your production images are not 224 center crops of Flickr-like photos. When a pretrained ResNet fails, ask whether the *pretrain distribution* is the issue before you stack more layers.
+Treat it as a standard, not as the world.
 
-ILSVRC is also a lesson in challenge design: a public train set, a hidden test, a yearly clock. That social infrastructure produced progress and produced leaderboard hacking. Replicate the *hidden test* idea internally.
+## The hierarchy is both a feature and a trap
 
-## A worked transfer miss
+WordNet splits some concepts very finely (lots of dog breeds) and lumps others together. That's why so many models are oddly good at terriers and weak at industrial parts: the category system isn't your warehouse.
 
-You take ImageNet-pretrained EfficientNet, fine-tune on 12 factory defect classes with 50 images each. It underperforms a small CNN trained from scratch on those 50. The pretrained features are texture-and-object, not scratch-and-glare. ImageNet was not wrong; it was not your data. Try a domain-closer pretrain or more labels.
+Hierarchical evaluation was discussed, but most deep learning papers optimized flat top-1 accuracy. If your product cares about parent categories, a flat 1,000-way classifier is a mismatch, even if it was pretrained on ILSVRC.
 
-## Failure modes
+The images were collected through search engines and labelled by people. That doesn't give you an even sample of the world. Geographic, cultural and photographer biases are now well documented. Using ImageNet-pretrained features for medical or satellite images is a convenience, not a claim of fairness or relevance.
 
-**Reporting ILSVRC numbers as 'human-level' without the paper's caveats.**
+## What the dataset did to engineering habits
 
-**Test-set reuse** for 15 years of architecture search.
+Fixed-size training, heavy augmentation, 224×224 crops, and "1-crop versus 10-crop validation" all grew up around this benchmark. Your production images aren't 224-pixel centre crops of Flickr-style photos.
 
-**Assuming 1000 classes cover 'objects'.**
+When a pretrained ResNet fails, ask whether the *pretraining data* is the problem, before stacking on more layers.
 
-**Ignoring license and consent** of the underlying images in a commercial train (a later, real constraint).
+ILSVRC is also a lesson in challenge design: a public training set, a hidden test set, and a yearly deadline. That setup produced real progress, and also leaderboard hacking. Copy the *hidden test set* idea inside your own organization.
 
+## An example: a failed transfer
+
+You take an ImageNet-pretrained EfficientNet and fine-tune it on 12 classes of factory defects, with 50 images each. It underperforms a small CNN trained from scratch on those same images.
+
+The pretrained features are about textures and everyday objects, not scratches and glare. ImageNet wasn't wrong. It just wasn't your data. Try pretraining on something closer to your domain, or collect more labels.
+
+## Common mistakes
+
+- **Reporting ILSVRC results as "human-level"** without the paper's caveats.
+- **Reusing the test set** for 15 years of architecture search.
+- **Assuming 1,000 classes cover "objects" in general.**
+- **Ignoring licensing and consent** for the underlying images when training commercially (a real, later constraint).
 
 ## The challenge versus the full database
 
-ILSVRC's 1.28M images / 1000 classes is not the full ImageNet-21k. Papers that pretrain on "ImageNet" must say which. 21k is a different label grain and a different compute bill. When you inherit a checkpoint, read the card. Also plan for the fact that several synsets are ugly as product labels (sensitive categories, overlapping animals). A warehouse detector should not start from a 1000-way softmax you never inspect. Use ImageNet as pretrain fuel, then put *your* ontology on the head.
+ILSVRC's 1.28 million images across 1,000 classes isn't the full ImageNet-21k. Papers that pretrain "on ImageNet" must say which one they used. 21k has finer labels and a much bigger compute bill. When you inherit a checkpoint, read its model card.
 
-## What you can borrow
+Also expect that some categories make poor product labels: sensitive categories, or overlapping animals. A warehouse detector shouldn't start from a 1,000-way softmax that nobody has looked at. Use ImageNet as pretraining fuel, then put *your own* categories on the classifier head.
 
-- Invest in labeled scale and a stable ontology when you want a community benchmark.
-- Keep a true hidden test.
-- Read the class taxonomy before you transfer; hierarchy may not match the product.
-- Treat ImageNet pretraining as a prior for natural object photos, not as universal vision.
-- Build internal datasets with the same seriousness as the model.
+## What to take away
+
+- When you want a community benchmark, invest in labelled scale and a stable category system.
+- Keep a truly hidden test set.
+- Read the class taxonomy before transferring. The hierarchy may not match your product.
+- Treat ImageNet pretraining as a starting point for photos of everyday objects, not for vision in general.
+- Build your internal datasets with the same seriousness as your models.

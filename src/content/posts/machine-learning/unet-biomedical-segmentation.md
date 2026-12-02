@@ -16,46 +16,65 @@ sources:
     url: "https://arxiv.org/abs/1505.04597"
 ---
 
-Segmentation needs localization and context. A contracting CNN gives context and destroys the map. An expanding path can restore resolution but forgets fine edges unless you copy encoder feature maps across. U-Net does that copy-and-concat (with cropping to align valid convolutions) and trains end-to-end. Ronneberger, Fischer, and Brox targeted microscopy with elastic deformations as augmentation because labeled biomedical slices are scarce.
+**Segmentation** means labelling every pixel of an image, for example marking exactly which pixels belong to a cell. It needs two things at once:
 
-The shape won far beyond cells. Diffusion backbones, lots of medical products, and any pixel-to-pixel map that must not lose boundaries still look like a U. If you upsample from a 4×4 bottleneck with no skips, you will blur nuclei and then add CRF folklore.
+- **context**: understanding the bigger picture, and
+- **localization**: knowing precisely *where* each boundary is.
 
-## Valid convs, tiling, and the original constraints
+A CNN that keeps shrinking its feature maps gains context but throws away the map. An expanding path can restore the resolution, but forgets fine edges, unless you copy the encoder's feature maps across.
 
-The 2015 U-Net used unpadded convolutions, so maps shrink and skips need cropping. Many modern U-Nets use same-padding and interpolation or transposed convs. That is a descendant, not a pixel-identical reimplementation. Overlap-tile inference for large slides *is* in the original spirit: the net sees a context halo. If you tile without overlap, seams appear. If you train on 256 crops and serve 4096 with a different padding policy, BN/LN stats and boundary behavior shift.
+**U-Net**, from Ronneberger, Fischer and Brox, does exactly that. It copies encoder feature maps across to the decoder and joins (concatenates) them, cropping where needed to line them up, and trains the whole thing end to end.
 
-Augmentation is load-bearing in the paper. Elastic deform, flip, noise. A U-Net without that on 30 labeled images will memorize. Architecture does not create data.
+They were working on microscopy, where labelled images are scarce, so they relied heavily on **elastic deformation** as data augmentation.
 
-## Loss on rare pixels
+The U shape spread far beyond cells: diffusion model backbones, many medical products, and any pixel-to-pixel task that mustn't lose its boundaries. If you upsample from a 4×4 bottleneck with no skip connections, you'll blur the cell nuclei, then reach for CRF folklore to patch it up.
 
-Cells are small. Cross-entropy on background-heavy maps looks great while you miss the membrane. Weighted losses and later Dice/Tversky terms exist because of this. The U-shape does not pick your loss. Class imbalance is the biomedical default.
+## Valid convolutions, tiling and the original constraints
 
-## A worked skip bug
+The 2015 U-Net used **unpadded** convolutions, so feature maps shrink at each layer, and the skips need cropping to fit. Many modern U-Nets use same-padding, with interpolation or transposed convolutions instead. That's a descendant, not a pixel-identical reimplementation.
 
-You concat encoder map of size 64 with decoder map of size 62 after a valid conv, forget to crop, framework broadcasts wrong. Or you add instead of concat and starve channels. Shapes should be tested with a dummy forward at every scale. Diffusion U-Nets added attention at coarse scales; that is extra, not a reason to delete skips.
+**Overlap-tile inference** for large slides *is* in the original spirit: the network sees a halo of context around each tile.
 
-## Failure modes
+- Tile **without** overlap, and you get visible seams.
+- Train on 256-pixel crops, then serve on 4,096 pixels with a different padding policy, and normalization statistics and boundary behaviour shift.
 
-**No halo / no overlap at tile edges.**
+**Augmentation carries a lot of the weight** in the paper: elastic deformation, flips and noise. A U-Net trained without them on 30 labelled images will simply memorize. Architecture can't create data.
 
-**Transposed-conv checkerboards** uninspected.
+## The loss has to care about rare pixels
 
-**3D volumes with a 2D U-Net** sliced so z-context dies.
+Cells are small. Cross-entropy on images that are mostly background looks great while completely missing the cell membrane.
 
-**Pretrained ImageNet encoder skips** with mismatched normalizations.
+That's why weighted losses, and later Dice and Tversky losses, exist. The U shape doesn't choose your loss for you. In biomedical work, class imbalance is the default.
 
+## An example: a skip-connection bug
 
-## 3D and anisotropic medical volumes
+You concatenate an encoder map of size 64 with a decoder map of size 62 (after an unpadded convolution), forget to crop, and the framework broadcasts the shapes wrongly. Or you *add* the maps instead of concatenating them, and starve the decoder of channels.
 
-A 2D U-Net on axial slices cannot use z-context; a 3D U-Net eats VRAM. Patch-based 3D with overlap is the usual compromise. Anisotropic spacing (thick slices) means a cubic kernel is the wrong physical prior: resample or use anisotropic kernels. Ronneberger et al. assumed reasonably isotropic 2D microscopy. If you ignore spacing, dice can look fine while clinical distances are off. Record voxel size in the dataset class, not in a comment.
+Test the shapes with a dummy forward pass at every scale.
 
+Diffusion U-Nets added attention at the coarse scales. That's an extra, not a reason to delete the skips.
 
-Class weights belong next to the dice term. If a rare lesion is 0.1% of pixels, unweighted CE will look excellent. Report per-class dice on a held-out site (different scanner), not only a random slice split from one hospital.
+## Common mistakes
 
-## What you can borrow
+- **No halo or overlap** at tile edges.
+- **Checkerboard artifacts** from transposed convolutions that nobody looked at.
+- **Running a 2D U-Net on 3D volumes** slice by slice, so context along the z-axis is lost.
+- **Skipping features from an ImageNet-pretrained encoder** with mismatched normalization.
 
-- Concatenate encoder features into the decoder at matching scales when the output is a dense map.
-- Keep a context halo at inference; tile with overlap on gigapixel inputs.
-- Augment aggressively when labels are scarce; the paper's deformations are a hint, not a museum piece.
+## 3D and uneven medical volumes
+
+A 2D U-Net on individual axial slices can't use z-axis context. A full 3D U-Net uses a lot of VRAM. Patch-based 3D, with overlapping patches, is the usual compromise.
+
+**Anisotropic spacing** (thick slices, so voxels aren't cubes) means a cube-shaped kernel is the wrong physical assumption. Resample the volume, or use non-cubic kernels.
+
+Ronneberger and colleagues assumed fairly even 2D microscopy. If you ignore spacing, the Dice score can look fine while real clinical distances are wrong. Store the voxel size in the dataset class, not in a comment.
+
+**Put class weights next to the Dice term.** If a rare lesion is 0.1% of pixels, plain cross-entropy will look excellent. Report Dice per class on a held-out *site* (a different scanner), not just on a random split of slices from one hospital.
+
+## What to take away
+
+- When the output is a dense map, concatenate encoder features into the decoder at matching scales.
+- Keep a context halo at inference, and tile gigapixel images with overlap.
+- Augment aggressively when labels are scarce. The paper's deformations are a hint, not a museum piece.
 - Choose a loss that cares about the rare foreground.
-- Do not use a U-Net for a 20-way image *label* when a classifier is enough. It is a dense-prediction tool.
+- Don't use a U-Net for a 20-way image *label*, where a classifier is enough. It's a tool for dense, per-pixel prediction.

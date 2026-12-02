@@ -12,17 +12,23 @@ tags:
   - Python
 ---
 
-An 0.98 AUC on a problem where a good model should score 0.80 is not good news. It's usually the first symptom of data leakage: information about the target sneaking into your features through a channel that won't exist when the model runs in production. Leakage is dangerous precisely because it makes your offline metrics look better, not worse, so the normal instinct to trust a strong validation score works against you.
+An AUC of 0.98 on a problem where a good model should score 0.80 isn't good news. It's usually the first sign of **data leakage**: information about the answer sneaking into your features through a route that won't exist when the model runs in production.
 
-## The most common source: leakage through time
+Leakage is dangerous because it makes your offline metrics look *better*, not worse. So the normal instinct to trust a strong validation score works against you.
 
-If a feature is computed using data from after the prediction point (even by a few hours) the model learns a shortcut that doesn't exist at inference time. A classic version: predicting whether a loan will default using a feature like "number of collection calls made," when collection calls only happen after a loan is already flagged as troubled. The feature is a near-perfect predictor precisely because it's downstream of the outcome, not upstream of it.
+## The most common source: leaking through time
 
-This isn't always obvious from the column name. "Account status at time of data pull" sounds innocent until you realize the data pull happened after the outcome was already known for closed accounts.
+If a feature is computed using data from *after* the moment of prediction, even by a few hours, the model learns a shortcut that won't exist at prediction time.
 
-## Leakage through aggregate statistics computed on the whole dataset
+A classic example: predicting whether a loan will default, using a feature like "number of collection calls made". Collection calls only happen *after* a loan is already flagged as troubled. The feature predicts default almost perfectly because it comes *after* the outcome, not before it.
 
-Normalizing a feature using the mean and standard deviation of the entire dataset, including the test set, leaks test-set information into training. It's a small leak individually, but it's why validation scores computed this way tend to run optimistic versus true production performance:
+The column name won't always warn you. "Account status at time of data pull" sounds harmless, until you realize the data was pulled after the outcome was already known for closed accounts.
+
+## Leaking through statistics computed on the whole dataset
+
+Normalizing a feature using the mean and standard deviation of the *entire* dataset, test set included, leaks test information into training.
+
+Each leak is small. But it's why validation scores computed this way tend to be more optimistic than real production performance:
 
 ```python
 # Leaky: statistics computed across train + test together
@@ -36,11 +42,15 @@ X_train_scaled = scaler.transform(X_train)
 X_test_scaled = scaler.transform(X_test)
 ```
 
-The same principle applies to imputation values, target encodings, and feature selection: any statistic derived from data must be derived only from the training fold, then applied unchanged to validation and test.
+The same rule applies to imputation values, target encodings and feature selection. Any statistic taken from the data must come **only from the training fold**, then be applied unchanged to validation and test.
 
-## Leakage through duplicated or related rows split across sets
+## Leaking through related rows split across sets
 
-If your dataset has near-duplicate rows (the same customer appearing multiple times, or multiple images of the same object from different angles) and a random split puts some copies in train and others in test, the model can effectively memorize the specific entity rather than learning the general pattern. The fix is grouping the split by entity, so all rows for a given customer or object land entirely in one side:
+Your dataset may contain near-duplicates: the same customer appearing many times, or several photos of the same object from different angles.
+
+If a random split puts some copies in training and others in testing, the model can simply memorize that particular customer or object, rather than learning the general pattern.
+
+The fix is to split **by group**, so all the rows for a given customer or object end up on the same side:
 
 ```python
 from sklearn.model_selection import GroupShuffleSplit
@@ -49,23 +59,30 @@ gss = GroupShuffleSplit(n_splits=1, test_size=0.2, random_state=42)
 train_idx, test_idx = next(gss.split(X, y, groups=df["customer_id"]))
 ```
 
-## A checklist that catches most leakage before it costs you
+## A checklist that catches most leakage
 
-- Does any feature use data timestamped after the prediction point?
-- Were any dataset-wide statistics (mean, std, target encodings) computed before the train/test split, rather than after?
-- Could the same entity appear in both train and test due to a naive random split?
-- Is there a feature that, on inspection, is suspiciously predictive on its own: one column with unusually high importance relative to everything else?
+- Does any feature use data timestamped *after* the prediction point?
+- Were any dataset-wide statistics (mean, standard deviation, target encodings) computed *before* the train/test split?
+- Could the same customer or object appear in both train and test, because of a naive random split?
+- Is one feature suspiciously predictive on its own, with much higher importance than everything else?
 
-That last point is the fastest practical detector: run feature importance after every training run, and treat any single feature dominating importance as worth manually justifying, not celebrating. In a legitimate model, predictive power is usually spread across several features; a single feature explaining almost everything is far more often a leak than a genuine signal.
+That last check is the fastest practical detector. Look at feature importance after every training run. If a single feature dominates, treat it as something to justify by hand, not something to celebrate.
 
-Leakage doesn't announce itself with an error message. It shows up as a model that quietly underperforms its validation score the moment it meets real, chronologically honest data. Building the leakage checks into your pipeline, rather than trusting a single suspiciously good number, is what keeps that gap from surprising you after launch.
+In a genuine model, predictive power is usually spread across several features. One feature explaining almost everything is far more often a leak than a real signal.
 
-## A worked failure mode
+Leakage never shows up as an error message. It shows up as a model that quietly underperforms its validation score the moment it meets real data, in honest time order. Building these checks into your pipeline, instead of trusting one suspiciously good number, stops that gap surprising you after launch.
 
-A notebook feature `days_until_churn` correlates beautifully. Production cannot know the future. StandardScaler is fit on all rows. Time-series is random-split. Offline AUC is a fantasy. The failure is information from after the decision time. Compute features as-of, fit transformers on train, and cut time.
+## A real way this goes wrong
 
-## When this is the wrong tool
+- A notebook feature called `days_until_churn` correlates beautifully with churn. But production can't know the future.
+- `StandardScaler` is fit on all the rows.
+- Time-series data is split at random, instead of by time.
 
-A leakage witch hunt is the wrong first step if the target is undefined. Do not drop every correlated feature blindly. Use a leakage checklist whenever a number looks too good.
+The offline AUC is a fantasy. The root mistake is using information from after the moment of decision. Compute features "as of" the prediction time, fit transformers only on training data, and split by time.
 
-When this pattern is stretched past its assumptions, the first outage looks like a mysterious performance cliff instead of a design limit. "Data Leakage: The Silent Model Killer" fails that way when traffic mix, data shape, or team skill does not match the blog that sold the approach. Keep a kill switch: feature flag, smaller blast radius, or an older path that still works. Measure the thing the idea claims to improve, not a vanity graph. If you cannot name a workload where you would refuse to use it, you have not finished the design.
+## When a leakage hunt is the wrong first step
+
+- If the target itself isn't clearly defined, fix that first.
+- Don't blindly drop every correlated feature.
+
+Run through the leakage checklist whenever a number looks too good to be true.

@@ -16,46 +16,64 @@ sources:
     url: "https://arxiv.org/abs/1905.11946"
 ---
 
-People used to deepen a CNN *or* widen it *or* feed larger images. Tan and Le argue those axes interact: a deeper net wants more resolution to use the receptive field; a wider net wants more resolution to use the channels. EfficientNet picks a baseline (EfficientNet-B0, NAS-searched MBConv-ish blocks) and scales depth/width/resolution by a compound coefficient φ with a constrained FLOP budget. B1–B7 are that rule, not seven unrelated architectures.
+To make a CNN bigger, people used to make it deeper, *or* wider, *or* feed it larger images.
 
-If you "scale ResNet by 2× depth only" and compare to EfficientNet-B4, you did not run their experiment. Compound scaling is the claim.
+Tan and Le argue that these three directions affect each other:
+
+- A **deeper** network needs higher image resolution to make use of its larger receptive field.
+- A **wider** network needs higher resolution to make use of its extra channels.
+
+**EfficientNet** starts from a baseline model, EfficientNet-B0. B0 was found by neural architecture search (NAS), and is built from MBConv-style blocks. They then scale depth, width and resolution **together**, using one **compound coefficient** φ, within a fixed FLOP budget.
+
+B1 to B7 are just that rule applied with larger φ. They aren't seven unrelated architectures.
+
+If you "scale ResNet by 2× depth only" and compare it with EfficientNet-B4, you didn't run their experiment. Scaling all three together is the actual claim.
 
 ## The baseline still matters
 
-Compound scaling a bad B0 yields a bad B4. They spent search on mobile inverted bottlenecks with squeeze-and-excitation. If you apply the φ rule to a poorly regularized AlexNet descendant, you get a larger poorly regularized net. Steal the scaling *after* you have a strong small model.
+Compound scaling a bad B0 gives you a bad B4. The authors spent their search on mobile inverted bottleneck blocks with squeeze-and-excitation.
 
-Resolution scaling changes train-time augmentation, BN stats, and memory. B7 is not B0 with a flag; it is a different hardware problem. If your GPU OOMs at 600px, you cannot buy the paper's B7 point. Serve at a resolution you can afford; do not quote B7 accuracy at B0 latency.
+If you apply the φ rule to a poorly regularized AlexNet descendant, you get a *bigger* poorly regularized network. Borrow the scaling rule only *after* you have a strong small model.
 
-## Transfer is not automatic
+**Resolution changes everything else too**: training augmentation, batch-norm statistics and memory. B7 isn't B0 with a flag flipped. It's a different hardware problem.
 
-ImageNet-optimal φ may not be your detection-neck optimal. Detectors that used EfficientNet backbones had to retune. Classification FLOPs are not detection FLOPs. Re-run the compound idea on *your* train loop if you can: small grid on depth vs width vs res.
+If your GPU runs out of memory at 600 pixels, you can't reach the paper's B7 result. Serve at a resolution you can afford, and don't quote B7 accuracy at B0 latency.
 
-## A worked one-axis fail
+## It doesn't transfer automatically
 
-You take B0, double resolution only, train with the same batch. Accuracy up a bit, speed destroyed, BN noisy because batch was cut. Compound scaling would have grown depth/width less aggressively and kept FLOPs in a planned envelope. Plan the envelope first (target ms), then φ.
+The φ values that are best for ImageNet may not be best for your detection model. Detectors that used EfficientNet backbones had to retune. Classification FLOPs aren't detection FLOPs.
 
-## Failure modes
+If you can, re-run the compound idea on *your* training setup, with a small grid over depth, width and resolution.
 
-**Using unofficial B7 weights trained at the wrong image size.**
+## An example: scaling only one direction
 
-**Scaling FLOPs 2^φ without matching the paper's α,β,γ constants** and still calling it EfficientNet.
+You take B0, double only the resolution, and train with the same batch size.
 
-**Dropping SE blocks** from MBConv and keeping the name.
+Accuracy goes up a little, speed is destroyed, and batch norm gets noisy because the batch had to shrink to fit in memory.
 
-**Comparing to an unoptimized ResNet** as if that were the 2019 baseline.
+Compound scaling would have grown depth and width less aggressively, and kept FLOPs within a planned budget. Plan the budget first (your target latency in milliseconds), *then* choose φ.
 
+## Common mistakes
 
-## NAS versus the scaling rule
+- **Using unofficial B7 weights** trained at the wrong image size.
+- **Scaling FLOPs by 2^φ without the paper's α, β and γ constants**, and still calling it EfficientNet.
+- **Dropping the squeeze-and-excitation blocks** from MBConv, but keeping the name.
+- **Comparing against an untuned ResNet** as if that were the 2019 baseline.
 
-B0 came from neural architecture search around MBConv and SE. The compound coefficient is a *scaling* rule on that family. Applying φ to a random convnet is an experiment, not EfficientNet. If you only need a mobile classifier, B0 or a later MobileNet may already hit the latency cap; growing to B4 on-device is how you miss the frame rate. Use the paper to argue against one-dimensional scaling in a design review, then pick a checkpoint whose resolution matches the camera, not the ImageNet train script.
+## Architecture search versus the scaling rule
 
+B0 came from a neural architecture search over MBConv and SE blocks. The compound coefficient is a *scaling* rule on that family. Applying φ to a random convnet is an experiment, not EfficientNet.
 
-Compound scaling also interacts with regularization: larger φ often wants more dropout and stronger RandAugment. If you scale the net and keep B0 augs, you can overfit B4. Treat the training recipe as scaled too, not only the tensors in the summary table on the paper's last page.
+If you just need a mobile classifier, B0 or a later MobileNet may already meet your latency limit. Growing to B4 on the device is how you miss your frame rate.
 
-## What you can borrow
+Use the paper to argue against scaling in only one direction in design reviews. Then pick a checkpoint whose resolution matches your camera, not the ImageNet training script.
 
-- Scale depth, width, and resolution jointly under a FLOP or latency budget.
-- Search or otherwise invest in a strong small baseline before growing it.
-- Fix the serving resolution and latency first, then pick φ.
-- Re-tune when the task is not 224-class ImageNet classification.
-- Do not grow only depth and claim compound scaling.
+Compound scaling also affects **regularization**. A larger φ often needs more dropout and stronger RandAugment. If you scale the network but keep B0's augmentation, B4 can overfit. Scale the training recipe too, not just the tensors in the paper's summary table.
+
+## What to take away
+
+- Scale depth, width and resolution together, within a FLOP or latency budget.
+- Invest in a strong small baseline (by search or otherwise) before growing it.
+- Fix your serving resolution and latency first, then choose φ.
+- Retune when your task isn't 224-pixel ImageNet classification.
+- Don't grow only depth and call it compound scaling.

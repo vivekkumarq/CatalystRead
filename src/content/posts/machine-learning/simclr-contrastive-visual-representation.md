@@ -16,48 +16,71 @@ sources:
     url: "https://arxiv.org/abs/2002.05709"
 ---
 
-SimCLR takes two augmented views of an image, encodes them with a CNN, maps them through a small MLP projection head, and trains InfoNCE so the two views agree while other batch members are negatives. Chen et al. ablated augmentations (crop plus color is crucial), the projection head (you throw it away for downstream), nonlinear heads, and batch size. The punchline was that this simple framework, at enough scale, approached supervised ImageNet representations.
+**SimCLR**, from Chen and colleagues, learns image features without labels. Here's how:
 
-If you implement contrastive learning with weak augs and batch 32, you did not implement SimCLR. The paper is a systems-and-aug paper wearing a loss.
+1. Take one image and create **two augmented views** of it (for example, two different random crops with colour changes).
+2. Encode both views with a CNN.
+3. Pass each through a small MLP called the **projection head**.
+4. Train with a contrastive loss (**InfoNCE**), so that the two views of the same image agree, while every *other* image in the batch acts as a **negative** to push away.
 
-## Augmentations define invariance
+The authors tested every part:
 
-Random crop (with flip) plus strong color distortion tells the model that color jitter is not the identity of the object. If your downstream task *is* color (ripeness, brand logos), you may have trained away the signal. Customize augs to the invariances you want. SimCLR's default is object-centric ImageNet taste.
+- the augmentations (random crop plus colour distortion turned out to be crucial),
+- the projection head (which you throw away afterwards),
+- nonlinear versus linear heads,
+- batch size.
 
-The projection head absorbs information that is useful for the contrastive task but harmful for the linear probe. That is why you linear-probe the backbone, not the head. Fine-tuning can recover some of it. Do not ship the projection MLP as your embedding without measuring.
+The headline: this simple framework, at enough scale, came close to the quality of features learned with ImageNet labels.
 
-## Batch size is negative supply
+If you implement contrastive learning with weak augmentations and a batch of 32, you haven't implemented SimCLR. The paper is really about systems and augmentations, dressed up as a loss function.
 
-InfoNCE needs negatives. SimCLR uses other in-batch examples, so bigger batches (they go to 4096) help. Later MoCo used a queue to relax this. If you cannot host large batches, use a memory-bank method or SimCLR will look "disproven." Temperature τ is a sharpness knob; sweep it.
+## Augmentations decide what the model ignores
 
-Normalized embeddings (L2) are part of the usual implementation. Unnormalized InfoNCE behaves differently. Stay consistent with a known recipe.
+Random cropping (with flipping) plus strong colour distortion teaches the model that colour isn't part of what makes an object *that* object.
 
-## A worked color-task fail
+If your downstream task *is* about colour, like fruit ripeness or brand logos, you may have trained the signal away. Customize the augmentations to the invariances you actually want. SimCLR's defaults reflect ImageNet-style, object-centred photos.
 
-You SimCLR-pretrain on fruit photos with default color jitter, then linear-probe ripeness. It fails. You reduce color distortion, keep crops. Ripeness recovers, instance discrimination may weaken. The algorithm is doing what you asked. Write the invariance spec first.
+**The projection head soaks up information** that helps the contrastive task but hurts a linear probe. That's why you evaluate the *backbone* with a linear probe, not the head. Fine-tuning can recover some of that information. Don't ship the projection MLP's output as your embedding without measuring it.
 
-## Failure modes
+## Batch size is your supply of negatives
 
-**Using the same two views** (no aug), collapse.
+InfoNCE needs negatives. SimCLR uses the other images in the batch, so bigger batches help. The paper goes up to 4,096.
 
-**Evaluating the projection head.**
+Later, MoCo used a **queue** of past examples to relax this requirement. If you can't fit large batches, use a memory-bank method. Otherwise SimCLR will look "disproven".
 
-**Tiny batch, no queue, declaring contrastive dead.**
+The **temperature τ** controls how sharp the comparisons are. Sweep it.
 
-**Supervised fine-tune that overwrites a good encoder** with a huge LR on all layers from the start: use layer-wise LR or freeze then unfreeze.
+L2-normalized embeddings are part of the usual implementation. InfoNCE without normalization behaves differently, so stick with a known recipe.
 
+## An example: a colour task that fails
 
-## Collapse and constant embeddings
+You pretrain SimCLR on fruit photos with the default colour jitter, then train a linear probe to predict ripeness. It fails.
 
-If all embeddings are nearly identical, InfoNCE has collapsed. Watch the std of the embedding norms and the average cosine to random negatives. Stop-gradient cousins (SimSiam, BYOL) exist because people wanted smaller batches. If you cannot SimCLR-scale the batch, switch methods rather than slowly decaying to a constant vector. Also keep two views' code paths identical except for the augmentation draw; a bug that applies crop to view1 and resize-only to view2 is an accidental easy task.
+You reduce the colour distortion and keep the crops. Ripeness prediction recovers, though telling individual images apart may get slightly weaker.
 
+The algorithm was doing exactly what you asked. Write down which invariances you want *first*.
 
-Distributed SimCLR needs a correct gathering of negatives across GPUs; if you only contrast within a replica, you silently shrank the batch. Log the effective negative count. A broken all-gather is the usual reason a multi-GPU run underperforms a single-GPU large-batch run. Fix the gather before you raise temperature or add fancy augs.
+## Common mistakes
 
-## What you can borrow
+- **Using the same view twice** (no augmentation), which leads to collapse.
+- **Evaluating the projection head** instead of the backbone.
+- **A tiny batch with no queue**, then declaring contrastive learning dead.
+- **Fine-tuning with a huge learning rate on every layer from the start**, which overwrites a good encoder. Use layer-wise learning rates, or freeze first and unfreeze later.
 
-- Define self-supervision as agreement under augs you actually want as invariances.
-- Discard the projection head for downstream embeddings.
-- Supply enough negatives (batch or queue).
-- Normalize embeddings and sweep temperature.
-- Switch methods if your batch cannot grow and you will not add a queue.
+## Collapse and identical embeddings
+
+If all the embeddings end up almost the same, InfoNCE has **collapsed**. Watch the spread of the embedding norms, and the average cosine similarity to random negatives.
+
+Methods like SimSiam and BYOL, which use a stop-gradient instead of negatives, exist because people wanted smaller batches. If you can't reach SimCLR-sized batches, switch methods rather than slowly drifting towards a constant vector.
+
+Keep the code paths for the two views identical, except for the random augmentation. A bug that crops view 1 but only resizes view 2 accidentally creates an easy task.
+
+**Multi-GPU training** needs negatives gathered correctly across all GPUs. If each GPU only compares against its own examples, you've silently shrunk the batch. Log the effective number of negatives. A broken all-gather is the usual reason a multi-GPU run does worse than a single-GPU run with a large batch. Fix it before touching the temperature or adding fancy augmentations.
+
+## What to take away
+
+- Define self-supervision as agreement under the augmentations whose changes you genuinely want the model to ignore.
+- Throw away the projection head for downstream embeddings.
+- Supply enough negatives, through a big batch or a queue.
+- Normalize embeddings and sweep the temperature.
+- If your batch can't grow and you won't add a queue, switch methods.
