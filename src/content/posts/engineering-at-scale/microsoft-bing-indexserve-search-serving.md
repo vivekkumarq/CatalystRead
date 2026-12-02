@@ -19,26 +19,95 @@ sources:
     url: "https://www.microsoft.com/en-us/research/theme/information-retrieval-and-knowledge-management/"
 ---
 
-Web search looks like a single box to the user and like a factory to the operator. Crawlers dump documents, indexers invert terms, rankers score candidates, and a serving layer must answer in tens of milliseconds with an index that is always slightly stale because the web never stops. Bing's serving path (often discussed internally and in industry talks under names like IndexServe for the inverted-index serving tier) is the piece that cannot pause for a MapReduce job to finish. It has to take a query, fan it out across partitions of the index, merge posting lists, apply early-exit and ranking stages, and return. Everything else in the Bing stack exists to feed this path without violating its latency SLO.
+To the user, web search looks like **a single box**. To the operator, it looks like a **factory**:
 
-## Partition the index, replicate the hot slices
+- **crawlers** dump documents,
+- **indexers** invert terms,
+- **rankers** score candidates,
+- a **serving layer** must answer in **tens of milliseconds**, from an index that's always slightly **stale**, because the web never stops.
 
-A global web index does not fit on one machine's RAM, and even if it did, one machine could not take the QPS. The index is sharded by term or by document (Bing and peers have used variants of both over the years), with each shard replicated for availability and for read scale. A broker or root node decomposes the query, waits for shard answers with a deadline, and merges. The deadline is the product: a shard that is late is a shard that did not vote, which can drop recall on tail terms. Operators therefore over-replicate hot shards and isolate "long tail" postings on cheaper hardware so a rare term does not stall a celebrity query.
+Bing's serving path is often discussed (internally and in industry talks) under names like **IndexServe**, for the inverted-index serving tier.
 
-Freshness fights latency. News and rapidly changing documents want to appear in minutes. Rebuilding the entire inverted index that often is impossible, so serving systems maintain a *dynamic* overlay: recently changed documents in a smaller structure that is merged at query time or periodically compacted into the main index. The merge policy is a reliability feature. Too aggressive and you burn CPU on every query; too lazy and a breaking-news query misses the document everyone is searching for.
+It's the piece that **can't pause** for a MapReduce job to finish. It has to:
+
+1. take a query,
+2. **fan it out** across partitions of the index,
+3. **merge** posting lists,
+4. apply **early-exit** and **ranking** stages,
+5. return.
+
+Everything else in the Bing stack exists to feed this path **without breaking its latency target**.
+
+## Partition the index, and replicate the hot slices
+
+A global web index doesn't fit in one machine's RAM. Even if it did, one machine couldn't handle the query volume.
+
+So the index is **sharded**, by term or by document (Bing and its peers have used variants of both over the years).
+
+- Each shard is **replicated**, for availability and read scale.
+- A **broker** (or root node) breaks the query down, waits for the shards' answers **with a deadline**, and merges them.
+
+**The deadline is the product.** A shard that's late is a shard that **didn't vote**, which can drop recall on rare terms.
+
+So operators:
+
+- **over-replicate** hot shards,
+- **isolate** "long-tail" postings on cheaper hardware, so a rare term doesn't stall a celebrity query.
+
+**Freshness fights latency.**
+
+- News, and rapidly changing documents, need to appear **within minutes**.
+- Rebuilding the whole inverted index that often is **impossible**.
+
+So serving systems keep a **dynamic overlay**: recently changed documents in a **smaller structure**, merged in at query time, or periodically compacted into the main index.
+
+**The merge policy is a reliability feature.**
+
+- **Too aggressive**, and you burn CPU on every query.
+- **Too lazy**, and a breaking-news query misses the very document everyone is searching for.
 
 ## Ranking is a cascade, not one model
 
-Keyword retrieval produces too many candidates. Bing-style serving runs a cascade: cheap Boolean or BM25-style retrieval, then one or more learning-to-rank stages, then a final model that is allowed to be heavier because it sees tens of documents, not tens of millions. Each stage has a budget in milliseconds and a budget in CPU. The engineering failure is putting the expensive model too early, or letting a single slow feature (a remote call to a knowledge graph) block the whole cascade. Feature stores and local caches exist so the serving machine is not a distributed-systems novel per query.
+Keyword retrieval produces **too many candidates**. So Bing-style serving runs a **cascade**:
 
-IndexServe-class systems also have to survive deploy. Rolling a new ranker or a new index generation means dual-running, shadow traffic, and a kill switch that reverts without rebuilding the web. A bad ranker is a company-wide incident with a public URL. Canarying by query hash or by market (en-US first) is how you avoid teaching the entire planet a ranking bug at once.
+1. **Cheap** Boolean or BM25-style **retrieval**.
+2. One or more **learning-to-rank** stages.
+3. A **final** model that's allowed to be heavier, because it only sees **tens** of documents, not tens of millions.
 
-The borrowable shape is independent of Bing's proprietary code: a partitioned replica set for the retrieval structure, a freshness overlay, a strictly budgeted ranking cascade, and a serving deadline that drops slow shards rather than waiting forever. Search is the original "tail latency is the only latency" product.
+**Each stage has a budget**, in milliseconds and in CPU.
 
-## What you can borrow
+**Common failures:**
 
-- Give the serving path a hard deadline; missing shard results beat blowing the user-visible SLO.
-- Isolate hot partitions and freshness overlays so updates do not rewrite the entire corpus on the query path.
-- Cascade rankers from cheap to expensive; never run the heavy model on the full posting list.
-- Canary index and ranker changes by market or query hash with an instant revert that does not require a rebuild.
-- Treat remote features as optional. If a side call is slow, degrade the score, do not stall the page.
+- putting the **expensive** model **too early**,
+- letting one **slow feature** (say, a remote call to a knowledge graph) **block** the whole cascade.
+
+Feature stores and **local caches** exist so the serving machine isn't a distributed-systems novel for every query.
+
+**Surviving deploys.** IndexServe-class systems also have to survive **deploys**. Rolling out a new ranker, or a new index generation, means:
+
+- running old and new **side by side**,
+- **shadow** traffic,
+- a **kill switch** that reverts **without rebuilding the web**.
+
+A bad ranker is a company-wide incident, with a **public URL**.
+
+**Canarying** by query hash, or by market (en-US first), is how you avoid teaching the entire planet a ranking bug at once.
+
+## The shape worth borrowing
+
+The shape is independent of Bing's proprietary code:
+
+- a **partitioned replica set** for the retrieval structure,
+- a **freshness overlay**,
+- a strictly **budgeted ranking cascade**,
+- a **serving deadline** that drops slow shards, instead of waiting forever.
+
+Search is the original **"tail latency is the only latency"** product.
+
+## What to take away
+
+- Give the serving path a hard deadline. Missing some shard results beats blowing the user-visible latency target.
+- Isolate hot partitions and freshness overlays, so updates don't rewrite the whole corpus on the query path.
+- Cascade rankers from cheap to expensive. Never run the heavy model on the full posting list.
+- Canary index and ranker changes by market or query hash, with an instant revert that doesn't need a rebuild.
+- Treat remote features as optional. If a side call is slow, degrade the score. Don't stall the page.

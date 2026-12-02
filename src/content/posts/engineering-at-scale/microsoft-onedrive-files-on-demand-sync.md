@@ -19,26 +19,90 @@ sources:
     url: "https://learn.microsoft.com/en-us/windows/win32/cfapi/cloud-files-api-portal"
 ---
 
-Sync clients used to have a simple, terrible default: if the user has 1 TB in the cloud, download 1 TB, or make them pick folders. Laptops do not have 1 TB free, and users do not know which folders they will open next quarter. OneDrive Files On-Demand, built on Windows Cloud Filter (the Cloud Files API), represents remote files as local placeholders. Explorer shows name, size, and a status icon. Opening the file hydrates content from the cloud. Unpinning dehydrates it again. The namespace is complete; the disk is not.
+Sync clients used to have a simple, terrible default.
+
+If the user has 1 TB in the cloud, **download 1 TB**. Or make them **pick folders**.
+
+- Laptops don't have 1 TB free.
+- Users don't know which folders they'll open next quarter.
+
+**OneDrive Files On-Demand**, built on Windows' **Cloud Filter** API (the Cloud Files API), works differently:
+
+- Remote files appear locally as **placeholders**.
+- Explorer shows the **name, size and a status icon**.
+- **Opening** a file **hydrates** its content from the cloud.
+- **Unpinning** it **dehydrates** it again.
+
+The **namespace** is complete. The **disk** isn't.
 
 ## Placeholders are a filesystem fiction that must not leak
 
-A placeholder is not a zero-byte toy. Applications call `CreateFile`, memory-map, and expect `ERROR_SUCCESS`. The filter driver intercepts reads, asks the OneDrive service to fetch blocks, and only then satisfies the IRP. If hydration is slow, the app sees a slow disk, not a custom OneDrive error, unless the fetch fails, in which case the driver must return a coherent NTSTATUS. Office, Photo viewers, and backup tools all exercise different paths (opportunistic locks, memory-mapped IO, directory enumeration). Microsoft's Cloud Filter API exists because doing this in a user-mode sync loop with SMB-like fakery was a compatibility nightmare.
+A placeholder isn't a zero-byte toy.
 
-Status icons (cloud-only, locally available, always keep on device) are user-facing contracts that map to pin states. "Always keep on device" is a durability request: the file should survive offline. Teams that implement "on-demand" without a pin that actually bypasses eviction will lose the CFO's deck on an airplane. Eviction policy is a product: least-recently-used among unpinned files, with safeguards so Windows updates and the OS disk do not starve.
+Applications call `CreateFile`, memory-map files, and expect `ERROR_SUCCESS`.
+
+1. The **filter driver** intercepts reads.
+2. It asks the OneDrive service to **fetch the blocks**.
+3. Only then does it satisfy the I/O request.
+
+**If hydration is slow**, the app sees a **slow disk**, not a custom OneDrive error. **If the fetch fails**, the driver must return a coherent NTSTATUS.
+
+Office, photo viewers and backup tools all exercise **different paths**: opportunistic locks, memory-mapped I/O, directory enumeration.
+
+Microsoft built the Cloud Filter API because doing this in a user-mode sync loop, with SMB-like fakery, was a **compatibility nightmare**.
+
+**Status icons are contracts.** **Status icons** (cloud-only, locally available, always keep on this device) are **user-facing contracts**, mapped to **pin states**.
+
+**"Always keep on this device" is a durability request**: the file must survive being offline.
+
+Teams that implement "on demand" without a pin that actually **bypasses eviction** will lose the CFO's slide deck on an aeroplane.
+
+**Eviction policy is a product decision**:
+
+- least-recently-used, among **unpinned** files only,
+- with safeguards so Windows updates and the OS disk don't starve.
 
 ## Sync, conflicts, and the hydration stampede
 
-Files On-Demand does not remove the hard sync problems: concurrent edits, deleted-on-server vs. dirty-local, and permission changes. It adds a new one: *hydration storms*. A poorly written antivirus or desktop search indexer that opens every file in a library will pull the entire cloud onto disk and saturate WAN. OneDrive has had to coordinate with Windows Search and Defender so those agents understand placeholders and do not treat them as ordinary resident files. Any ISV that copies "cloud files" without a similar exemption list will recreate the storm.
+Files On-Demand doesn't remove the hard sync problems:
 
-Partial hydration (block-level) matters for large media. Downloading a 4 GB video to seek the first 10 seconds is a bad default. The Cloud Files API supports ranges; the service and cache must be aligned or you pay full-object GET prices on S3-style backends. Hashing and version IDs remain the source of truth: a placeholder that hydrates v3 while the user thought they had v2 is a silent overwrite waiting to happen. Conflict copies, not last-writer-wins without notice, are how Office-shaped products stay trusted.
+- **concurrent edits**,
+- **deleted on the server, but dirty locally**,
+- **permission changes**.
 
-The mid-size steal is not a Windows driver. It is the product split: enumerate cheap metadata for the whole tree, fetch bytes on first real use, let the user pin, and teach every scanner on the machine about the placeholder type. Without that last step, on-demand is a self-DoS.
+**It adds a new problem: hydration storms.**
 
-## What you can borrow
+A poorly written antivirus, or a desktop search indexer, that opens **every file** in a library will pull **the entire cloud onto disk**, and saturate the WAN.
 
-- Separate namespace listing from blob download; users navigate trees they do not fully materialize.
-- Implement an explicit pin/offline contract; eviction must not touch pinned files.
-- Block or educate full-tree scanners (backup, AV, search) so they do not hydrate everything.
-- Hydrate by range for large objects; version tokens must match between placeholder metadata and GET.
-- Surface conflicts as extra files or UI, not as silent cloud last-write-wins on user documents.
+OneDrive has had to coordinate with **Windows Search** and **Defender**, so those agents understand placeholders, and don't treat them as ordinary local files.
+
+Any vendor that copies "cloud files" without a similar **exemption list** will recreate the storm.
+
+**Partial hydration** (by block) matters for large media.
+
+- Downloading a 4 GB video just to seek through the first 10 seconds is a **bad default**.
+- The Cloud Files API supports **ranges**.
+- The service and cache must be **aligned** with that, or you pay full-object GET prices on S3-style backends.
+
+**Hashes and version IDs remain the source of truth.** A placeholder that hydrates **v3** while the user thought they had **v2** is a silent overwrite waiting to happen.
+
+**Conflict copies**, not silent last-writer-wins, are how Office-shaped products stay trusted.
+
+## What a mid-size team can borrow
+
+The lesson isn't a Windows driver. It's the **product split**:
+
+1. **Enumerate cheap metadata** for the whole tree.
+2. **Fetch the bytes** on first real use.
+3. Let the user **pin** what they need offline.
+4. **Teach every scanner** on the machine about the placeholder type.
+
+Without that last step, "on demand" is a **self-inflicted denial of service**.
+
+## What to take away
+
+- Separate listing the namespace from downloading blobs. Users can navigate trees they never fully materialize.
+- Implement an explicit pin / offline contract. Eviction must never touch pinned files.
+- Block or educate full-tree scanners (backup, antivirus, search), so they don't hydrate everything.
+- Hydrate large objects by range, and make sure version tokens match between placeholder metadata and the GET.
+- Surface conflicts as extra files or in the UI, not as silent cloud last-write-wins on users' documents.
