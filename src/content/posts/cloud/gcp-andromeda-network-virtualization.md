@@ -20,26 +20,54 @@ sources:
     url: "https://research.google/pubs/pub43837/"
 ---
 
-Google Cloud's VPC feels like a network: IPs, firewalls, load balancers. Underneath, **Andromeda** (Dalton et al., NSDI 2018) is a network virtualization stack that programs host dataplanes so VMs do not share a Linux bridge the way early clouds did. Isolation and **velocity** (shipping network features without waiting on hypervisor upgrades the old way) are the paper's dual goals. You do not configure Andromeda. You still live with its consequences: encapsulation, host CPU for some paths, and firewall rules that are compiled into a distributed dataplane.
+Google Cloud's VPC feels like an ordinary network, with IP addresses, firewalls and load balancers. Underneath, it runs on **Andromeda**, described in a paper by Dalton and colleagues at NSDI 2018.
 
-## Hoverboards and the host dataplane
+Andromeda is a **network virtualization** system. It programs the networking software on each physical host, so that VMs don't share one Linux bridge the way they did in early clouds. The paper has two goals:
 
-Andromeda's generations moved work from slower software paths to faster ones, including offloads. Packets leave a VM, get encapsulated toward the physical fabric (Jupiter), and are switched on virtual network identifiers rather than on tenant VLANs of the 1990s. Firewall policies become **flow rules** on the host. A rule change is a control-plane push, not an iptables folk ritual on a shared box, unless you built that ritual in a GCE VM of your own.
+- **Isolation:** one customer's traffic can't interfere with another's.
+- **Velocity:** shipping new network features quickly, without waiting on slow hypervisor upgrades.
+
+You never configure Andromeda yourself. But you live with its effects: packets get wrapped in extra headers (encapsulation), some network paths use the host's CPU, and your firewall rules get compiled into a distributed system running on every host.
+
+## How a packet travels
+
+Over its generations, Andromeda moved work from slower software paths to faster ones, including hardware offloads.
+
+When a packet leaves a VM, it's wrapped (encapsulated) and sent across Google's physical network fabric, called Jupiter. It's switched using virtual network IDs, not the per-customer VLANs of the 1990s.
+
+Your firewall policies become **flow rules** on each host. Changing a rule pushes an update from the control plane. It isn't someone hand-editing iptables on a shared box (unless you built that yourself inside a VM).
 
 ```text
 VM NIC → Andromeda dataplane (encap, firewall, metering) → datacenter fabric
 ```
 
-Performance isolation matters: a noisy neighbor's flood should not steal your pps budget. The paper discusses rate limiting and datapath isolation. As a customer, you still see "egress throughput" caps in machine types; those caps are the productization of that isolation.
+Performance isolation matters too. A noisy neighbour flooding the network shouldn't eat into your packets-per-second budget. The paper covers rate limiting and keeping data paths separate. As a customer, you see this as the "egress throughput" limits on each machine type. Those limits are that isolation, turned into a product.
 
-## Why this paper still helps an application engineer
+## Why an application engineer should care
 
-Live migration, IP mobility, and load balancer VIP mapping are easier when the network is a program. The cost is **debugging**: packet mirrors, VPC Flow Logs, and firewall rule counters are how you see the virtual network. `tcpdump` inside the VM does not show Andromeda's drop. A SYN that dies in a deny rule never hits your process.
+Because the network is a program, things like live migration, moving IP addresses and mapping load balancer IPs are easier for Google.
 
-MTU and overlay overhead still surprise people who set 1500 and send jumbo payloads. Private Google Access and PSC are policy at this layer. You are not on "the internet"; you are on a programmed slice.
+The cost is that **debugging** is harder. You can only see the virtual network through Google's tools:
 
-## Design-review translation
+- packet mirroring,
+- VPC Flow Logs,
+- firewall rule hit counters.
 
-Do not assume east-west is free or that security groups on another cloud map 1:1. GCP's implied deny and hierarchical firewalls compile down to the same kind of host rules the paper describes. Burst CPU on the host from networking used to be more visible; offload reduced it, but small packets can still burn cycles.
+Running `tcpdump` inside your VM won't show a packet that Andromeda dropped. A connection attempt (SYN) blocked by a deny rule never reaches your process at all.
 
-Read Dalton et al. for the isolation-versus-velocity argument. Then, when a packet vanishes, start with VPC Flow Logs and firewall insights, not with a kernel module on the guest. The guest is not the switch.
+A few other things that surprise people:
+
+- **MTU and overhead.** The extra headers from encapsulation still catch out people who set an MTU of 1500 and send large payloads.
+- **Private access features.** Private Google Access and Private Service Connect are policies enforced at this layer.
+- You aren't really on "the internet". You're on a programmed slice of Google's network.
+
+## What this means in a design review
+
+- Don't assume traffic between your own services (east-west) is free.
+- Don't assume another cloud's security groups map one-to-one onto GCP.
+- GCP's default deny rule and hierarchical firewall policies are compiled down into host rules, just as the paper describes.
+- Networking used to cost noticeable host CPU during bursts. Offloads reduced that, but lots of small packets can still burn cycles.
+
+## Getting started
+
+Read the Dalton et al. paper for its argument about isolation versus speed of change. Then, the next time a packet disappears, start with VPC Flow Logs and Firewall Insights, not a kernel module inside your VM. Your VM isn't the switch.

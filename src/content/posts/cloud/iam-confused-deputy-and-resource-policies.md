@@ -16,13 +16,19 @@ sources:
     url: "https://docs.aws.amazon.com/IAM/latest/UserGuide/confused-deputy.html"
 ---
 
-A confused deputy is a service that has permission to do something powerful, and a caller who should not be allowed to aim that power at an arbitrary target. In AWS this shows up when you let customers pass a role into your SaaS: your control plane assumes their role to write into *their* bucket, unless they sneak a bucket name they do not own, and your deputy writes there with a role that trusts you.
+A **confused deputy** is a service that has permission to do something powerful, and a caller who tricks it into aiming that power at a target the caller isn't allowed to touch.
 
-This is not theoretical. Cross-account `s3:PutObject` integrations, CloudWatch subscriptions, and KMS grants have all had variants. Least privilege on *your* role is not enough if the role can be pointed at any ARN the caller types into a form.
+Think of a valet with keys to every car in the garage. If anyone can walk up and say "bring me the red one," the valet might hand over someone else's car.
 
-## External IDs and source identity
+In AWS, this shows up when customers give your SaaS product an IAM role to use. Your service assumes their role to write into *their* bucket. But what if a customer types in a bucket name they don't own? Your service, the deputy, may write there using a role that trusts you.
 
-When a customer creates a role that trusts your account, they should require an external ID you generated and stored on their tenant record. Your `AssumeRole` call must send that ID. A attacker who creates a role trusting you, but does not know the victim's external ID, cannot hitch a ride on your deputy to the victim's resources: if you actually pass the ID and if the customer's trust policy checks it.
+This isn't theoretical. Cross-account `s3:PutObject` integrations, CloudWatch subscriptions and KMS grants have all had versions of this bug. Least privilege on *your* role isn't enough if that role can be pointed at any ARN a caller types into a form.
+
+## External IDs and source binding
+
+When a customer creates a role that trusts your account, it should also require an **external ID**: a secret value you generated and stored on that customer's record. Your `AssumeRole` call must send it.
+
+Then an attacker who creates a role trusting you, but doesn't know the victim's external ID, can't use your service to reach the victim's resources. That only works if you actually send the ID, *and* the customer's trust policy checks it:
 
 ```json
 {
@@ -35,43 +41,58 @@ When a customer creates a role that trusts your account, they should require an 
 }
 ```
 
-`aws:SourceArn` / `aws:SourceAccount` conditions on resource policies (SNS, S3, EventBridge) pin *which* of your resources may publish. Without them, any principal in your account that can publish to that service class might fan into a customer topic.
+On resource policies (SNS, S3, EventBridge), the conditions `aws:SourceArn` and `aws:SourceAccount` pin down *which* of your resources is allowed to publish. Without them, anything in your account that can publish to that kind of service might reach a customer's topic.
 
 ## Resource policies versus identity policies
 
-Identity policy: what the role can do. Resource policy: who can use the bucket, key, or topic. Confused-deputy bugs live in the gap, identity says "s3:* on *" and the resource says "allow this service." Tighten both. Prefer generating the target ARN from *your* database (tenant id → bucket you provisioned) rather than from a client-supplied string.
+- An **identity policy** says what a role can do.
+- A **resource policy** says who can use a particular bucket, key or topic.
 
-Logs should record the external ID, the assumed role ARN, and the object key. After an incident, "we assumed something" is not a narrative.
+Confused-deputy bugs live in the gap between them. For example, the identity policy says "`s3:*` on everything" and the resource policy says "allow this service". Tighten both.
 
-If you are reviewing a multi-tenant AWS integration, ask: "If I pass you my competitor's bucket ARN, do you write to it?" The only acceptable answer is no, with a pointer to the condition keys that make it no.
+Most importantly, build the target ARN from *your own* database (tenant ID → the bucket you provisioned for them), never from a string the client sent.
 
-## A worked example
+Logs should record the external ID, the role ARN you assumed and the object key. After an incident, "we assumed something" isn't an explanation.
 
-Your SaaS provisions `arn:aws:s3:::acme-tenant-{id}` and stores `{id}` in your database. When the customer clicks "export," your worker assumes `arn:aws:iam::{customer}:role/AcmeExport` with `ExternalId` from your DB, then `PutObject` only to `s3://acme-tenant-{id}/exports/...`. The customer role's trust policy requires that external ID. The bucket policy allows `s3:PutObject` from that role ARN, not from the world.
+When you review a multi-tenant AWS integration, ask one question: "If I give you my competitor's bucket ARN, will you write to it?" The only acceptable answer is no, with a pointer to the conditions that make it no.
 
-A penetration test that supplies a competitor's bucket name in the API body must fail at *your* validation layer before `AssumeRole`, and would fail again if the assumed role is scoped to one prefix.
+## An example
 
-## Failure modes
+1. Your SaaS creates the bucket `arn:aws:s3:::acme-tenant-{id}` and stores `{id}` in your database.
+2. When the customer clicks "export", your worker assumes `arn:aws:iam::{customer}:role/AcmeExport`, sending the `ExternalId` from your database.
+3. It then calls `PutObject` only to `s3://acme-tenant-{id}/exports/...`.
+4. The customer's role trust policy requires that external ID.
+5. The bucket policy allows `s3:PutObject` from that specific role ARN, not from everyone.
 
-Generating external IDs that are guessable (tenant slug). Reusing one external ID for all customers. Not passing `ExternalId` on `AssumeRole` because "the role already trusts us." Resource policies that allow `Principal: *` with a condition you mis-type. Lambda that takes a target ARN from an SQS message without binding it to the tenant on the message's IAM role.
+A penetration test that puts a competitor's bucket name in the API request must fail at *your* validation, before `AssumeRole` is ever called. And it should fail again, because the assumed role is limited to one prefix.
 
-CloudTrail without `sourceIPAddress` / `userIdentity` correlation makes after-the-fact proof expensive.
+## Common mistakes
 
-## When this is the wrong tool
+- **Guessable external IDs**, such as the tenant's short name.
+- **One external ID shared by every customer.**
+- **Not sending `ExternalId`** on `AssumeRole` because "the role already trusts us".
+- **Resource policies with `Principal: *`** and a condition with a typo in it.
+- **A Lambda that takes a target ARN from an SQS message** without tying it to the tenant.
+- **Accepting raw role ARNs from users** without binding them to a verified tenant. An attacker points it at a victim's bucket, and because the bucket's policy trusts your service's account, your service copies the data.
+- **Trust policies that only check "some AWS account"**, with no source ARN or external ID. For example, a CI role that can assume into production.
+- **CloudTrail without linking** `sourceIPAddress` and `userIdentity`, which makes proving what happened after the fact expensive.
 
-If there is no cross-account assume-role, confused-deputy ExternalId is not your problem: ordinary least privilege is. Do not bolt ExternalId onto same-account role hops as a substitute for removing `s3:*`. Resource policies are the wrong tool to encode per-user product authorization (use the app). If a partner insists on a role that can write to any of their buckets, decline or isolate that partner on a dedicated AWS account. For non-AWS clouds, the same pattern is "audience + resource condition"; copy the idea, not the JSON keys.
+Test with a malicious ARN in staging, on purpose.
 
-## Review checklist
+## When this isn't your problem
 
-- Target ARNs come from tenant records you provisioned, not from form fields.
-- `AssumeRole` always sends the stored external ID; trust policies require it.
-- Resource policies pin `aws:SourceArn` / `aws:SourceAccount` for publishers.
-- CloudTrail can answer which tenant, which role, which key.
+- If you never assume roles across accounts, external IDs don't apply. Ordinary least privilege does.
+- Don't add external IDs to role hops within one account as a substitute for removing `s3:*`.
+- Resource policies are the wrong place for per-user product permissions. Handle those in your app.
+- If a partner insists on a role that can write to *any* of their buckets, decline, or isolate that partner in a dedicated AWS account.
+- If the resource shouldn't be shared at all, don't write a clever resource policy. Don't share it.
+- Never use `"AWS": "*"` and rely on a condition you don't fully understand.
+- If you have access keys committed to Git, fix that first. It's a far bigger problem.
+- On other clouds, the same idea is "audience plus resource condition". Copy the idea, not the JSON keys.
 
-## A worked failure mode
+## Checklist
 
-A CI role can assume into production because a trust policy checks only `sts:AssumeRole` from "some AWS account" and not the source ARN or an external ID. A second team builds a service that takes a customer-supplied role ARN and calls AWS with it; an attacker points at a victim bucket. Resource policies on the bucket allow that service's account, so the deputy copies data. The failure is missing confused-deputy controls: `aws:SourceArn`/`SourceAccount`, external IDs, and not accepting raw role ARNs from users without a binding. Test with a malicious ARN in staging.
-
-A complex resource policy is the wrong tool if the resource should not be shared at all. Do not sprinkle `"AWS": "*"` and rely on a condition you do not understand. Confused-deputy lore is the wrong rabbit hole when access keys are in Git. Use resource policies and source binding when you actually have cross-account invocation.
-
-Treat the counterexample as part of the spec. Someone will apply "The Confused Deputy Problem in Cloud IAM, With Resource Policies That Close It" to a problem that only looks similar at the noun level: same words, different constraints. Require a one-page fit check: scale, consistency, failure domains, and who is on call. If two of those are guesses, run a spike, not a rewrite. The expensive bugs are not the ones in the happy-path tutorial; they are the ones where the tutorial's silent assumptions were load-bearing.
+- Target ARNs come from tenant records you created, not from form fields.
+- `AssumeRole` always sends the stored external ID, and trust policies require it.
+- Resource policies pin `aws:SourceArn` and `aws:SourceAccount` for publishers.
+- CloudTrail can answer: which tenant, which role, which key.

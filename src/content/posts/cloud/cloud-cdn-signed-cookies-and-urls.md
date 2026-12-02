@@ -18,27 +18,50 @@ sources:
     url: "https://cloud.google.com/cdn/docs/using-signed-urls"
 ---
 
-A public CDN origin is a bucket with a policy of "anyone with the URL." For private video, software downloads, or tenant files, you want the **edge** to authorize without the app proxying gigabytes. **Signed URLs** put the signature in the query string. **Signed cookies** put it in `Cookie` so every `GET` on a path prefix can reuse one login-shaped grant. Both are HMAC (or similar) over expiry, path, and sometimes IP. The origin can stay locked to the CDN.
+A public CDN origin is basically a storage bucket with the rule "anyone with the URL can read this". For private videos, software downloads or files that belong to one customer, you want the CDN **edge** (the server near the user) to check permission itself. Otherwise your app has to pass gigabytes of data through its own servers.
 
-## URLs versus cookies
+There are two ways to do this:
 
-A signed URL is easy to share: that is a feature for a download link and a bug for a multi-file course module. A signed cookie can cover `/lessons/123/*` so the player can fetch segments without signing each. Cookies need HTTPS, correct `Domain`/`Path`, and a CDN that forwards them on the right names. Cross-site players and some mobile webviews make cookies harder than URLs.
+- **Signed URLs** put a signature in the URL's query string.
+- **Signed cookies** put the signature in a `Cookie`, so every request under a path can reuse one grant, like a login.
+
+Both use an HMAC (a keyed hash) or something similar, calculated over the expiry time, the path and sometimes the user's IP address. Your origin can stay locked so that only the CDN can reach it.
+
+## URLs or cookies?
+
+- **A signed URL** is easy to share. That's great for a download link, and a problem for a course module made of many files.
+- **A signed cookie** can cover a whole path like `/lessons/123/*`, so a video player can fetch every segment without each one being signed separately.
+
+Cookies need HTTPS, the right `Domain` and `Path` settings, and a CDN that forwards them under the right names. Embedded players on other sites, and some mobile web views, make cookies harder to use than URLs.
 
 ```text
 HMAC(key, "resource + expiry + optional IP") → URL or Set-Cookie
 edge verifies, then fetches origin (OAC / origin allowlist)
 ```
 
-**Expiry** is the main control. Five minutes for a one-shot download; hours for a lecture with pause. Clock skew between the signer and the edge drops valid users. Sign on the server; never ship the signing key to the browser. Rotate keys; CloudFront's key pairs and GCP's signed URL keys have rotation stories: use two keys during rollout.
+**Expiry is your main control.** Use around five minutes for a one-off download, and hours for a lecture that users might pause.
 
-## Prefixes, policy documents, and leaks
+A few more rules:
 
-A policy that signs `*` is a bearer token for the whole distribution. Scope to the object or prefix. Custom policies (CloudFront) can restrict source IP; NAT users will hate you, CGNAT even more. Logs: access logs and `Referer` headers will store signed URLs. Treat logs as sensitive or strip query strings. Slack and email are where signed URLs go to become public.
+- If the clocks on your signing server and the CDN edge disagree, valid users get rejected.
+- Always sign on the server. Never send the signing key to the browser.
+- Rotate keys. CloudFront key pairs and GCP signed-URL keys both support rotation. Use two keys at once during a rollover.
 
-Hotlinking: a signed URL in an `<img>` on a forum still works until expiry. Short TTL plus cache-control on the object is a trade: CDN cache hits versus leftover valid URLs.
+## Scope, policies and leaks
 
-## Origin must not be a bypass
+- **Scope it tightly.** A policy that signs `*` is a pass to the whole distribution. Limit it to the file or path prefix.
+- **IP restrictions hurt.** CloudFront custom policies can limit access to one source IP, but users behind NAT, and especially carrier-grade NAT, will suffer.
+- **Logs leak URLs.** Access logs and `Referer` headers record signed URLs. Treat logs as sensitive, or strip query strings from them.
+- **Sharing leaks URLs.** Slack and email are where signed URLs go to become public.
 
-If the S3 bucket is also world-readable, signatures are decoration. Use origin access control, GCS origin auth, or firewall so only the CDN can fetch. The app should mint signatures after **its** session check.
+**Hotlinking:** a signed URL in an `<img>` on a forum keeps working until it expires. A short expiry plus cache-control headers is a trade-off between getting CDN cache hits and having leftover URLs that still work.
 
-Read your CDN's private-content chapter for the exact canonical string. An extra slash in the path invalidates the HMAC and produces a support ticket that looks like a CDN outage. Signed access is cryptography plus logging hygiene. Miss either and you have a public bucket with extra steps.
+## The origin must not be a back door
+
+If the S3 bucket is *also* public, the signatures are just decoration. Use origin access control (OAC), GCS origin authentication or a firewall, so that only the CDN can fetch from the origin. And your app should create signatures only *after* checking the user's own session.
+
+## Getting started
+
+Read your CDN's chapter on private content for the exact string it signs. One extra slash in the path breaks the HMAC, and produces a support ticket that looks like a CDN outage.
+
+Signed access is cryptography plus careful logging. Get either one wrong and you have a public bucket with extra steps.

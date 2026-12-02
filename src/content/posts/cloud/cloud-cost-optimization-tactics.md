@@ -12,11 +12,13 @@ tags:
   - Infrastructure
 ---
 
-Cloud cost optimization projects tend to swing between two extremes: an unfocused across-the-board cut that damages reliability margins, or an endless audit that produces a spreadsheet nobody acts on. The tactics that actually move a bill meaningfully are a short list, and most of them are safe to apply without touching anything that affects availability.
+Cloud cost projects tend to swing between two extremes. Either there's a blanket cut across everything that eats into your reliability margins, or an endless audit produces a spreadsheet nobody acts on.
 
-## Rightsizing before anything else
+The tactics that really move the bill are a short list. Most of them are safe to apply without touching anything that affects availability.
 
-The highest-leverage, lowest-risk optimization is almost always rightsizing: matching instance and resource requests to what workloads actually use, rather than what was provisioned defensively at launch. Cloud provider cost tools surface this directly:
+## Rightsize first
+
+The biggest, lowest-risk saving is almost always **rightsizing**: matching instance sizes and resource requests to what your workloads actually use, instead of what someone set "to be safe" at launch. Cloud providers' cost tools show you this directly:
 
 ```bash
 aws ce get-rightsizing-recommendation \
@@ -24,7 +26,9 @@ aws ce get-rightsizing-recommendation \
   --configuration '{"RecommendationTarget":"SAME_INSTANCE_FAMILY"}'
 ```
 
-In Kubernetes clusters specifically, pod resource requests are a frequent source of waste. A request set to `2` CPU "to be safe" when actual usage sits at 300m means the scheduler reserves capacity that's never used, inflating node count. Tools like the Vertical Pod Autoscaler in recommendation-only mode surface this gap without automatically applying changes:
+In Kubernetes, pod resource requests are a common source of waste. If a pod requests `2` CPUs "to be safe" but actually uses 300m (0.3 of a CPU), the scheduler reserves capacity that's never used, and you end up running more nodes than you need.
+
+The Vertical Pod Autoscaler, in recommendation-only mode, shows you this gap without changing anything automatically:
 
 ```yaml
 apiVersion: autoscaling.k8s.io/v1
@@ -40,9 +44,9 @@ spec:
     updateMode: "Off"  # recommendation only, doesn't auto-apply
 ```
 
-## Commitment discounts for predictable baseline load
+## Commit to your steady baseline
 
-For workloads with a stable, predictable floor (not the peak, the floor) reserved instances or savings plans trade a commitment for a substantial discount, often 30-50% versus on-demand pricing:
+For workloads with a stable, predictable floor, **reserved instances** or **savings plans** give you a big discount, often 30 to 50% off on-demand prices, in exchange for committing to a certain amount of usage. Note that it's the floor, not the peak.
 
 ```bash
 aws ce get-savings-plans-purchase-recommendation \
@@ -51,11 +55,11 @@ aws ce get-savings-plans-purchase-recommendation \
   --payment-option NO_UPFRONT
 ```
 
-The key discipline is committing only to the floor, not the peak: sizing the commitment against your minimum sustained usage over the last few months, and covering the variable portion above that with on-demand or spot capacity. Over-committing based on a temporary traffic spike locks in cost for capacity you may not keep using.
+The key rule: commit only to your floor. Size the commitment against your *minimum* steady usage over the last few months. Cover anything above that with on-demand or spot capacity. If you commit based on a temporary traffic spike, you lock in costs for capacity you may stop using.
 
-## Spot instances for interruption-tolerant workloads
+## Use spot instances for work that can be interrupted
 
-Batch jobs, CI runners, and stateless workers that can handle being interrupted and restarted are strong candidates for spot instances, which run at 60-90% off on-demand pricing in exchange for the provider being able to reclaim capacity with short notice:
+**Spot instances** run at 60 to 90% off on-demand prices. The catch is that the cloud provider can take the capacity back at short notice. They're great for work that can be stopped and restarted: batch jobs, CI runners and stateless workers.
 
 ```yaml
 # Karpenter NodePool example targeting spot capacity
@@ -70,11 +74,16 @@ spec:
           values: ["spot"]
 ```
 
-This is a poor fit for anything stateful or latency-sensitive where an interruption mid-request causes user-visible failure, but for a CI fleet or a batch ETL pipeline with retry logic already built in, it's close to free savings.
+Spot is a poor fit for anything stateful or latency-sensitive, where being interrupted mid-request causes failures users can see. But for a CI fleet, or a batch data pipeline that already retries, it's close to free savings.
 
-## Storage class and data transfer are the quiet cost centers
+## Storage and data transfer: the quiet costs
 
-Compute gets the attention, but storage class misallocation and cross-AZ or cross-region data transfer often account for a larger, less visible share of the bill than expected. Data written once and rarely read sitting in S3 Standard instead of Infrequent Access, or a chatty microservice architecture generating heavy cross-AZ traffic between services that could colocate, both compound quietly over a full billing cycle.
+Compute gets all the attention. But storage in the wrong class, and data moving between availability zones or regions, often make up a bigger and less visible share of the bill than people expect. For example:
+
+- Data written once and rarely read, sitting in S3 Standard instead of Infrequent Access.
+- A chatty set of microservices sending heavy traffic across availability zones, when they could sit together.
+
+Both add up quietly over a billing month.
 
 ```bash
 aws ce get-cost-and-usage \
@@ -84,28 +93,49 @@ aws ce get-cost-and-usage \
   --group-by Type=DIMENSION,Key=USAGE_TYPE
 ```
 
-Grouping cost explorer output by usage type, rather than just by service, is usually what surfaces these. A line item for `DataTransfer-Regional-Bytes` that's a meaningful fraction of total EC2 spend is a signal worth investigating architecturally, not just accepting as a fixed cost of doing business.
+Grouping Cost Explorer results by **usage type**, not just by service, is usually what reveals these. If a line like `DataTransfer-Regional-Bytes` is a large share of your EC2 spend, look at your architecture. Don't just accept it as a fixed cost of doing business.
 
-## A worked example
+## A practical checklist
 
-Rightsizing: p95 CPU 15% on a 4xlarge → smaller instance + HPA. Disk: gp3 vs io2 measured. Idle: turn off non-prod at night with a schedule that on-call knows. Storage lifecycle on S3. Commit discounts only after a stable baseline. A weekly report: cost per checkout, not only total bill.
+- **Rightsize:** if p95 CPU is 15% on a 4xlarge, move to a smaller instance and add autoscaling.
+- **Disks:** measure before choosing between gp3 and io2.
+- **Idle environments:** turn off non-production at night, on a schedule the on-call team knows about.
+- **Storage:** set S3 lifecycle rules to move old data to cheaper classes.
+- **Commitments:** buy discounts only once your baseline is stable.
+- **Reporting:** send a weekly report on cost per checkout (or per unit of business), not just the total bill.
+- **Tags:** tag everything with `service` and `env`, and don't allow untagged spend.
 
-You tag `service` and `env` and refuse untagged spend.
+## Common mistakes
 
-## Failure modes
+- Removing redundancy to save money.
+- Buying reserved instances for a service you're about to delete.
+- Running a stateful primary database on spot, with no plan for interruptions.
+- "Optimizations" that cost more in engineering time than they save on the bill.
+- Ignoring data transfer costs.
+- An autoscaler with `min=10` that never changes.
+- FinOps dashboards that nobody owns.
+- Rightsizing from a week of *average CPU* when the app is really limited by memory.
 
-Killing redundancy for savings. Reserved instances for a service you will delete. Spot for a stateful primary without a story. "Optimization" that increases engineer time more than the bill. Ignoring data transfer. Autoscaling min=10 forever.
+## A real way this goes wrong
 
-FinOps dashboards nobody owns.
+Finance demands a 30% cut. Someone turns off the NAT gateway, halves the RDS database, and deletes an "unused" EBS volume that turns out to be the only copy of a queue. The bill drops, and so does checkout.
 
-## When this is the wrong tool
+Cost work needs the same change management as reliability work:
 
-Cost cuts during an incident. Do not optimize a $20 sandbox. Premature Graviton rewrites without a perf test. If the product is unused, turn it off: that beats kube tuning. Negotiating enterprise discounts is not an engineer-only tactic. Avoid "move to serverless" as a cost story without measuring.
+1. Find the real waste: idle resources, the wrong sizes, forgotten snapshots.
+2. Simulate the change.
+3. Make the change with a way to roll back.
 
-## A worked failure mode
+Set up cost tags first, or you'll cut the wrong team's resources.
 
-Finance mandates a 30% cut. Someone turns off NAT, halves RDS, and deletes "unused" EBS that was the only copy of a queue. The bill drops; so does checkout. A better failure to remember: rightsizing from a week of CPU average while the app is memory-bound, or buying a reserved instance for a service you will kill next quarter. Cost work needs the same change management as reliability: identify waste (idle, wrong size, forgotten snapshots), simulate, then change with a rollback. Attribution tags come first or you will cut the wrong team.
+## When not to optimize
 
-Cost cutting is the wrong tool when the product is still finding PMF and the bill is a rounding error versus engineering time. Do not optimize a sidecar before you delete the unused environment. Spot instances are the wrong default for a stateful primary. Optimize once you have tags, an owner, and a reliability floor.
+- During an incident.
+- On a $20 sandbox.
+- Rewriting everything for Graviton without a performance test.
+- If a product has no users, turn it off. That beats any Kubernetes tuning.
+- Negotiating enterprise discounts isn't something engineers should do alone.
+- "Move to serverless" isn't a cost plan unless you've measured it.
+- If the product is still finding product-market fit and the bill is tiny next to engineering salaries, focus on the product.
 
-When this pattern is stretched past its assumptions, the first outage looks like a mysterious performance cliff instead of a design limit. "Cloud Cost Optimization Tactics That Don't Sacrifice Reliability" fails that way when traffic mix, data shape, or team skill does not match the blog that sold the approach. Keep a kill switch: feature flag, smaller blast radius, or an older path that still works. Measure the thing the idea claims to improve, not a vanity graph. If you cannot name a workload where you would refuse to use it, you have not finished the design.
+Optimize once you have tags, a clear owner for each cost, and a reliability floor you won't go below.

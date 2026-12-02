@@ -18,11 +18,31 @@ sources:
     url: "https://docs.aws.amazon.com/organizations/latest/userguide/orgs_introduction.html"
 ---
 
-A multi-account AWS estate without **Organizations** is a pile of root users. With Organizations, you get a tree of OUs, consolidated billing, and **service control policies** (SCPs): JSON that sets the **maximum permissions** for accounts in an OU. An SCP cannot grant what IAM did not grant. It can deny `ec2:Create*` in a sandbox OU, deny regions you do not operate in, and deny disabling CloudTrail. That is the point of the landing zone.
+Many AWS accounts without **AWS Organizations** are just a pile of separate root users. With Organizations, you get:
+
+- a tree of **organizational units (OUs)** to group accounts,
+- one combined bill,
+- **service control policies (SCPs)**.
+
+An SCP is a JSON policy that sets the **maximum permissions** for every account in an OU. It can't *grant* anything that IAM didn't already grant. But it can take things away. For example, it can:
+
+- deny `ec2:Create*` in a sandbox OU,
+- deny the use of regions you don't operate in,
+- deny turning off CloudTrail.
+
+That's the whole point of a "landing zone": guard rails that no account inside can remove.
 
 ## Deny is the usual shape
 
-Allow-list SCPs (`"Effect":"Allow"` as the only statement) are easy to get wrong and break AWS itself if you omit required service principals. Prefer **deny** with conditions: `aws:RequestedRegion` not in `[eu-west-1, us-east-1]`, deny `s3:PutBucketPublicAccessBlock` inversions, deny leaving GuardDuty. `FullAWSAccess` is attached by default; removing it without a replacement is a lockout.
+You could write an allow-list SCP, where `"Effect":"Allow"` is the only statement. But these are easy to get wrong, and can break AWS's own services if you forget a required service principal.
+
+Prefer **deny** statements with conditions instead:
+
+- deny when `aws:RequestedRegion` isn't `eu-west-1` or `us-east-1`,
+- deny changes that would weaken S3 public access blocks,
+- deny leaving GuardDuty.
+
+AWS attaches a `FullAWSAccess` policy by default. If you remove it without a replacement, you lock everyone out.
 
 ```json
 {
@@ -37,16 +57,37 @@ Allow-list SCPs (`"Effect":"Allow"` as the only statement) are easy to get wrong
 }
 ```
 
-Exceptions need paths: a break-glass role in a security account, not a hole in every workload account. Test SCPs in a sandbox OU. An SCP that denies `iam:*` without exceptions can prevent the incident response you wrote in the runbook.
+**Exceptions need a proper path.** Use a break-glass role in a security account, not a hole punched in every workload account.
 
-## SCPs versus identity versus resource policies
+**Test SCPs in a sandbox OU first.** An SCP that denies `iam:*` with no exceptions can stop you from doing the incident response written in your own runbook.
 
-Effective permission is the **intersection** of identity policy, permission boundaries (if any), SCP, session policies, and resource policies. An S3 bucket policy can still allow a confusing deputy if you only thought in SCPs. SCPs do not apply to the management account the way people assume: know the exceptions. They do not constrain AWS service-linked roles uniformly; read the current docs.
+## SCPs, identity policies and resource policies
 
-Account vending (Control Tower, AFT, or homemade) should attach SCPs at OU creation. Drift is a human attaching `AdministratorAccess` and believing SCP "regions" still hold. They do, unless the action is in an exempted prefix.
+What someone can actually do is the **overlap** of all of these:
 
-## Org structure
+- their identity policy,
+- any permission boundary,
+- the SCP,
+- any session policy,
+- the resource policy.
 
-OUs by **environment and security posture** (prod, sandbox, security, suspended), not by every team name. Teams get accounts; OUs get policy. Moving an account between OUs changes its maximum permissions: treat it as a change-managed event.
+An S3 bucket policy can still allow a confused-deputy attack if you only thought about SCPs.
 
-Read the SCP evaluation chapter until you can explain why a user with `AdministratorAccess` still cannot create a resource in `ap-south-1`. Then write the deny-region policy and a sandbox that proves it. Wikis do not evaluate on `CreateBucket`.
+Also know the exceptions:
+
+- SCPs don't apply to the management account the way people assume.
+- They don't restrict AWS service-linked roles in the same way. Read the current docs.
+
+**Account vending** (Control Tower, AFT or something homemade) should attach SCPs when each OU is created.
+
+Drift happens when someone attaches `AdministratorAccess` and believes the region SCP still protects them. It does, unless the action is in one of the exempt prefixes.
+
+## How to organize the tree
+
+- Group OUs by **environment and security level** (prod, sandbox, security, suspended), not by every team's name.
+- Teams get accounts. OUs get policies.
+- Moving an account to a different OU changes its maximum permissions. Treat it as a proper, reviewed change.
+
+## Getting started
+
+Read the SCP evaluation chapter until you can explain why a user with `AdministratorAccess` still can't create a resource in `ap-south-1`. Then write the deny-region policy, and a sandbox that proves it works. A wiki page doesn't get evaluated when someone calls `CreateBucket`.

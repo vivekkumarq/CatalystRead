@@ -12,11 +12,15 @@ tags:
   - AWS
 ---
 
-"Least privilege" is one of those security principles everyone agrees with and almost nobody fully implements, because the honest version of it is tedious: enumerating exactly which actions a role needs, on exactly which resources, and revisiting that list as the system evolves. Most teams end up somewhere between "one wildcard admin role for everything" and genuine least privilege, and the gap between those two is where a surprising number of breaches actually happen.
+"Least privilege" means giving each identity only the permissions it really needs, and nothing more. Everyone agrees with it, and almost nobody fully does it. The honest version is tedious: list exactly which actions a role needs, on exactly which resources, and keep revisiting that list as the system changes.
 
-## Why wildcard policies are the default failure mode
+Most teams end up somewhere between "one wildcard admin role for everything" and real least privilege. A surprising number of breaches happen in that gap.
 
-It's much faster to grant `s3:*` on `*` than to figure out the six specific actions a service actually calls, so under deadline pressure, broad policies win by default. The risk isn't abstract. A compromised credential or a vulnerable dependency with that role attached now has the blast radius of the wildcard, not the blast radius of what the service actually does:
+## Why wildcard policies win by default
+
+It's much faster to grant `s3:*` on `*` than to work out the six specific actions a service actually uses. So under deadline pressure, broad policies win.
+
+The risk is real. If a credential leaks, or a vulnerable dependency runs with that role, the damage it can do is the size of the wildcard, not the size of what the service actually does.
 
 ```json
 {
@@ -26,7 +30,7 @@ It's much faster to grant `s3:*` on `*` than to figure out the six specific acti
 }
 ```
 
-versus the policy that actually matches what an image-processing service does, reading from one bucket, writing to another:
+Compare that with a policy that matches what an image-processing service really does, reading from one bucket and writing to another:
 
 ```json
 {
@@ -41,11 +45,13 @@ versus the policy that actually matches what an image-processing service does, r
 }
 ```
 
-The second version means a compromised credential for this service can read from one bucket and write to another. It cannot delete objects, list unrelated buckets, or touch any other AWS service, even though that takes more upfront work to write correctly.
+With the second version, a stolen credential for this service can read from one bucket and write to another. That's all. It can't delete objects, list other buckets or touch any other AWS service. It takes more work up front to write, and it's worth it.
 
-## Using access analyzer output instead of guessing
+## Use Access Analyzer instead of guessing
 
-Writing a minimal policy from scratch by reading documentation is slow and error-prone. It's easy to miss an action a service calls only in an edge case. AWS IAM Access Analyzer's policy generation, built from actual CloudTrail activity over a observation period, produces a policy based on what a role really did, not what you assumed it needed:
+Writing a minimal policy from scratch by reading the docs is slow and easy to get wrong. It's easy to miss an action the service only uses in an edge case.
+
+AWS IAM Access Analyzer can generate a policy from what a role *actually did*, based on its CloudTrail activity over a period of time:
 
 ```bash
 aws accessanalyzer start-policy-generation \
@@ -53,11 +59,16 @@ aws accessanalyzer start-policy-generation \
   --cloud-trail-details '{"trails":[{"cloudTrailArn":"arn:aws:cloudtrail:us-east-1:123456789012:trail/main","allRegions":true}],"startTime":"2026-01-01T00:00:00Z"}'
 ```
 
-This flips the workflow from "guess broad, tighten later" (which rarely happens) to "start from what's observed, then explicitly add anything for known upcoming use," which is a much more reliable path to a genuinely tight policy.
+This flips the usual workflow:
 
-## Scoping by resource, not just by action
+- **The usual way:** grant broad access now and tighten it later. "Later" rarely comes.
+- **The better way:** start from what you've actually seen the role do, then add anything you know it will need soon.
 
-Limiting which actions are allowed is only half of least privilege. The other half is limiting which resources those actions apply to. A policy that allows `s3:GetObject` on `*` still lets a compromised role read every bucket in the account:
+The second is a much more reliable route to a truly tight policy.
+
+## Limit resources, not just actions
+
+Limiting *which actions* are allowed is only half of least privilege. The other half is limiting *which resources* those actions apply to. A policy that allows `s3:GetObject` on `*` still lets a stolen role read every bucket in the account.
 
 ```json
 {
@@ -67,11 +78,13 @@ Limiting which actions are allowed is only half of least privilege. The other ha
 }
 ```
 
-Using policy variables like `${aws:PrincipalTag/team}` ties the resource scope to a tag on the calling principal, which is especially useful for multi-tenant setups where dozens of similar roles need access to their own slice of a shared bucket structure, without maintaining a separate hand-written policy per team.
+Policy variables like `${aws:PrincipalTag/team}` tie the allowed resources to a tag on whoever is calling. That's especially handy when dozens of similar roles each need their own slice of a shared bucket. You don't have to hand-write a separate policy for every team.
 
-## Treating IAM policies as code, with review
+## Treat IAM policies as code, with review
 
-Because IAM changes are often made directly in the console during an urgent fix, they tend to drift from what's in version control and never get tightened back up afterward. Managing policies through Terraform or CloudFormation, with pull request review specifically for permission changes, catches over-broad grants before they ship rather than during a security audit months later:
+IAM changes are often made directly in the console during an urgent fix. They drift away from what's in version control and never get tightened again.
+
+Manage policies with Terraform or CloudFormation instead, and review permission changes in pull requests. That catches over-broad grants before they ship, not during a security audit months later.
 
 ```hcl
 resource "aws_iam_role_policy" "image_processor" {
@@ -86,13 +99,24 @@ resource "aws_iam_role_policy" "image_processor" {
 }
 ```
 
-A dedicated reviewer for IAM diffs, even informally, catches the "just add `*` to unblock myself" commits that would otherwise merge without scrutiny.
+Have someone specifically review IAM changes, even informally. They'll catch the "just add `*` to unblock myself" commits that would otherwise merge without anyone noticing.
 
-## A worked failure mode
+## A real way this goes wrong
 
-A service role is granted `s3:*` on `*` because a developer was blocked on Friday. Six months later a dependency with SSRF lists buckets and copies a backup. Nobody notices: CloudTrail is on but nobody diffs IAM. A tighter design would have been one bucket ARN, prefix, and verbs, plus a permission boundary so even "admin" developers cannot widen production roles. The failure is treating IAM as an unlock button. Start from the API calls in logs, write the policy, and break that path in staging on purpose.
+A developer is blocked on a Friday, so a service role gets `s3:*` on `*`. Six months later, a dependency with an SSRF vulnerability lists the buckets and copies a backup. Nobody notices. CloudTrail is on, but nobody reviews IAM changes.
 
-## When this is the wrong tool
+A tighter design would have allowed one bucket ARN, one prefix and only the needed actions. It would also have used a **permission boundary**, a cap that stops even admin developers from widening production roles.
 
-Spending a month on perfect IAM is the wrong tool if the app still uses a shared root key in a repo. Least privilege will not stop a stolen credential that has the privileges it needs; pair it with short-lived creds and detection. Do not copy AWS managed Admin policies into production custom roles. Use least privilege when you can name the resource and the verbs; use a temporary break-glass role with logging for the exceptions.
-If a dry-run in staging with production-like volume does not reproduce the benefit, do not scale the idea on a hope and a dashboard. Ship the smaller version that you can revert in one deploy.
+The mistake was treating IAM as an "unlock" button. Instead:
+
+1. Start from the API calls the service actually makes, as shown in the logs.
+2. Write the policy from those.
+3. Deliberately break that path in staging to confirm the policy really restricts it.
+
+## When least privilege isn't the first fix
+
+- Don't spend a month perfecting IAM while the app still uses a shared root key stored in a repo. Fix that first.
+- Least privilege won't stop a stolen credential that *needs* the permissions it has. Pair it with short-lived credentials and detection.
+- Don't copy AWS's managed Admin policies into custom production roles.
+
+Use least privilege wherever you can name the resource and the actions. For the exceptions, use a temporary "break-glass" role that logs every use.

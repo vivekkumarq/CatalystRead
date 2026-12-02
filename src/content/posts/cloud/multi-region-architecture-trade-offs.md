@@ -12,11 +12,13 @@ tags:
   - AWS
 ---
 
-"Go multi-region" is often treated as a checkbox on the path to enterprise-grade reliability, but the honest version of that conversation involves consistency trade-offs, meaningfully higher operational cost, and failure modes that a single-region system never has to think about. It's the right call for some systems and genuine overengineering for others, and the difference usually comes down to what your data consistency requirements actually are.
+"Go multi-region" is often treated as a box to tick on the way to enterprise-grade reliability. The honest version of that conversation involves trade-offs in data consistency, much higher running costs, and failures that a single-region system never has to think about.
 
-## Active-passive is simpler and cheaper, but wastes capacity
+It's the right call for some systems and over-engineering for others. The difference usually comes down to how consistent your data really needs to be.
 
-The simplest multi-region pattern keeps one region fully active and a second region on standby, replicating data continuously but serving no live traffic until a failover is triggered:
+## Active-passive: simpler and cheaper, but wastes capacity
+
+The simplest pattern keeps one region fully active and a second region on standby. The standby copies data continuously but serves no live traffic until you trigger a **failover** (switching traffic over to it):
 
 ```hcl
 resource "aws_rds_cluster" "primary" {
@@ -30,22 +32,35 @@ resource "aws_rds_cluster" "replica" {
 }
 ```
 
-The advantage is simplicity: no cross-region write conflicts to reason about, no need to reconcile concurrent writes to the same record from two regions. The disadvantage is that the standby region's capacity sits idle most of the time, and failover itself is rarely instant: DNS propagation, replica promotion, and connection draining typically add minutes of actual downtime during a failover, not the zero-downtime story the architecture diagram implies.
+**The upside is simplicity.** There are no cross-region write conflicts, and no need to merge two regions writing the same record at the same time.
 
-## Active-active means confronting consistency directly
+**The downsides:**
 
-Running both regions actively serving traffic avoids wasted capacity and gives lower latency to users near either region, but it forces a real decision about what happens when the same record is written in both regions concurrently. There is no way around this. It's a CAP theorem trade-off, not an implementation detail to be engineered away:
+- The standby region's capacity sits idle most of the time.
+- Failover is rarely instant. DNS changes spreading, promoting the replica to primary and draining connections usually add *minutes* of real downtime, not the zero-downtime story the diagram suggests.
+
+## Active-active forces you to face consistency
+
+Running both regions live avoids wasted capacity, and users near either region get lower latency. But you have to decide what happens when the same record is written in both regions at once.
+
+There's no way around this. It's a trade-off described by the **CAP theorem**, not an implementation detail you can engineer away:
 
 ```
 Region A: user updates profile.email at T+0ms
 Region B: same user updates profile.email at T+50ms (before A's write replicates)
 ```
 
-Options here range from last-write-wins with a vector clock or timestamp (simple, but silently drops one of the writes), to routing all writes for a given entity to a single "home" region while allowing reads from any region (avoids conflicts, but reintroduces cross-region latency for writes from users far from their home region), to a properly conflict-free replicated data type for specific fields where that's tractable. None of these are free. The failure mode of pretending consistency isn't a concern is silent data loss discovered much later.
+Your options:
 
-## Latency-based routing changes your testing surface area
+- **Last write wins**, using a timestamp or vector clock. Simple, but one of the writes is silently lost.
+- **A "home" region per record.** All writes for, say, one user go to that user's home region, and reads can come from anywhere. No conflicts, but users far from their home region get slow writes again.
+- **Conflict-free replicated data types (CRDTs)**, for specific fields where that's practical.
 
-Once traffic is routed to the nearest healthy region, your system now has to behave correctly regardless of which region served a given request, and testing has to account for that:
+None of these are free. If you pretend consistency doesn't matter, the result is silent data loss that you discover much later.
+
+## Routing by latency widens what you must test
+
+Once traffic goes to the nearest healthy region, your system has to behave correctly no matter which region served a request:
 
 ```json
 {
@@ -56,16 +71,49 @@ Once traffic is routed to the nearest healthy region, your system now has to beh
 }
 ```
 
-A bug that only reproduces when a request is served by the secondary region, or a feature flag that was rolled out in one region but not the other because of a deploy ordering mistake, becomes a real class of production incident that single-region systems simply don't have. Chaos testing that specifically fails over traffic mid-request, rather than just testing each region in isolation, is what actually catches these before customers do.
+You now get a whole new class of production incident:
 
-## Operational cost is the trade-off that's easiest to underestimate
+- a bug that only happens when the second region serves the request,
+- a feature flag turned on in one region but not the other, because of a deploy ordering mistake.
 
-Beyond the doubled infrastructure spend, multi-region adds real engineering overhead: every schema migration needs a strategy for rolling out across regions without breaking replication, every new feature needs to consider which region owns a given piece of data, and on-call runbooks roughly double in complexity because failures can now be region-specific, replication-specific, or global. Teams that adopt multi-region without a genuine business requirement for it. A regulatory data-residency need, a latency SLA that a single region can't meet for a global user base, or an availability target that a single-region failure would violate, often find the ongoing complexity cost outweighs the resilience benefit for their actual failure history. A single well-architected region with strong backups, multi-AZ redundancy, and a tested restore process covers the vast majority of realistic outage scenarios at a fraction of the operational cost.
+Single-region systems simply don't have these. Chaos testing that fails traffic over *in the middle of requests*, not just testing each region on its own, is what catches them before customers do.
 
-## A worked failure mode
+## Running costs are the easiest trade-off to underestimate
 
-A slide says "active-active, RPO 0." The database is a single primary with async replicas. A region outage becomes a 40-minute DNS and promotion story nobody practiced. Clients with sticky sessions pin to the dead region. Another team dual-writes two regions without idempotency and double-charges. The failure is multi-region as a bumper sticker. Pick a consistency story (failover vs true dual write), test promotion, and list the data that will be lost or conflicted. If you cannot name RPO/RTO with a drill date, you are single-region with extra invoices.
+Beyond roughly doubling your infrastructure bill, multi-region adds real engineering work:
 
-## When this is the wrong tool
+- Every schema migration needs a plan for rolling out across regions without breaking replication.
+- Every new feature has to consider which region owns each piece of data.
+- On-call runbooks roughly double in complexity, because failures can now be specific to one region, specific to replication, or global.
 
-Multi-region is the wrong tool for a product whose users are in one metro and whose risk is application bugs, not AWS us-east-1. It will not fix a non-replicated third-party payment API. Do not multi-region a stateful admin tool used by ten people. Use it when the business has a written outage budget that single-region cannot meet, and when the data layer is designed for it.
+Good reasons to go multi-region include:
+
+- a legal requirement to keep data in a certain place,
+- a latency target that one region can't meet for users around the world,
+- an availability target that losing one region would break.
+
+Teams without a real need like these often find the ongoing complexity costs more than the resilience it buys, given their actual outage history.
+
+One well-built region, with strong backups, redundancy across availability zones and a *tested* restore process, covers the vast majority of realistic outages at a fraction of the cost.
+
+## A real way this goes wrong
+
+A slide says "active-active, RPO 0", meaning zero data loss. But the database is one primary with asynchronous replicas. When a region goes down, it turns into a 40-minute scramble of DNS changes and replica promotion that nobody ever practised. Clients with sticky sessions stay pinned to the dead region.
+
+Another team writes to two regions at once with no idempotency, and charges customers twice.
+
+The mistake is treating multi-region as a slogan. Instead:
+
+1. Choose a consistency approach: failover, or true writes in both regions.
+2. Test promoting the replica.
+3. List exactly which data could be lost or end up in conflict.
+
+If you can't state your RPO and RTO (how much data you can lose, and how long you can be down) along with the date of your last drill, you're really single-region with extra bills.
+
+## When multi-region is the wrong tool
+
+- Your users are all in one city, and your real risk is bugs in your own code, not an AWS region failing.
+- It won't fix a third-party payment API that isn't replicated.
+- Don't make an internal admin tool used by ten people multi-region.
+
+Use it when the business has a written outage budget that a single region can't meet, and when your data layer is designed for it.
