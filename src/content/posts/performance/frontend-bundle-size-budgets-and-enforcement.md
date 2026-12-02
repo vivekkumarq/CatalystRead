@@ -12,17 +12,26 @@ tags:
   - CI/CD
 ---
 
-Every frontend team has, at some point, declared that bundle size matters, usually right after a Lighthouse audit or a slow-network demo made the problem visible. Most of those declarations don't survive the next quarter. A budget that lives in a wiki page and not in CI is a value statement, not a control, and value statements lose to shipping deadlines every time there's a conflict.
+Every front-end team declares at some point that bundle size matters, usually right after a Lighthouse audit or a slow-network demo made the problem obvious. Most of those declarations don't survive the next quarter.
 
-## Setting a number that means something
+A budget that lives on a wiki page rather than in CI is a value statement, not a control. And value statements lose to shipping deadlines every time.
 
-A budget stated as "keep the bundle small" isn't actionable. A useful budget is a specific number, tied to a specific measurement, tied to a specific user experience target. Start from the target, not from your current size: if you want a meaningful interaction to be ready within a few seconds on a mid-tier mobile device over a throttled connection, work backward through your target network speed to a byte budget for the JavaScript that has to arrive before that interaction is possible.
+## Pick a number that means something
 
-This produces a smaller, more defensible number than picking "500KB" because it sounds reasonable. It also naturally separates the budget into what has to load before first interaction versus what can load later. A budget for your initial route's JS is a different, tighter number than a budget for the whole application including every lazy-loaded route.
+"Keep the bundle small" isn't actionable. A useful budget is a specific number, tied to a specific measurement, tied to a specific user experience.
 
-## Enforcing it where it can't be ignored
+Start from the experience, not your current size. Say you want the main interaction ready within a few seconds on a mid-range phone over a slow connection, the kind many users in smaller Indian cities actually have. Work backwards from that network speed to how many bytes of JavaScript can arrive in time.
 
-A budget only holds if crossing it breaks the build, not just the dashboard. Most bundlers have first-class support for this now.
+That gives you a smaller, more defensible number than picking "500 KB" because it sounds reasonable. It also naturally splits the budget in two:
+
+- what must load **before** the first interaction;
+- what can load **later**.
+
+The budget for your first route's JavaScript is much tighter than the one for the whole app, including every lazily loaded route.
+
+## Enforce it where nobody can ignore it
+
+A budget only holds if breaking it breaks the **build**, not just a dashboard. Most bundlers support this directly:
 
 ```javascript
 // webpack.config.js
@@ -35,26 +44,32 @@ module.exports = {
 };
 ```
 
-Setting the hint to `error` rather than `warning` is the whole point. A warning in build output is something everyone has learned to scroll past. A CI job that measures bundle size on every pull request and comments the diff directly on the PR closes the gap between "the budget exists" and "someone notices when a change breaks it," because it puts the number in front of the reviewer at the exact moment a decision is being made, rather than in a monitoring dashboard nobody checks until the quarterly performance review.
+Setting `hint` to `error` rather than `warning` is the whole point. Everyone has learned to scroll past warnings in build output.
 
-Tools like `bundlesize`, `size-limit`, or a bundler's built-in budget feature all serve this role; the specific tool matters less than making the check a required status on the PR rather than an informational one someone can merge past.
+Better still, add a CI job that measures bundle size on every pull request and comments the difference on the PR. That puts the number in front of the reviewer at the moment the decision is being made, not in a dashboard nobody opens until the quarterly review.
 
-## Where budgets get gamed without anyone meaning to
+Tools like `bundlesize`, `size-limit` or your bundler's built-in budgets all work. Which tool you use matters less than making the check a **required** status on the PR, not an informational one people can merge past.
 
-The most common way a budget gets quietly defeated is a large dependency added behind a dynamic import, which keeps the main bundle under budget while the total JS shipped to a user who exercises that code path grows unchecked. This isn't necessarily wrong (code splitting a rarely-used feature is good practice) but a budget that only measures the initial bundle can create an incentive to hide weight behind a lazy boundary rather than actually reduce it. Tracking total JS shipped for your most common user journey, not just the initial chunk, catches this.
+## How budgets get beaten without anyone meaning to
 
-The second common failure is a budget that's accurate the day it's set and stale a year later, because nobody revisits it as the application's baseline naturally grows. Treat the budget as something to review on a cadence, quarterly is reasonable, rather than a number set once during a performance push and never touched again. A budget that's too loose to catch real regressions is functionally the same as having no budget, just with worse false confidence attached.
+**Weight hidden behind lazy loading.** Someone adds a large dependency behind a dynamic import. The main bundle stays under budget, while the total JavaScript downloaded by users who hit that feature grows unchecked.
 
-## Making the trade-offs visible
+Code-splitting a rarely used feature is good practice. But a budget that only measures the first bundle rewards hiding weight behind a lazy boundary instead of reducing it. Track the total JavaScript shipped for your most common user journey, not just the initial chunk.
 
-The times a budget gets broken on purpose are usually legitimate. A new dependency genuinely earns its weight. The value of enforcement isn't preventing every increase, it's forcing the increase to be a visible, reviewed decision instead of an accumulation nobody chose. A pull request that fails a size check and gets merged anyway, with a comment explaining why, is the system working correctly. A pull request that silently adds 80KB because nothing flagged it is the system that quietly stopped working months ago.
+**A stale number.** A budget that was accurate on the day it was set is stale a year later if nobody revisits it as the app grows. Review it regularly; quarterly is reasonable. A budget too loose to catch real regressions is no budget at all, just with false confidence attached.
 
-## A worked failure mode
+## Make the trade-offs visible
 
-A budget is set on uncompressed source; CI allows a 2MB vendor chunk because gzipped size "looks fine" on desktop wifi. A moment.js full locale pack sneaks in. The budget file is not in CI on pull requests from forks. The failure is a budget that does not match user bytes and is not enforced. Measure compressed transfer for landing routes, fail PRs, and vendor-split with intent.
+When a budget gets broken on purpose, it's usually for a good reason: a new dependency genuinely earns its weight. Enforcement isn't about preventing every increase. It's about making each increase a visible, reviewed decision, instead of growth nobody chose.
 
-## When this is the wrong tool
+A PR that fails the size check and gets merged anyway, with a comment explaining why, is the system working. A PR that silently adds 80 KB because nothing flagged it means the system quietly stopped working months ago.
 
-Byte budgets are the wrong fight if LCP is a huge image you forgot. Do not block a security patch over 1kb. Budgets matter on public landing JS; a logged-in dense app still needs some, but not the same number.
+## A real way this goes wrong
 
-A second, quieter failure is operational: the idea is copied from a talk into a path that has no rollback, no owner, and no metric that would show the invariant breaking. For "Frontend Bundle Size Budgets and Enforcement", that usually means a Friday deploy with production as the first realistic test. Write down the user-visible symptom, the invariant, and the revert before you scale the pattern. If revert is a data rewrite, you do not have a revert. You have a project. Practice the failure in staging with production-sized data at least once, or you will practice it on customers.
+A budget is set on uncompressed source code, while CI happily allows a 2 MB vendor chunk because its gzipped size "looks fine" on office Wi-Fi. The full moment.js locale pack sneaks in. And the budget check doesn't even run on pull requests from forks.
+
+The underlying mistake is a budget that doesn't match the bytes users actually download, and isn't enforced. Measure the compressed transfer size for landing routes, fail PRs that break it, and split vendor code deliberately.
+
+## When bundle size is the wrong fight
+
+If your Largest Contentful Paint is a huge image you forgot to optimise, start there. Don't block a security patch over 1 KB. Budgets matter most for JavaScript on public landing pages. A dense logged-in app still needs one, just not the same number.

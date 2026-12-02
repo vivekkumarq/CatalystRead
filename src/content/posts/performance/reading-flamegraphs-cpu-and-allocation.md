@@ -17,70 +17,70 @@ sources:
     url: "https://www.brendangregg.com/flamegraphs.html"
 ---
 
-A flame graph is a histogram of stack traces. Width is **how often that frame was on the stack** (or how many bytes were allocated, in an allocation flame). Height is just stack depth. A tall thin tower is not "worse" than a short wide plateau. Brendan Gregg's visualization stuck because you can hunt the plateau with your eyes instead of reading 80,000 samples as text.
+A **flame graph** is a chart of many stack traces stacked together.
 
-## CPU flames
+- **Width** shows how often a function appeared in the sampled stacks, or how many bytes it allocated in an allocation flame graph.
+- **Height** is just how deep the call stack is.
 
-You sampled on-CPU. A wide `jsonParse` frame means the process spent a lot of sampled time there. It does not mean jsonParse is slow in Big-O; it might be called a million times. Click to zoom, search for your package name, ignore kernel frames until you have ruled out user code.
+A tall thin tower isn't "worse" than a short wide plateau. The wide plateau is where the cost is. Brendan Gregg's visualisation caught on because you can spot that plateau with your eyes, instead of reading 80,000 samples as text.
 
-Missing frames (stacks that look too short) often mean you need frame pointers or DWARF, or you profiled a JIT without symbol maps. A Java flame without `-XX:+PreserveFramePointer` / async-profiler setup will lie.
+## CPU flame graphs
 
-## Off-CPU / wall-clock
+These show where the process was running on the CPU when it was sampled.
 
-If the ticket is "p99 is 2s" and the CPU flame is a sliver of `epoll_wait`, you profiled the wrong thing. Blocking on a database, a lock, or a DNS lookup needs an off-CPU or tracing view (sched traces, JFR wall-clock, eBPF). Using a CPU flame to debug IO wait is a rite of passage you only need once.
+A wide `jsonParse` frame means the process spent a lot of its sampled time there. It doesn't mean `jsonParse` is slow in big-O terms; it might simply be called a million times.
 
-## Allocation flames
+Click to zoom in, search for your own package name, and ignore kernel frames until you've ruled out your own code.
 
-Width is bytes (or samples of allocations). A constructor that looks cheap in source can dominate if it runs per row. Escape analysis failures show up here: a `Point` you thought was stack-allocated still appears.
+If stacks look suspiciously short, with frames missing, you probably need frame pointers or DWARF debug info, or you profiled a JIT without symbol maps. A Java flame graph without `-XX:+PreserveFramePointer` or a properly set-up async-profiler will lie to you.
 
-Color is usually hash of function name, not heat. Do not invent a temperature legend that is not in the tool.
+## Off-CPU and wall-clock time
+
+If the problem is "p99 is 2 seconds" and the CPU flame graph is mostly a sliver of `epoll_wait`, you profiled the wrong thing. The process isn't busy; it's **waiting**.
+
+Waiting on a database, a lock or a DNS lookup needs an off-CPU or tracing view instead: scheduler traces, JFR wall-clock profiling, or eBPF. Everyone makes the mistake of using a CPU flame graph to debug I/O waits once.
+
+## Allocation flame graphs
+
+Here, width means bytes allocated, or samples of allocations. A constructor that looks cheap in the source can dominate if it runs once per row. Escape-analysis failures also show up here: a `Point` you assumed was allocated on the stack still appears.
+
+Colour usually comes from a hash of the function name, not "heat". Don't invent a temperature scale the tool doesn't have.
 
 ## A working loop
 
-1. Reproduce with production-like data.
-2. Capture 20–30 seconds, not 200ms.
-3. Confirm the wide frame is your code or a library you can change.
-4. Change one thing, recapture.
+1. Reproduce the problem with production-like data.
+2. Capture 20 to 30 seconds, not 200 ms.
+3. Check that the wide frame is your code, or a library you can change.
+4. Change one thing, then capture again.
 
-If two consecutive flames look unrelated, you do not have a stable workload. Fix the experiment before "optimizing."
+If two captures in a row look unrelated, your workload isn't stable. Fix the experiment before you "optimise".
 
-Keep Gregg's site as the reference for the visual language. Vendor UIs rename buttons; width-as-cost does not change.
+Keep Gregg's site as your reference for how to read the charts. Vendor UIs rename buttons, but width-means-cost never changes.
 
-## A worked CPU plateau
+## A real example: a CPU plateau
 
-A Java service’s p99 jumped after a library bump. A 30-second async-profiler CPU flame shows a wide plateau labeled `com.fasterxml.jackson.databind`. Zoom: most of the width sits in `BeanDeserializer` for a DTO with nested maps, called from a new “enrich every row” filter. The method is not “slow Jackson”; it is “Jackson × N rows × a fatter tree.” The fix is fewer objects or a slimmer JSON, not a faster CPU.
+A Java service's p99 jumped after a library upgrade. A 30-second CPU flame graph from async-profiler shows a wide plateau under `com.fasterxml.jackson.databind`.
 
-If the same ticket had shown a thin `jackson` tower and a wide `epollWait` / `Unsafe.park`, you would stop reading the CPU flame and capture an off-CPU or JFR wall-clock view of the JDBC call.
+Zoom in, and most of the width is in `BeanDeserializer`, for a DTO with nested maps, called from a new "enrich every row" filter. The problem isn't "Jackson is slow". It's "Jackson × N rows × a bigger object tree". The fix is fewer objects or slimmer JSON, not a faster CPU.
 
-## Failure modes of the picture
+If the same ticket had shown a thin Jackson tower and a wide `epollWait` or `Unsafe.park`, you'd stop reading the CPU graph and capture an off-CPU or JFR wall-clock view of the database call instead.
 
-**Too short a capture.** A 200ms sample during GC or during a one-off admin call is a random comic. Prefer tens of seconds under the load that matches the SLO window.
+## Ways the picture misleads
 
-**Mixed processes.** A host-wide flame without PID/container filters blends sidecars into your app. Filter first.
-
-**Inlined frames missing.** Aggressive inlining folds callees into parents. That is correct cost accounting and a bad map to source. Use a tool that can show inlined children, or accept that the plateau is “this compilation unit.”
-
-**Allocation flame mistaken for CPU.** Bytes are not milliseconds. A huge allocator may still be cheap if the young generation dies in nursery. Use allocation flames to find *who* allocates; use GC and CPU to decide if it *matters*.
-
-**Comparing colors.** Default palettes hash the name. Two red frames are not “hotter.”
+- **Too short a capture.** 200 ms during a GC pause or a one-off admin call is a random snapshot. Capture tens of seconds under the load that matches your SLO window.
+- **Mixed processes.** A host-wide flame graph without filtering by PID or container blends sidecars into your app. Filter first.
+- **Missing inlined frames.** Aggressive inlining folds functions into their callers. The cost accounting is correct, but it's a poor map back to your source. Use a tool that shows inlined children, or accept that the plateau means "this whole compiled unit".
+- **Mistaking allocation for CPU.** Bytes aren't milliseconds. A function that allocates a lot may still be cheap, if those objects die young. Use allocation graphs to find **who** allocates, and GC and CPU data to decide whether it **matters**.
+- **Comparing colours.** Default palettes hash names, so two red frames aren't "hotter" than others.
+- **Misreading width and depth.** Optimising a wide plateau that turns out to be GC rather than your own code, or treating a 2-second sample taken during a GC pause as normal.
 
 ## When a flame graph is the wrong first tool
 
-Rare 2-second stalls at 3am want tracing with timestamps, not a 30-second average histogram. Multi-modal workloads (batch + serving in one process) want two captures, not one blended graph. If you cannot reproduce, fix observability (exemplars, logs with trace ids) before staring at a laptop profile of a different shape.
+Rare 2-second stalls at 3 a.m. need tracing with timestamps, not a 30-second averaged chart. A process doing both batch work and serving needs two separate captures, not one blended graph. Delays spread across services need distributed traces. If you can't reproduce the problem, improve observability first (exemplars, logs with trace ids) rather than staring at a laptop profile of a different workload. And don't optimise a frame that's 0.3% of the total. Use flame graphs when your hypothesis is "hot methods on the CPU" or "heavy allocation".
 
-## Review checklist
+## Checklist
 
-- Width is the cost metric; height is depth only.
+- Width is the cost; height is only depth.
 - Capture length and workload match the incident.
-- On-CPU vs off-CPU vs allocation is an explicit choice.
-- One change, then recapture; unstable graphs mean an unstable experiment.
-
-## A worked failure mode
-
-A CPU flame graph is inverted in the reader's head; they optimize a wide plateau that is GC, not their code. Allocation graphs are ignored while young-gen churn is the latency. A 2-second sample during a GC pause is treated as the steady state. The failure is misreading width vs depth and sampling bias. Confirm with longer profiles and allocation views.
-
-## When this is the wrong tool
-
-Flame graphs are the wrong tool for a distributed wait; you need traces. Do not optimize a 0.3% frame. Use them when on-CPU or allocating hot methods are the hypothesis.
-
-Treat the counterexample as part of the spec. Someone will apply "Reading Flame Graphs: From a Wide Plateau to a Line of Code" to a problem that only looks similar at the noun level, same words, different constraints. Require a one-page fit check: scale, consistency, failure domains, and who is on call. If two of those are guesses, run a spike, not a rewrite. The expensive bugs are not the ones in the happy-path tutorial; they are the ones where the tutorial's silent assumptions were load-bearing.
+- You've chosen on-CPU, off-CPU or allocation deliberately.
+- One change, then capture again. Unstable graphs mean an unstable experiment.

@@ -12,13 +12,17 @@ tags:
   - Architecture
 ---
 
-"This endpoint should respond in under 200ms" is a target that sounds precise and functions as almost meaningless the moment a request touches more than one service. Without breaking that number down into a budget per component, every team building a piece of the request path assumes there's slack somewhere else, and the sum of everyone's reasonable-looking individual latency adds up to well over budget with nobody having done anything obviously wrong.
+"This endpoint should respond in under 200 ms" sounds precise. It means almost nothing once a request touches more than one service.
 
-## Why a single target isn't enough
+Without splitting that number into a budget for each part, every team on the request's path assumes there's slack somewhere else. Add up everyone's reasonable-looking delays and you're well over the target, without anyone having done anything obviously wrong.
 
-A request that hits an API gateway, an auth service, an application server, a database, and a downstream enrichment call has five opportunities for latency to accumulate, and a single end-to-end target doesn't tell any of those five components what their fair share is. The gateway team ships a change that adds 15ms and considers it negligible. The auth team's token validation adds 20ms and also seems fine in isolation. Individually reasonable, collectively the budget is gone before the request has even reached application logic.
+## Why one number isn't enough
 
-A latency budget fixes this by allocating the total explicitly, the same way a financial budget allocates a total spend across departments:
+Picture a request that goes through an API gateway, an auth service, an application server, a database and a downstream enrichment call. That's five places for delay to pile up, and one end-to-end target doesn't tell any of them their fair share.
+
+The gateway team ships a change that adds 15 ms and calls it negligible. The auth team's token check adds 20 ms, which also seems fine on its own. Each choice is reasonable; together the budget is spent before the request even reaches the application code.
+
+A **latency budget** fixes this by splitting the total explicitly, the way a household budget splits a monthly salary between rent, groceries and transport:
 
 ```
 Total budget: 200ms
@@ -32,28 +36,32 @@ Total budget: 200ms
   Total:                      200ms
 ```
 
-Once this exists as a shared document rather than an implicit assumption, a component that's running over its line item is a concrete, attributable problem instead of an anonymous contributor to a vague overall slowness.
+Once this is a shared document rather than an unspoken assumption, a component running over its line becomes a concrete problem with an owner, instead of one anonymous cause of "it's a bit slow".
 
-## Allocating the budget honestly
+## Be honest when you split it
 
-The temptation when building a budget like this is to give every component a generous, comfortable number and end up with a total well over the actual target, which produces a document that feels rigorous but doesn't constrain anything. Work backward from the real target and be honest about which components have hard floors that can't be negotiated down. A database query against a large, actively-written table has a different realistic floor than a lookup against a small, cached reference table, and pretending otherwise just moves the shortfall onto whichever team has the least leverage to push back.
+The temptation is to give every component a comfortable number and end up with a total well over the real target. That produces a document that looks rigorous and constrains nothing.
 
-Build in a small reserve, not just a sum of best-case estimates: five to ten percent unallocated for variance, so that ordinary jitter in one component doesn't blow the total budget every time.
+Work backwards from the real target, and be honest about which components have hard limits you can't negotiate down. A query on a large table under heavy writes has a different realistic floor from a lookup on a small, cached reference table. Pretending otherwise just pushes the shortfall onto whichever team has the least power to push back.
+
+Keep a small **reserve** unallocated, around 5 to 10%, for natural variation. Otherwise ordinary jitter in one component blows the whole budget every time.
 
 ## Where budgets actually change decisions
 
-The real value of an explicit budget shows up during design conversations, not during incident response. A proposed downstream call that would add 60ms is easy to wave through when there's no visible constraint; it's a much more focused conversation when the enrichment call's line item is 40ms and the new call would blow it. The budget turns an abstract "let's keep things fast" value into a specific number someone has to either fit inside or explicitly renegotiate, with everyone able to see what else would need to shrink to make room.
+The real value shows up in **design discussions**, not incidents.
 
-It also clarifies where optimization effort is worth spending. A component sitting comfortably under its allocated budget isn't a priority even if it could theoretically be made faster. The 60ms database query at its 60ms budget matters more than shaving 5ms off a component already running at 10ms against a 15ms allocation. Budgets redirect performance work toward the places actually constraining the total, instead of toward whichever component is easiest to profile or most recently touched.
+A proposed downstream call adding 60 ms is easy to wave through when there's no visible limit. It's a much sharper conversation when the enrichment line has 40 ms and the new call would blow it. The budget turns "let's keep things fast" into a specific number that someone has to fit inside, or openly renegotiate, with everyone seeing what else would have to shrink.
 
-Revisit the allocation periodically rather than treating it as fixed forever, as traffic patterns, data volume, and architecture change, yesterday's realistic per-component floor can become unrealistic, and a budget nobody revisits eventually stops reflecting what's actually achievable.
+It also shows where optimisation effort is worth spending. A component comfortably under its allocation isn't a priority, even if it could be made faster. The database query sitting right at its 60 ms limit matters more than shaving 5 ms off something running at 10 ms against a 15 ms allocation. Budgets point performance work at what's actually limiting the total, not at whatever is easiest to profile or was touched most recently.
 
-## A worked failure mode
+Revisit the split now and then. As traffic, data volume and architecture change, yesterday's realistic limits stop being realistic, and a budget nobody revisits stops reflecting reality.
 
-A 200ms budget is assigned as 50ms each to four services that all retry twice with 100ms timeouts; the product p99 is 800ms. DNS and TLS are forgotten. A mobile 3G user was never in the budget. The failure is budgets that ignore retries, tails, and the network you do not own. Budget p99, include fan-out and retries, and keep a reserve for the client.
+## A real way this goes wrong
 
-## When this is the wrong tool
+A 200 ms budget is split as 50 ms each for four services. But each service retries twice with a 100 ms timeout, so the real p99 is 800 ms. DNS lookups and TLS handshakes were forgotten entirely, and nobody budgeted for a user on a slow mobile connection.
 
-A 200ms slogan is the wrong tool for a report that can be async. Do not cut a correctness check to meet a made-up number. Budgets help when leadership will drop features that do not fit.
+The mistake is a budget that ignores retries, the slow tail, and the parts of the network you don't control. Budget at p99, include fan-out and retries, and keep a reserve for the client.
 
-When this pattern is stretched past its assumptions, the first outage looks like a mysterious performance cliff instead of a design limit. "Latency Budgets: Allocating Your 200ms" fails that way when traffic mix, data shape, or team skill does not match the blog that sold the approach. Keep a kill switch: feature flag, smaller blast radius, or an older path that still works. Measure the thing the idea claims to improve, not a vanity graph. If you cannot name a workload where you would refuse to use it, you have not finished the design.
+## When it's the wrong tool
+
+A report that can be generated in the background doesn't need a 200 ms target at all. Never cut a correctness check just to hit a made-up number. Budgets help when leadership is willing to drop features that don't fit.

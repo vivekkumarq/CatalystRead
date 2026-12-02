@@ -12,17 +12,28 @@ tags:
   - Debugging
 ---
 
-The single most expensive mistake in performance work isn't a bad optimization. It's a correct optimization applied to code that was never the bottleneck. An engineer spends three days making a function twice as fast, ships it, and total request latency doesn't move, because that function was responsible for four percent of the time spent. Profiling before optimizing isn't a nice-to-have discipline; it's the only thing that tells you whether the three days were worth spending at all.
+The most expensive mistake in performance work isn't a bad optimisation. It's a **good** optimisation applied to code that was never the bottleneck.
+
+An engineer spends three days making a function twice as fast, ships it, and total request latency doesn't move, because that function accounted for 4% of the time. Profiling before optimising isn't a nice habit; it's the only way to know whether those three days were worth spending at all.
 
 ## Start with a number, not a hunch
 
-"This feels slow" is a starting point for investigation, not a target for optimization. Before touching any code, get a baseline measurement of the actual thing users experience (page load time, API response time at a specific percentile, job completion time) using the same conditions you'll measure against after the change. Without this, you have no way to tell a real improvement from noise, and noise in performance measurement is larger than most people expect: network jitter, cache state, and background load can easily swing a measurement by twenty percent run to run.
+"This feels slow" is a reason to investigate, not a target. Before touching any code, measure what users actually experience: page load time, API response time at a specific percentile, or job completion time. Measure under the same conditions you'll use after the change.
 
-Pick a percentile that matches what you're trying to fix. Median latency and p99 latency are frequently dominated by completely different causes: median is usually about typical-path efficiency, while p99 is usually about a specific slow path, a lock contention pattern, or GC pauses that only bite occasionally. Optimizing for the wrong percentile is a quieter version of the same mistake as optimizing the wrong function.
+Without that baseline, you can't tell a real improvement from noise. And noise is bigger than most people expect: network jitter, cache state and background load can easily swing a measurement by 20% from one run to the next.
 
-## Profile before guessing at the cause
+Pick the percentile that matches what you're trying to fix. The median and the p99 are often caused by completely different things:
 
-Once you know something is actually slow, a profiler tells you where the time goes instead of where you assume it goes. CPU profilers (flamegraphs are the most useful visualization for this) show which functions consume wall-clock or CPU time; they're the right tool when a process is pegging a core. They're the wrong tool when the process is mostly idle and waiting (for a database, a downstream service, or a lock) which is a much more common cause of latency in web backends than raw CPU cost.
+- the **median** is usually about how efficient the normal path is;
+- **p99** is usually about one slow path, lock contention, or occasional garbage-collection pauses.
+
+Optimising the wrong percentile is a quieter version of optimising the wrong function.
+
+## Profile instead of guessing
+
+Once you know something really is slow, a **profiler** tells you where the time actually goes, instead of where you assume it goes.
+
+**CPU profilers** show which functions use CPU or wall-clock time, and flame graphs are the most useful way to view them. They're the right tool when a process is maxing out a core. They're the wrong tool when the process is mostly **idle and waiting**, on a database, a downstream service or a lock, which is a far more common cause of slowness in web backends than raw CPU cost.
 
 ```bash
 # Sampling a running Node process without restarting it
@@ -30,21 +41,26 @@ node --prof app.js
 node --prof-process isolate-*.log > profile.txt
 ```
 
-For I/O-bound latency, distributed tracing is a better lens than a CPU profiler. It shows you the waterfall of calls a single request makes, which reveals problems a profiler on any one service would miss entirely: an N+1 query pattern spread across a loop, a serial chain of calls that could run in parallel, or a downstream service that's slow for reasons your own code has no visibility into.
+For slowness caused by waiting on I/O, **distributed tracing** is the better lens. It shows the waterfall of calls a single request makes, which reveals problems a profiler on any one service would miss completely:
 
-## Change one thing, remeasure, repeat
+- an N+1 query pattern spread across a loop;
+- a chain of calls running one after another that could run in parallel;
+- a downstream service that's slow for reasons your code can't see.
 
-The instinct after finding a bottleneck is often to fix everything the profile surfaced in one pass. Resist it. Change one thing, remeasure against the same baseline conditions, and confirm the change actually moved the number before making the next change. This catches two failure modes: optimizations that don't help as much as they looked like they would on paper, and optimizations that help in isolation but interact badly with something else you changed in the same pass.
+## Change one thing, measure again, repeat
 
-It also protects against the most common trap in profiling work: over-indexing on whatever the flamegraph makes visually obvious. A wide bar in a flamegraph means a function took a lot of cumulative time, not necessarily that reducing it is easy, safe, or worth the engineering cost relative to a narrower bar elsewhere that happens to sit on a much simpler fix. Profiling tells you where the time is. It's still your judgment that decides which of those places is worth spending an afternoon on.
+After finding a bottleneck, the instinct is to fix everything the profile showed in one go. Resist it. Change one thing, measure again under the same baseline conditions, and confirm the number actually moved before the next change.
 
-## A worked failure mode
+That catches two problems: optimisations that help less than they looked like they would on paper, and optimisations that help on their own but interact badly with something else you changed at the same time.
 
-A week is spent micro-optimizing JSON serialization; the profiler would have shown a 400ms sync filesystem call. A profile is captured on an idle laptop. The failure is skipping representative load. Record under production-like traffic, change the dominant frame, re-measure.
+It also protects you from the most common profiling trap: chasing whatever the flame graph makes visually obvious. A wide bar means a function took a lot of total time, not that shrinking it is easy, safe, or worth the effort compared with a narrower bar elsewhere that happens to have a much simpler fix. Profiling tells you where the time is; your judgement decides which place is worth an afternoon.
 
-## When this is the wrong tool
+## A real way this goes wrong
 
-Profiling is the wrong first step if you have no slow query log and the API is waiting on a lock. Do not profile for 200ms of curiosity on a green dashboard. Profile when users feel it and you can reproduce it.
+A team spends a week micro-optimising JSON serialisation, when a profile would have shown a 400 ms synchronous file-system call. Or they capture a profile on an idle laptop, which looks nothing like production.
 
-A worked anti-pattern: the team ships the architecture, then staffs it like a toy. "Profiling Before Optimizing: A Workflow" needs boring operations, backups, timeouts, ownership, and a budget for the tax the idea always charges (compaction, replay, dual writes, extra latency, extra types). Unstaffed taxes come due at 2am. Put the tax in the design doc's cost section. If leadership wants the benefit without the tax, the honest answer is a smaller idea, not a heroic on-call rotation.
-If a dry-run in staging with production-like volume does not reproduce the benefit, do not scale the idea on a hope and a dashboard. Ship the smaller version that you can revert in one deploy.
+The mistake is skipping a realistic load. Profile under production-like traffic, change the biggest item, and measure again.
+
+## When profiling isn't the first step
+
+If you have no slow-query log and the API is actually waiting on a lock, a CPU profile won't help. Don't spend 200 ms of curiosity profiling a service whose dashboard is green, either. Profile when users feel the slowness and you can reproduce it. And if a staging run at production-like volume doesn't reproduce the benefit, ship a smaller change you can revert in one deploy.

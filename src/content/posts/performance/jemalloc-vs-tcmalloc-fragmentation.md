@@ -18,11 +18,23 @@ sources:
     url: "https://github.com/google/tcmalloc"
 ---
 
-glibc `malloc` is fine until a long-running C++/Rust service's RSS grows without a matching live-set. **Fragmentation**: free lists that cannot satisfy the next size class, arenas that never give pages back, and contention on a global lock. **jemalloc** (Facebook/Meta lineage, used by FreeBSD and many runtimes) and **tcmalloc** (Google) are thread-caching allocators with size classes, per-thread caches, and explicit tunables for decay (returning memory to the OS).
+glibc's built-in `malloc` is fine until a long-running C++ or Rust service's memory use (RSS) keeps growing while the amount of data it actually holds doesn't. That gap is usually **fragmentation**:
+
+- free lists that can't satisfy the next size requested;
+- memory arenas that never give pages back to the operating system;
+- threads fighting over one global lock.
+
+Think of a car park full of awkward gaps: plenty of empty space in total, but nowhere to park a bus.
+
+**jemalloc**, from the FreeBSD and Facebook/Meta lineage and used by many runtimes, and **tcmalloc**, from Google, are allocators built to handle this better. They use fixed size classes, per-thread caches, and settings for **decay**, meaning how quickly unused memory goes back to the OS.
 
 ## Arenas and caches
 
-Both keep **thread-local caches** to avoid locking on every `free`. jemalloc's arenas scale with threads; too many arenas can waste memory, too few can contend. `MALLOC_CONF=background_thread:true,dirty_decay_ms:…` (jemalloc) controls how fast dirty pages return. tcmalloc has similar knobs (`TCMALLOC_*`, per-CPU caches in newer versions). A spike in allocation rate without decay looks like a leak in Grafana.
+Both keep **thread-local caches**, so most `free` calls don't need a lock.
+
+jemalloc's **arenas** scale with the number of threads. Too many arenas waste memory; too few cause contention. A setting like `MALLOC_CONF=background_thread:true,dirty_decay_ms:…` controls how fast dirty pages are returned. tcmalloc has similar settings (`TCMALLOC_*`, and per-CPU caches in newer versions).
+
+A spike in allocation without decay looks just like a memory leak on a Grafana chart.
 
 ```text
 size classes: 8, 16, 32, ... 
@@ -30,16 +42,25 @@ thread cache → arena → mmap pages
 decay: madvise(DONTNEED) over time
 ```
 
-Java people: the JVM uses its own heap; this article is for native heaps (Envoy, Redis, Python extensions, JNI). Mixing jemalloc under a JVM can still help **native** allocations (direct buffers, zlib) if you `LD_PRELOAD` carefully: measure, don't cargo-cult.
+A note for Java developers: the JVM manages its own heap, so this is about **native** memory, in things like Envoy, Redis and Python extensions, or code called through JNI. Putting jemalloc under a JVM can still help native allocations like direct buffers and zlib, if you `LD_PRELOAD` it carefully. Measure; don't cargo-cult it.
 
 ## How to choose
 
-Profile with allocator stats (`malloc_stats_print`, tcmalloc pprof). If fragmentation ratio (RSS / live) is high after a load spike, try jemalloc with more aggressive decay, or tcmalloc, on a canary. If the live set actually grew, you have a leak; allocators will not save you. glibc has improved; on some distros the gap is smaller than a 2015 blog post.
+Look at the allocator's own statistics: `malloc_stats_print` for jemalloc, or tcmalloc's pprof output.
 
-Huge pages, `MADV_HUGEPAGE`, and container memory limits interact: the allocator can hold dirty pages that the OOM killer counts. Set decay when you run on tight cgroups.
+- **If the ratio of RSS to live data stays high after a load spike,** that's fragmentation. Try jemalloc with more aggressive decay, or tcmalloc, on a single canary instance.
+- **If the live data itself grew,** you have a real leak, and no allocator will save you.
 
-## Process
+glibc has also improved, and on some distributions the gap is smaller than a blog post from 2015 suggests.
 
-`LD_PRELOAD` in one replica, same workload, compare RSS and latency. Watch for crashes from mixed allocators (`free` from the wrong library). Build against one allocator in the image rather than hoping preload order.
+Huge pages, `MADV_HUGEPAGE` and container memory limits all interact. An allocator holding on to dirty pages can push a container over its limit, because the OOM killer counts them. Set decay when you run inside tight cgroup limits.
 
-Read jemalloc's tuning guide and tcmalloc's design README. Then dump stats from production before you rewrite a cache. Fragmentation is a graph of RSS versus live bytes. If you never plotted live bytes, you are guessing.
+## How to test it
+
+1. Use `LD_PRELOAD` in **one** replica, under the same workload as the others.
+2. Compare RSS and latency.
+3. Watch for crashes caused by mixed allocators, such as memory freed by a different library than the one that allocated it.
+
+For the real rollout, build your image against one allocator, rather than relying on preload order.
+
+Read jemalloc's tuning guide and tcmalloc's design README. Then pull allocator stats from production before you rewrite any cache. Fragmentation shows up as a gap between RSS and live bytes. If you've never plotted live bytes, you're guessing.

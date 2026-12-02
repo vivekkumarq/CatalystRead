@@ -20,7 +20,11 @@ sources:
     url: "https://ieeexplore.ieee.org/document/954642"
 ---
 
-Google's "The Tail at Scale" (Dean and Barroso, CACM 2013) is the paper behind hedged requests and "why is p99 20× p50." Large fan-out RPCs turn a 1% slow backend into a high chance the **parent** is slow: `1 - 0.99^n` grows fast. Microslowdowns come from GC, compaction, packet loss, noisy neighbors, and queueing, not from a single bad algorithm. The average hides it. Users feel the parent wait.
+Google's paper "The Tail at Scale" (Jeffrey Dean and Luiz Barroso, CACM 2013) is the source of **hedged requests**, and of the answer to "why is our p99 twenty times our p50?".
+
+The key idea: when one request fans out to many backend calls, a backend that's slow only 1% of the time makes the **parent** request slow far more often. With `n` backends, the chance that at least one is slow is `1 - 0.99^n`, and that grows fast.
+
+These small slowdowns come from garbage collection, compaction, packet loss, noisy neighbours and queueing, not from one bad algorithm. The average hides them. Users feel the parent request waiting.
 
 ```flow
 {
@@ -88,9 +92,14 @@ Google's "The Tail at Scale" (Dean and Barroso, CACM 2013) is the paper behind h
 }
 ```
 
-## Variability is the workload
+## Variability is part of the workload
 
-Even identical machines deliver a long tail. Waiting on **all** of 50 leaf services inherits the worst leaf. Waiting on the **first** of two replicas (hedged request) cuts that if replicas are independent. Dean and Barroso describe **hedged requests**: send a duplicate after a short delay if the first has not returned, cancel the loser. **Tied requests** send two at once with a cancellation protocol so the slower can stop work.
+Even identical machines have a long tail of slow responses. If you wait for **all** of 50 backend services, you inherit the slowest one. If you wait for the **first** of two replicas to answer, you cut that, as long as the replicas slow down independently.
+
+Dean and Barroso describe two techniques:
+
+- **Hedged requests:** if the first request hasn't returned after a short delay, send a duplicate to another replica, use whichever answers first, and cancel the other.
+- **Tied requests:** send two at once, with a cancellation protocol so the slower one can stop working as soon as the other starts.
 
 ```text
 parent fans out to 50 leaves
@@ -98,16 +107,24 @@ P(parent slow) ≈ 1 − (1 − P(leaf slow))^50
 hedge: second request after p95 wait of the first
 ```
 
-Cost: extra load. If everyone hedges immediately, you double traffic and make the tail worse. Hedge after a delay calibrated to the true p95, only on the critical path, with idempotent RPCs. Idempotency is not optional; a double charge is not a latency win.
+The cost is extra load. If every client hedges immediately, you double your traffic and make the tail **worse**. So:
 
-## What else the paper wants you to do
+- hedge only after a delay matched to the real p95;
+- hedge only on the critical path;
+- hedge only requests that are safe to repeat.
 
-Break big requests into parallel smaller ones **only** if you also manage the tail. Use latency-aware load balancing (choose the replica with shorter queue, two random choices). Isolate mice and elephants so a huge scan does not sit in front of an interactive RPC. Keep queues short; a long server queue is a tail factory.
+That last point isn't optional. Charging someone twice is not a latency improvement.
 
-Canary and "brownout" degraded modes: drop optional fan-out under load. That is product, not only infra.
+## What else the paper recommends
 
-## Translation to 2026 stacks
+- **Split big requests into smaller parallel ones,** but only if you're also managing the tail.
+- **Use latency-aware load balancing:** send work to the replica with the shorter queue, or pick two at random and choose the less busy.
+- **Separate small and huge requests,** so a big scan doesn't sit in front of an interactive request.
+- **Keep queues short.** A long server queue is a tail factory.
+- **Degrade gracefully under load,** by dropping optional fan-out calls. That's a product decision, not just an infrastructure one.
 
-gRPC retries with backoff are not hedges. Hedging is **parallel** speculative issue. Service meshes sometimes offer it; measure amplification. Databases: hedged reads against replicas need read-your-writes care.
+## In today's stacks
 
-Read the CACM paper's figures on fan-out. Then plot p50/p99 on a parent endpoint and disable one extra retry that was firing immediately. If p99 falls and CPU falls, you were DDoSing yourself in the name of reliability. The tail is a queueing problem with a cancellation protocol, not a bigger instance type.
+gRPC retries with backoff are **not** hedging. Hedging means sending a speculative duplicate **in parallel**. Some service meshes offer it; measure how much extra traffic it creates. Hedged database reads against replicas need care if users must see their own writes.
+
+Read the paper's figures on fan-out. Then plot p50 and p99 for one parent endpoint, and switch off a retry that was firing immediately. If both p99 and CPU drop, you were DDoSing yourself in the name of reliability. The tail is a queueing problem with a cancellation protocol, not a reason to buy a bigger instance.

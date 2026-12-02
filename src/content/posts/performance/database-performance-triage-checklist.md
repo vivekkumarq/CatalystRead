@@ -12,11 +12,15 @@ tags:
   - Troubleshooting
 ---
 
-Database performance incidents have a specific shape that's different from most other production problems: the fix, once you find the cause, is usually small (an index, a query rewrite, a connection pool setting) but the diagnosis can eat hours if you approach it by guessing instead of by process. A triage sequence that checks the highest-probability, lowest-effort causes first saves those hours.
+Database performance incidents have a particular shape. Once you find the cause, the fix is usually small: an index, a rewritten query, a connection pool setting. But finding it can eat hours if you guess instead of following a process.
 
-## First, rule out that it's actually the database
+A triage order that checks the most likely, cheapest causes first saves those hours. It's like a doctor checking temperature and blood pressure before ordering an MRI.
 
-Before touching the database at all, confirm the slowness is actually there and not somewhere upstream. Application-level connection pool exhaustion produces symptoms that look exactly like a slow database (requests queuing, timeouts) while the database itself sits nearly idle, because every query that does get through runs fine; the wait is entirely for a free connection.
+## Step 1: make sure it's actually the database
+
+Before touching the database, confirm the slowness really is there and not further up.
+
+**Connection pool exhaustion** in the application looks exactly like a slow database: requests queue and time out. But the database itself sits nearly idle, because every query that does get through runs fine. The waiting is all for a free connection.
 
 ```sql
 -- Postgres: are queries actually running slow, or just queued?
@@ -26,11 +30,11 @@ WHERE state != 'idle'
 ORDER BY duration DESC;
 ```
 
-If `pg_stat_activity` (or your database's equivalent) shows mostly idle connections and low actual query duration while your application reports timeouts, the problem is very likely pool size or a leaked connection, not the database engine itself.
+If `pg_stat_activity`, or your database's equivalent, shows mostly idle connections and short query times while the app reports timeouts, the problem is almost certainly pool size or a leaked connection, not the database.
 
-## Second, find what's actually running slow
+## Step 2: find what's actually slow
 
-Once you've confirmed real queries are taking real time, identify which ones. Most databases expose this directly rather than requiring you to guess from application logs.
+Once you know real queries are taking real time, find out which ones. Most databases tell you directly, so you don't have to guess from application logs.
 
 ```sql
 -- Postgres, with pg_stat_statements enabled
@@ -40,28 +44,38 @@ ORDER BY total_exec_time DESC
 LIMIT 20;
 ```
 
-Sort by total time, not mean time, first. A query that runs in 5ms but fires ten thousand times a minute is often a bigger contributor to overall load than a query that takes 500ms but runs once an hour. The 5ms-times-ten-thousand query is also frequently the easier fix, since it's often an N+1 pattern rather than a fundamentally hard query.
+Sort by **total** time first, not average time. A query that takes 5 ms but runs ten thousand times a minute often adds more load than one that takes 500 ms but runs once an hour. The frequent, fast query is also often the easier fix, since it's usually an N+1 pattern rather than a genuinely hard query.
 
-## Third, check for the usual structural causes
+## Step 3: check the usual structural causes
 
-With a specific slow query identified, run it through `EXPLAIN ANALYZE` and look for the patterns that account for most real-world slow queries: a sequential scan on a large table where an index should be doing the filtering, a join order the planner chose poorly because table statistics are stale, or a query that's technically indexed but on the wrong combination of columns for how it actually filters and sorts.
+Take the slow query and run it through `EXPLAIN ANALYZE`. Look for the patterns behind most real slow queries:
 
-Stale statistics are worth checking specifically because they're invisible in the query itself. The query and its indexes can be identical to yesterday, when it ran fine, and slow today purely because the planner's row estimates drifted after a large data change. Running `ANALYZE` (or your database's equivalent) is a cheap first thing to try before rewriting anything.
+- a full scan of a large table where an index should do the filtering;
+- a poor join order, chosen because the planner's statistics are out of date;
+- an index that exists but is on the wrong combination of columns for how the query filters and sorts.
 
-## Fourth, look one level below the query
+**Stale statistics** are worth checking specifically, because they're invisible in the query itself. The query and its indexes can be identical to yesterday, when it ran fine, and today it's slow purely because the planner's row estimates drifted after a big data change. Running `ANALYZE`, or your database's equivalent, is a cheap first thing to try before rewriting anything.
 
-If individual queries look reasonable in isolation but the database is still under load, check for lock contention (a long-running transaction holding a lock that queues up everything behind it) and check resource saturation directly: CPU, disk I/O, and cache hit ratio. A low buffer cache hit ratio means the database is going to disk for data that should be served from memory, which shows up as uniformly slower queries across the board rather than one obviously bad one, and often points to either insufficient memory allocation or a working set that's grown past what was provisioned.
+## Step 4: look below the query
 
-## Keep the sequence, not just the checklist
+If individual queries look fine but the database is still under strain, check two more things.
 
-The value of this order is that each step is cheaper to check than the next and rules out a distinct, common cause. Jumping straight to "let's add an index" skips the possibility that the database was never the bottleneck, or that the real problem is a lock held by an unrelated transaction that no amount of indexing would fix. Triage in order, and most incidents resolve at step two or three rather than requiring a deep dive into query planning.
+**Lock contention:** a long-running transaction holding a lock that everything else queues behind.
 
-## A worked failure mode
+**Resource saturation:** CPU, disk I/O and the **cache hit ratio**. A low buffer cache hit ratio means the database keeps reading from disk data it should be serving from memory. That shows up as everything being a bit slower, rather than one obviously bad query. It usually means too little memory was allocated, or the working data set has outgrown what you provisioned.
 
-CPU is high; someone adds a replica before checking `pg_stat_activity` and finds a missing index and a transaction idle for an hour. A cache is added in front of a 4-row table. The checklist was skipped: locks, sequential scans, bloat, chatty ORM, then hardware. The failure is scaling out a bad query. Explain the top consumers, fix the statement, then talk about boxes.
+## Keep the order, not just the list
 
-## When this is the wrong tool
+The value is in the **order**. Each step is cheaper than the next and rules out a common cause.
 
-A performance checklist is the wrong tool if the site is down because of a full disk. Do not tune Postgres to hide an N+1 you can see in logs. Checklists are for systematic triage, not a substitute for EXPLAIN on the actual query.
+Jumping straight to "let's add an index" skips the possibility that the database was never the bottleneck, or that a lock held by some unrelated transaction is the real problem, which no index would fix. Follow the steps in order, and most incidents are solved at step two or three without a deep dive into query planning.
 
-A worked anti-pattern: the team ships the architecture, then staffs it like a toy. "Database Performance Triage Checklist" needs boring operations: backups, timeouts, ownership, and a budget for the tax the idea always charges (compaction, replay, dual writes, extra latency, extra types). Unstaffed taxes come due at 2am. Put the tax in the design doc's cost section. If leadership wants the benefit without the tax, the honest answer is a smaller idea, not a heroic on-call rotation.
+## A real way this goes wrong
+
+CPU is high, so someone adds a read replica. Only later does anyone check `pg_stat_activity` and find a missing index and a transaction that's been sitting idle for an hour. Elsewhere, a cache gets added in front of a 4-row table. The checklist was skipped: locks, full scans, bloat, a chatty ORM, and only then hardware.
+
+The mistake is scaling out a bad query. Explain the biggest consumers, fix the statement, and only then talk about bigger machines.
+
+## When a checklist isn't the tool
+
+If the site is down because the disk is full, skip the checklist and free some space. Don't tune Postgres to hide an N+1 you can already see in the logs. A checklist is for systematic triage. It doesn't replace running `EXPLAIN` on the actual query.

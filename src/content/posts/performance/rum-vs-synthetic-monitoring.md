@@ -12,63 +12,78 @@ tags:
   - SLOs
 ---
 
-Synthetic monitoring hits your URLs from a datacenter on a schedule. Real-user monitoring (RUM) records timings from browsers and apps that already showed up. They disagree constantly, and that is useful if you know why. They become a war if a VP picks the prettier graph.
+There are two ways to measure how fast and available your site is:
 
-## Synthetics are a unit test for "is it up from here"
+- **Synthetic monitoring** visits your URLs from a data centre on a schedule, like a mystery shopper.
+- **Real-user monitoring** (RUM) records timings from the actual browsers and apps of people who visited.
 
-A probe in Virginia fetching `/health` or rendering `/checkout` every minute will notice a certificate expiry, a DNS miss, and a region that is empty of customers at 3am. It will not notice that Android Chrome on a slow radio in another country cannot complete LCP. Probes also tend to have warm caches, corporate networks, and no ad blockers. The opposite of a first-time user.
+They disagree all the time. That's useful, if you understand why. It turns into a war if a VP just picks the prettier graph.
+
+## Synthetics: "is it up, from here?"
+
+A probe in Virginia fetching `/health`, or rendering `/checkout`, every minute will catch an expired certificate, a DNS failure, or a region that's empty of customers at 3 a.m.
+
+It won't notice that Android Chrome on a slow mobile connection in another country can't finish loading the main content. Probes also tend to have warm caches, fast corporate networks and no ad blockers: the opposite of a first-time user.
 
 Use synthetics for:
 
-- Availability SLOs with a clear locator (HTTP 200 from this POP)
-- Multi-step journeys you own (login → search → pdp) with test accounts
-- Regression gates in CI against a lab device
+- availability SLOs with a clear location ("HTTP 200 from this edge");
+- multi-step journeys you control, like login, search, then product page, using test accounts;
+- regression checks in CI on a lab device.
 
-## RUM is a survey, not a census
+## RUM: a survey, not a census
 
-Sampling, consent, ad blockers, and "the app crashed before the beacon" all bias RUM. A 2% sample weighted toward power users will look faster than reality. Field data (CrUX, your own beacons) is still the only way to see INP on real devices.
+RUM data is biased by sampling, consent rules, ad blockers, and apps that crash before they can send their timing beacon. A 2% sample tilted towards power users will look faster than reality. Still, field data, from Chrome's CrUX dataset or your own beacons, is the only way to see how responsive your site is (INP) on real devices.
 
 Use RUM for:
 
-- Percentiles by geography, device class, URL pattern
-- Correlating a release with a field regression
-- Finding the page that is actually slow, not the one in the synthetic script
+- percentiles by country, device type and URL pattern;
+- linking a release to a slowdown in the field;
+- finding the page that's actually slow, not the one your synthetic script happens to test.
 
 ## One SLO, two signals
 
-A reasonable pattern: availability from synthetics (you need a pager when *nobody* can buy), latency from RUM p75/p95 with a device filter that matches the business (maybe exclude internal office IPs). When they diverge, write the sentence: "synthetics still pass because Virginia is fine; RUM p75 LCP moved 400ms in APAC after we shipped a 2MB hero image." That sentence is the monitoring system working.
+A sensible pattern:
 
-Do not average RUM with synthetics into one number. You will hide both stories.
+- **Availability** comes from synthetics. You need a page when **nobody** can buy anything.
+- **Latency** comes from RUM: the p75 or p95, filtered to the devices that matter to the business, perhaps excluding your own office IPs.
 
-If budget allows only one, start with synthetics for a mostly-empty product (no users yet) and add RUM the week you have enough traffic to not overfit a handful of sessions. If you already have traffic, RUM first, synthetics as the night watch.
+When the two disagree, write the explanation as a sentence: "Synthetics still pass because Virginia is fine, but RUM p75 LCP in Asia-Pacific got 400 ms worse after we shipped a 2 MB hero image." That sentence is your monitoring working as intended.
+
+Never average RUM and synthetics into one number. You'll hide both stories.
+
+If you can only afford one: for a product with almost no users yet, start with synthetics, and add RUM once you have enough traffic not to over-read a handful of sessions. If you already have traffic, start with RUM and keep synthetics as the night watch.
 
 ## A worked example
 
-Checkout SLO: 99.9% of synthetic journeys in two regions complete in under 8s, paged to on-call. Product SLO: RUM p75 LCP on `/checkout` for mobile, excluding staff IPs, stays under 2.5s, reviewed weekly. A release ships a new font. Synthetics in Virginia stay green (cached POP, broadband). RUM p75 LCP on mobile in Brazil moves 600ms. You revert the font, not the health check.
+- **Checkout availability SLO:** 99.9% of synthetic checkout journeys, run from two regions, finish in under 8 seconds. Failures page on-call.
+- **Product SLO:** RUM p75 Largest Contentful Paint on `/checkout`, mobile only, excluding staff IPs, stays under 2.5 seconds. It's reviewed weekly.
 
-Instrument synthetics with the same URL templates as users, including query params that change cache keys. A probe that always hits `/` will not see a broken `/checkout?step=2`.
+A release ships a new font. Synthetics in Virginia stay green, on a cached edge with broadband. RUM p75 LCP on mobile in Brazil gets 600 ms worse. You revert the font, not the health check.
 
-## Failure modes
+Make synthetics use the same URL patterns as real users, including query parameters that change cache keys. A probe that only ever hits `/` will never see a broken `/checkout?step=2`.
 
-Consent banners that block RUM until click under-count the slowest first-timers. Synthetics using production logins that share one cart create inventory fights. Averaging desktop and mobile RUM hides a mobile regression. CrUX lags days; using it as a ship gate for a same-day hotfix is too slow. Double-counting SPA route changes as new pageviews inflates "visits" and can make duration metrics look better.
+## Common mistakes
 
-Ad blockers drop beacons from the users who also have the most extensions slowing the page: optimistic bias.
+- **Consent banners** that block RUM until a click, so the slowest first-time visitors are under-counted.
+- **Synthetics sharing one production login** and one cart, so they fight over stock.
+- **Averaging desktop and mobile RUM,** which hides a mobile regression.
+- **Using CrUX as a release gate** for a same-day hotfix. It lags by days.
+- **Counting single-page-app route changes as new page views,** which inflates visits and makes durations look better.
+- **Ignoring ad-blocker bias.** Blockers drop beacons from exactly the users who also have the most extensions slowing their pages, so the data looks optimistic.
+- **A single-region broadband synthetic,** green while RUM shows mobile pain.
+- **Chasing RUM outliers** from webviews you don't even support.
+- **A synthetic script that never logs in,** so it never tests the paid path.
 
-## When this is the wrong tool
+## When each is the wrong tool
 
-Synthetics cannot tell you whether the new recommendation carousel is janky on a mid-range Android. RUM cannot page you when a region has zero traffic and a cert expired. Neither replaces tracing for a slow API behind a fast paint. If you have no users, do not buy an enterprise RUM suite; a few synthetics and lab Lighthouse in CI are enough. If you already have dense tracing and CrUX, a third vendor duplicating INP may only add dashboards.
+Synthetics can't tell you whether the new recommendation carousel stutters on a mid-range Android. RUM can't page you when a region has zero traffic and a certificate expired. Neither replaces tracing for a slow API hidden behind a fast first paint.
 
-## Review checklist
+If you have no users yet, don't buy an enterprise RUM suite; a few synthetics plus Lighthouse in CI are enough. If you already have good tracing and CrUX, a third vendor measuring INP again may just add dashboards. And if you can't collect beacons without personal data, RUM isn't an option yet. Use both, each for the questions it can actually answer.
 
-- Availability pages from synthetics; field latency from RUM, not one blended number.
-- Sample rate, consent, and bot filters are documented for RUM percentiles.
-- Synthetic journeys use test accounts and a locator that matches the SLO.
-- Divergences get a written sentence (region, device, release), not a chart war.
+## Checklist
 
-## A worked failure mode
-
-Synthetics from one region on broadband are green while RUM shows mobile INP pain. A team chases RUM outliers from webviews they do not support. Budget is spent on a synthetic script that never logs in. The failure is one clock. Synthetics catch origin and deploy breaks; RUM catches real devices. Slice RUM by geography and app version, and keep a synthetic of the paid path.
-
-RUM is the wrong tool if you cannot ingest PII-safe beacons. Synthetics are the wrong only signal for UX. Use both with questions each can answer.
-
-A second, quieter failure is operational: the idea is copied from a talk into a path that has no rollback, no owner, and no metric that would show the invariant breaking. For "RUM versus Synthetic Monitoring: Two Clocks for the Same User Promise", that usually means a Friday deploy with production as the first realistic test. Write down the user-visible symptom, the invariant, and the revert before you scale the pattern. If revert is a data rewrite, you do not have a revert. You have a project. Practice the failure in staging with production-sized data at least once, or you will practice it on customers.
+- Availability pages come from synthetics, and field latency from RUM, never one blended number.
+- RUM's sample rate, consent handling and bot filtering are documented.
+- Synthetic journeys use test accounts, and check what the SLO describes.
+- Disagreements get a written sentence (region, device, release), not a chart war.
