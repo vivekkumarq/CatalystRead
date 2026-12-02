@@ -19,29 +19,92 @@ sources:
     url: "https://support.zoom.com/hc/en/article?id=zm_kb&sysparm_article=KB0060088"
 ---
 
-For years, "Zoom is encrypted" and "Zoom cannot see your video" were not the same sentence. Transport encryption to Zoom's servers is real and necessary. It still leaves a world where the meeting infrastructure can access plaintext media if it must mix, record, or transcribe in the cloud. After a very public period of scrutiny, Zoom shipped an end-to-end encryption mode for meetings where the keys that protect audio and video are generated and distributed among participants, not retained as a standing capability of the mixer. That is a product trade-off disguised as a checkbox: some cloud features cannot exist if the cloud cannot read the stream.
+For years, "**Zoom is encrypted**" and "**Zoom can't see your video**" **weren't the same sentence**.
+
+**Transport encryption** to Zoom's servers is **real and necessary**.
+
+But it still leaves a world where the meeting infrastructure **can access plaintext media**, if it must:
+
+- **mix** streams,
+- **record**,
+- **transcribe** in the cloud.
+
+After a very public period of **scrutiny**, Zoom shipped an **end-to-end encryption (E2EE)** mode for meetings.
+
+In it, the keys protecting audio and video are **generated and shared among participants**, **not** kept as a standing capability of the server.
+
+**That's a product trade-off disguised as a checkbox.** Some cloud features **can't exist** if the cloud **can't read the stream**.
 
 ## Who generates the key
 
-In Zoom's E2EE design, a meeting leader's client plays a central role in key generation. Participants receive the meeting key through a path that is not "the server invents it and hands it to everyone." Clients can display a security code so humans can compare that they have the same key, which is an old Signal-style idea applied to a many-party meeting. The server still authenticates users and routes ciphertext. It should not be able to decrypt RTP just by being on the path.
+**The leader generates it.** In Zoom's E2EE design, the **meeting leader's client** plays a **central role** in **generating the key**.
 
-Group meetings make this messier than a two-party chat. People join late, leave, and rejoin. A new participant needs the current key. A departed participant should not keep decrypting forever, which implies rotation. Rotation mid-meeting is a latency and glitch problem: everyone must switch keys without a drop that users will blame on Wi-Fi. Leader crash is a leadership election problem wearing a padlock.
+Participants receive the meeting key through a path that **isn't** "the server invents it and hands it to everyone".
 
-## Features that cannot come along for the ride
+**Comparing security codes.** Clients can show a **security code**, so people can **compare** that they have **the same key**. It's an old **Signal-style** idea, applied to a **many-party** meeting.
 
-Cloud recording, phone dial-in, some live transcription, and join-before-host behaviors collide with E2EE. Zoom's honest engineering move was to disable or alter those features in E2EE meetings rather than pretend a cloud recorder can exist without a key. Enterprises that require recording for compliance cannot flip E2EE and keep the same workflow. That is not a documentation footnote; it is the architecture.
+**What the server still does.**
 
-There is also a trust boundary at the client. E2EE does not save you from a compromised endpoint or from a participant who is allowed in. It saves you from a class of server-side access. Identity of participants still depends on Zoom's account system unless you add your own comparison of security codes.
+- The server still **authenticates users**, and **routes ciphertext**.
+- It **shouldn't** be able to **decrypt the media** just by being **on the path**.
 
-## Failure modes of meeting E2EE
+**Groups make it messier.** Group meetings are messier than a two-person chat. People **join late**, **leave**, and **rejoin**.
 
-The concrete failure is a host who enables E2EE, invites a PSTN user, and discovers the meeting cannot satisfy both constraints. Another is a client that falls back to transport-only encryption on an old version while the UI still says "encrypted," which is how you get a mixed-mode meeting with a false sense of the threat model. Mid-size steal: make the security level visible and block mixed modes, or clearly mark them.
+- A **new** participant needs the **current** key.
+- A **departed** participant **shouldn't keep decrypting forever**. That implies **key rotation**.
 
-Operational gotcha: key display codes that nobody checks are theater. If you are using E2EE because of a real adversary, teach people to compare codes out of band. If you are not, maybe you wanted TLS and access control, not E2EE. Leader key custody on a laptop that sleeps will stall joins; define what happens when the leader is gone. Logging that includes enough metadata to reconstruct attendance is still a privacy surface even when media is opaque. Do not log joining IP plus exact timestamps into an open warehouse and call the meeting E2EE as if that were the whole story. Test recording-disabled behavior with your legal team before a regulated customer enables the flag in a meeting that "always records."
+**Rotation mid-meeting** is a **latency and glitch** problem. Everyone must **switch keys** without a **drop** users will **blame on Wi-Fi**.
 
-## What you can borrow
+**A leader crash** is a **leadership election problem, wearing a padlock**.
 
-- Separate "encrypted in transit to our servers" from "servers cannot decrypt," and name them differently in the product.
-- Disable cloud features that require plaintext instead of smuggling a server key into "E2EE."
-- Rotate group keys on membership change, and design the glitch, not just the cryptography.
-- Surface a comparable security code; without it, users cannot detect a mediator.
+## Features that can't come along
+
+Some features **collide** with E2EE:
+
+- **cloud recording**,
+- **phone dial-in**,
+- some **live transcription**,
+- **join-before-host**.
+
+Zoom's **honest** engineering move was to **disable or change** those features in E2EE meetings, instead of **pretending** a cloud recorder can work **without a key**.
+
+**Enterprises** that require **recording for compliance** **can't** turn on E2EE and keep the **same workflow**. That's **not a documentation footnote**. **It's the architecture.**
+
+**A trust boundary at the client.** There's also a **trust boundary at the client**. E2EE **doesn't** save you from:
+
+- a **compromised endpoint**,
+- a participant who is **allowed in**.
+
+It saves you from **one class** of **server-side access**.
+
+**Participant identity** still depends on **Zoom's account system**, unless you **compare security codes** yourself.
+
+## How meeting end-to-end encryption goes wrong
+
+**Conflicting requirements.** A host **enables E2EE**, **invites a phone dial-in user**, and discovers the meeting **can't satisfy both**.
+
+**Silent downgrade.** A client that **falls back to transport-only encryption** on an **old version**, while the UI **still says "encrypted"**.
+
+That's how you get a **mixed-mode** meeting, with a **false sense** of the threat model.
+
+A mid-size version: make the **security level visible**, and **block mixed modes**, or **clearly mark** them.
+
+**Codes nobody checks.** **Security codes nobody checks are theatre.**
+
+- If you use E2EE because of a **real adversary**, **teach people** to compare codes **out of band**.
+- If you **don't** have one, maybe you wanted **TLS and access control**, not E2EE.
+
+**Leader on a sleeping laptop.** **Leader key custody** on a laptop that **sleeps** will **stall joins**. **Define what happens** when the leader is gone.
+
+**Metadata still leaks.** **Logs** with enough **metadata to reconstruct attendance** are still a **privacy surface**, even when the media is opaque.
+
+**Don't** log **joining IP plus exact timestamps** into an open warehouse, and call the meeting E2EE as if that were the whole story.
+
+**Regulated customers.** **Test recording-disabled behaviour with your legal team**, **before** a regulated customer enables the flag in a meeting that "**always records**".
+
+## What to take away
+
+- Separate "encrypted in transit to our servers" from "our servers can't decrypt", and name them differently in the product.
+- Disable cloud features that need plaintext, instead of smuggling a server key into "E2EE".
+- Rotate group keys when membership changes, and design for the glitch, not just the cryptography.
+- Show a comparable security code. Without it, users can't detect someone in the middle.

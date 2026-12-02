@@ -19,29 +19,90 @@ sources:
     url: "https://developers.zoom.us"
 ---
 
-A Zoom meeting is a distributed media problem wearing a calendar invite. Audio and video cannot wait for a leisurely trip through a generic HTTP CDN. Packets have to meet in a mixing or forwarding node, and the location of that node decides whether the call sounds like a conversation or like a satellite delay. Zoom's public cloud media network is the default answer for millions of meetings. Video Mesh is the enterprise-shaped variant: place Zoom-managed software nodes on the customer's network so intra-office meetings do not hairpin out to the nearest public region and back.
+A Zoom meeting is a **distributed media problem**, wearing a **calendar invite**.
+
+**Audio and video can't wait** for a leisurely trip through a generic HTTP CDN.
+
+Packets have to meet in a **mixing or forwarding node**, and **where that node is** decides whether the call sounds like **a conversation**, or like a **satellite delay**.
+
+- **Zoom's public cloud media network** is the default answer for **millions** of meetings.
+- **Video Mesh** is the **enterprise** variant: Zoom-managed software nodes placed **on the customer's own network**.
+
+So **meetings inside an office** don't **hairpin** out to the nearest public region and back.
 
 ## Mix, forward, and the cost of a hairpin
 
-In a naive design, every client sends media to a cloud mixer, which composites or selects streams and sends them back. That is operationally simple and brutal on WAN when fifty people in one building call each other through a region a continent away. Video Mesh nodes terminate media locally when all (or enough) participants are on the same side of the firewall, and cascade to Zoom's cloud when a remote participant joins. The cascade is the hard part. You have invented a meeting that is partly on-prem and partly in Zoom's backbone, with bandwidth, encryption, and failure domains that are no longer one box.
+**The naive design.**
 
-Routing is not only geography. It is capacity: a node that is CPU-bound on transcoding will ruin a meeting faster than a slightly longer path. Zoom's control plane still decides meeting metadata, authentication, and signaling; Video Mesh is not a private Zoom. It is a media plane optimization with a cloud brain.
+1. Every client sends media to a **cloud mixer**.
+2. The mixer **composites or selects** streams.
+3. It **sends them back**.
+
+That's **operationally simple**, and **brutal on the WAN** when **fifty people in one building** call each other through a region **a continent away**.
+
+**Local media with Video Mesh.** **Video Mesh nodes terminate media locally**, when all (or enough) participants are on the **same side of the firewall**.
+
+When a **remote participant joins**, the local node **cascades** to Zoom's cloud.
+
+**The cascade is the hard part.** You've invented a meeting that's **partly on-prem** and **partly on Zoom's backbone**. Its **bandwidth**, **encryption** and **failure domains** are **no longer one box**.
+
+**Routing is also about capacity.** **Routing isn't only geography.** It's also **capacity**.
+
+A node that's **CPU-bound on transcoding** will ruin a meeting **faster** than a **slightly longer network path**.
+
+**A media plane with a cloud brain.** Zoom's **control plane** still handles **meeting metadata**, **authentication** and **signalling**.
+
+**Video Mesh isn't a private Zoom.** It's a **media-plane optimization**, with a **cloud brain**.
 
 ## Why enterprises buy a media plane
 
-Data residency, WAN cost, and quality are the three pitches, and they conflict. Keeping media on-site can satisfy a policy that video should not leave the building: until a home worker joins and the cascade sends it out anyway. WAN cost drops only if the node is actually used; mis-zoned clients will still go to cloud. Quality improves only if the local node is healthy. A mesh node that is a VM on an overloaded host is a worse mixer than Zoom's region.
+There are three pitches, and they **conflict**:
 
-Client connectivity still includes UDP, TCP fallback, and sometimes proxies. The mesh has to play well with the same NAT reality as the cloud. If the office firewall cannot reach the node on the ports it expects, "we deployed Video Mesh" is a sticker on a rack.
+**Data residency.** Keeping media **on-site** can satisfy a policy that **video shouldn't leave the building**, until a **home worker joins**, and the cascade **sends it out anyway**.
 
-## Failure modes of hybrid media
+**WAN cost.** WAN cost **only drops** if the node is **actually used**. **Mis-zoned** clients will still go to the cloud.
 
-The concrete failure is a cascade that flaps as people join and leave, renegotiating paths mid-sentence. Another is an on-prem node that hits a certificate or time-sync problem and fails open to cloud (policy surprise) or fails closed (meeting dies). Mid-size steal: treat media nodes as production, with capacity headroom, NTP, and a tested overflow to cloud that matches the legal policy you actually have.
+**Quality.** Quality **only improves** if the local node is **healthy**. A mesh node running as a **VM on an overloaded host** is a **worse mixer** than Zoom's region.
 
-Operational gotcha: transcoding on the mesh for mixed codecs and resolutions is a CPU cliff. A single large webinar-style meeting can saturate a node that was sized for huddle rooms. Pin large events to cloud or to dedicated nodes. Split-horizon DNS that sometimes resolves the mesh and sometimes does not will send half the office to cloud and half local, then cascade anyway. The worst of both. Health checks must include media, not only HTTP on the management port. If you run this pattern yourself (a local SFU plus a global SFU), define when a call is allowed to hairpin. Measure round-trip on audio, not on the landing page. Ice and TURN remain; the mesh does not abolish NAT. Document the overflow: a dark node should not black-hole Monday's all-hands.
+**NAT still applies.** **Client connectivity** still involves **UDP**, **TCP fallback**, and sometimes **proxies**.
 
-## What you can borrow
+The mesh has to cope with the **same NAT reality** as the cloud. If the office firewall **can't reach the node** on the ports it expects, "**we deployed Video Mesh**" is just **a sticker on a rack**.
 
-- Put the media plane near participants when they share a LAN; keep signaling and identity in the control plane you can actually staff.
-- Treat overflow to a global fabric as a designed path, with policy that matches reality (remote users exist).
-- Size mixers for transcode cliffs, not for average huddle rooms.
-- Monitor path RTT and cascade rate; a mesh that always cascades is only a new failure domain.
+## How hybrid media routing goes wrong
+
+**Flapping cascades.** A **cascade that flaps** as people join and leave, **renegotiating paths mid-sentence**.
+
+**Certificate and clock failures.** An **on-prem node** with a **certificate** or **time-sync** problem that either:
+
+- **fails open** to the cloud (a **policy surprise**), or
+- **fails closed** (the **meeting dies**).
+
+A mid-size version: treat media nodes as **production**, with:
+
+- **capacity headroom**,
+- **NTP**,
+- a **tested overflow to the cloud** that matches the **legal policy you actually have**.
+
+**Transcoding cliffs.** **Transcoding on the mesh** for **mixed codecs and resolutions** is a **CPU cliff**.
+
+A single **large webinar-style meeting** can saturate a node **sized for huddle rooms**. **Pin large events** to the cloud, or to **dedicated nodes**.
+
+**Split-horizon DNS.** **Split-horizon DNS** that **sometimes** resolves the mesh and **sometimes doesn't** sends **half the office to the cloud** and **half local**, then **cascades anyway**. **The worst of both.**
+
+**Health checks that skip media.** **Health checks must include media**, not just **HTTP on the management port**.
+
+**Building it yourself.** If you run this pattern **yourself** (a **local SFU** plus a **global SFU**):
+
+- **define when a call may hairpin**,
+- **measure round-trip time on audio**, not on the landing page.
+
+**ICE and TURN** remain. **The mesh doesn't abolish NAT.**
+
+**Document the overflow.** **Document the overflow.** A **dark node** shouldn't **black-hole Monday's all-hands**.
+
+## What to take away
+
+- Put the media plane near participants when they share a LAN. Keep signalling and identity in a control plane you can actually staff.
+- Treat overflow to a global network as a designed path, with a policy that matches reality (remote users exist).
+- Size mixers for transcoding cliffs, not for average huddle rooms.
+- Monitor path round-trip time and cascade rate. A mesh that always cascades is just a new failure domain.
