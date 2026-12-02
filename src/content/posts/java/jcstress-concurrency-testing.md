@@ -18,11 +18,21 @@ sources:
     url: "https://github.com/openjdk/jdk/tree/master/test/jdk/org/openjdk/jcstress"
 ---
 
-JUnit on a quiet laptop will not show you a stale `config` reference. The bug happens when two cores, a JIT, and a thousand iterations line up. **jcstress** (the OpenJDK concurrency stress harness) is built for that: you declare actor methods, a state object, and an arbiter that records which outcomes occurred. The harness runs huge iteration counts, varies compilation, and prints a histogram. Acceptable outcomes are annotated; forbidden ones fail the test.
+JUnit on a quiet laptop won't show you a stale `config` reference. That bug only happens when two CPU cores, the JIT and a thousand iterations line up just so.
+
+**jcstress**, the OpenJDK concurrency stress harness, is built for exactly that. You declare:
+
+- **actor** methods, which run at the same time on different threads;
+- a **state** object they share;
+- a **result** that records what each actor saw.
+
+The harness runs a huge number of iterations, varies how the code is compiled, and prints a histogram of the outcomes it saw. You mark which outcomes are acceptable, and any forbidden outcome fails the test.
 
 ## A litmus test, not a business test
 
-You are not testing the checkout service. You are testing a **publication protocol**. Typical case: thread 1 writes fields then publishes a reference; thread 2 reads the reference then reads fields. Under the JMM, without a happens-before edge, `(ref != null && field == 0)` can appear. jcstress will try to make it appear.
+You're not testing the checkout service. You're testing a **publication protocol**: how one thread hands data safely to another.
+
+A typical case: thread 1 writes some fields, then publishes a reference. Thread 2 reads the reference, then reads the fields. Under the Java Memory Model, without a happens-before edge between them, thread 2 can see `(ref != null && field == 0)`: the reference arrived, but the data didn't. jcstress will try its hardest to make that happen.
 
 ```java
 @JCStressTest
@@ -35,18 +45,28 @@ public class Publish {
 }
 ```
 
-(Your real test uses the jcstress annotations and result classes; the idea is the histogram, not this sketch.)
+(A real test uses jcstress's annotations and result classes properly; the point here is the histogram, not this sketch.)
 
-If you mark `v` volatile, `1, 0` should disappear. That is the whole methodology: **predict outcomes from the JMM, then demand the JVM match**.
+Make `v` volatile, and the `1, 0` outcome should disappear. That's the whole method: **predict the possible outcomes from the memory model, then demand that the JVM matches**.
 
-## How to run it so the result means something
+## Running it so the result means something
 
-Use the jcstress fat jar or the Maven plugin. Run on the CPU you care about (AArch64 and x64 reorder differently). Do not run under a tiny `-Xint` only; you want C2 compiled actors. Interpret `INTERESTING` outcomes as "the harness saw something you should classify." Flaky forbidden outcomes are still bugs.
+- Use the jcstress fat JAR, or the Maven plugin.
+- Run it on the CPU you care about. AArch64 and x64 reorder memory operations differently.
+- Don't run only under `-Xint`. You want the actors compiled by C2, because that's where the reordering happens.
+- Treat `INTERESTING` outcomes as "the harness saw something you should classify".
+- A forbidden outcome that only appears now and then is still a bug.
 
-jcstress is a poor fit for "this servlet should return 200." It is a good fit for custom concurrent queues, object pools, lazy init, and any `Unsafe`/`VarHandle` you were dared to write. If you only use `ConcurrentHashMap` and `synchronized`, you may never need it: until you write a cache with a plain `HashMap` and a boolean flag.
+jcstress is a poor fit for "this servlet should return 200". It's a great fit for custom concurrent queues, object pools, lazy initialisation, and any `Unsafe` or `VarHandle` code you were dared to write.
+
+If you only use `ConcurrentHashMap` and `synchronized`, you may never need it, until the day you write a cache with a plain `HashMap` and a boolean flag.
 
 ## Complementary tools
 
-TLA+ specifies a protocol. jcstress tests the compilation of a Java encoding. JMH measures speed; do not use JMH as a correctness test. Thread sanitizers exist in other ecosystems; on the JVM, jcstress plus code review is the practical pair.
+- **TLA+** lets you specify and check a protocol design.
+- **jcstress** tests how your Java version of it actually compiles and runs.
+- **JMH** measures speed. Don't use it to test correctness.
 
-Read the OpenJDK jcstress README and a few tests under `test/jdk`. Then pick one racy class in your repo and write a forbidden outcome. If you cannot name a forbidden outcome, you do not understand the protocol yet, and a unit test will not either.
+Other ecosystems have thread sanitisers. On the JVM, jcstress plus code review is the practical pair.
+
+Read the OpenJDK jcstress README, and a few of the tests under `test/jdk`. Then pick one racy class in your repo and write down a forbidden outcome. If you can't name a forbidden outcome, you don't understand the protocol yet, and a unit test won't either.

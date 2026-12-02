@@ -12,11 +12,15 @@ tags:
   - Data Structures
 ---
 
-`HashMap` gets treated as a black box that's "just fast," and for the vast majority of code that's a reasonable simplification. But its O(1) average-case performance rests on specific assumptions (a well-distributed hash function, a reasonable load factor, enough initial capacity) and once you understand the actual bucket structure underneath, a surprising number of "HashMap is slow" reports turn out to be one of those assumptions quietly broken.
+`HashMap` gets treated as a black box that's "just fast", and for most code that's a fine simplification.
 
-## Buckets and Hash Spreading
+But its O(1) average speed rests on specific assumptions: a well-spread hash function, a sensible load factor, and enough starting capacity. Once you understand the bucket structure underneath, a surprising number of "HashMap is slow" reports turn out to be one of those assumptions quietly broken.
 
-Internally, `HashMap` is a `Node[]` array (the *table*), where an entry's array index is derived from its key's hash code. `hashCode()` alone isn't used directly — `HashMap` applies a spreading function first, XORing the hash with its own upper 16 bits shifted down, specifically to reduce collisions from hash codes that differ only in their high bits.
+## Buckets and hash spreading
+
+Inside, a `HashMap` is an array of `Node`s, called the **table**. Each entry's position in the array comes from its key's hash code. It's like a wall of numbered pigeonholes: the hash code tells you which hole to use.
+
+`hashCode()` isn't used directly. `HashMap` first **spreads** it, XOR-ing the hash with its own top 16 bits shifted down. That reduces collisions between hash codes that only differ in their high bits.
 
 ```java
 static final int hash(Object key) {
@@ -25,18 +29,22 @@ static final int hash(Object key) {
 }
 ```
 
-The actual bucket index is `hash & (table.length - 1)` — a bitwise AND instead of a modulo, which is why table length is always a power of two: it makes that mask operation exact and fast. Two keys landing in the same bucket form a collision, resolved by chaining. The bucket becomes a linked list of entries with that same index.
+The bucket index is `hash & (table.length - 1)`, a bitwise AND instead of a modulo. That's why the table length is always a power of two: it makes the mask exact and fast.
 
-## Load Factor and Resizing
+When two keys land in the same bucket, that's a **collision**. It's resolved by **chaining**: the bucket becomes a linked list of all the entries with that index.
 
-`HashMap`'s default constructor uses an initial capacity of 16 and a load factor of 0.75. The table resizes (doubling in size) once the entry count exceeds capacity × load factor. Resizing means rehashing and reinserting every entry into a new, larger table, which is O(n) for that one operation.
+## Load factor and resizing
+
+`HashMap`'s default constructor starts with a capacity of 16 and a **load factor** of 0.75. Once the number of entries passes capacity × load factor, the table doubles in size.
+
+Resizing means re-hashing every entry and inserting it into the new, larger table. That one operation is O(n).
 
 ```java
 Map<String, Order> orders = new HashMap<>();       // resizes multiple times as it grows
 Map<String, Order> ordersSized = new HashMap<>(1024); // sized up front, no resize churn
 ```
 
-If you know roughly how many entries a map will hold, sizing it at construction avoids repeated resize-and-rehash cycles during a hot initialization path. A small thing individually, but a real cost in a loop that builds many maps, or one enormous map, from scratch repeatedly.
+If you know roughly how many entries a map will hold, size it when you create it, and you avoid repeated resize-and-rehash cycles. One resize is a small cost. But it adds up in a loop that builds many maps, or one enormous map, over and over.
 
 | Load factor | Trade-off |
 | --- | --- |
@@ -44,29 +52,31 @@ If you know roughly how many entries a map will hold, sizing it at construction 
 | Default (0.75) | JDK's balance of memory and lookup speed |
 | Higher (e.g., 0.9) | Less memory overhead, more collisions and longer chains |
 
-## Treeification: The JDK 8 Safety Net
+## Treeification: the JDK 8 safety net
 
-Before JDK 8, a bucket with many collisions degraded to an O(n) linked-list scan, and this was an actual, exploitable denial-of-service vector: an attacker who could control keys inserted into a server-side `HashMap` (form field names, HTTP headers) could craft values that all hash to the same bucket, turning every lookup into a linear scan.
+Before JDK 8, a bucket with many collisions turned into an O(n) linked-list scan. That was a real, exploitable denial-of-service attack. If an attacker controlled the keys going into a server-side `HashMap`, like form field names or HTTP headers, they could craft keys that all hash to the same bucket, turning every lookup into a linear scan.
 
-Since JDK 8, a bucket that accumulates 8 or more entries (and the table has at least 64 buckets total) converts from a linked list to a red-black tree, dropping worst-case lookup within that bucket from O(n) to O(log n).
+Since JDK 8, once a bucket holds 8 or more entries (and the table has at least 64 buckets), it converts from a linked list to a **red-black tree**. That cuts the worst-case lookup in that bucket from O(n) to O(log n).
 
 ```java
 // TREEIFY_THRESHOLD = 8 in HashMap's source
 // If a single bucket's chain reaches this length, it becomes a tree node structure
 ```
 
-This treeification requires the key type to be `Comparable`, or falls back to comparing by class name and identity hash as a tiebreaker if not. It's a defensive mechanism, not something application code needs to configure. It exists specifically so a poor hash function, or a hostile one, degrades gracefully instead of catastrophically.
+Treeification works best when keys are `Comparable`. If they aren't, it falls back to comparing class names and identity hashes to break ties. It's a defensive mechanism, not something you configure. It exists so that a poor, or hostile, hash function degrades gracefully instead of catastrophically.
 
-## Why a Bad hashCode Still Hurts
+## Why a bad hashCode still hurts
 
-Even with treeification as a safety net, a hash function that clusters most keys into a handful of buckets (as opposed to one truly malicious key set) still means most lookups traverse a tree instead of hitting a near-empty bucket directly. O(log n) is far better than O(n), but it's still worse than the O(1) a well-distributed hash gives you. This is the practical payoff of a correct, well-distributed `hashCode()`: it's not just about correctness (covered by the `equals`/`hashCode` contract), it's what keeps every bucket close to empty in the first place, which is the entire basis for `HashMap`'s average-case performance claim.
+Even with treeification, a hash function that crowds most keys into a few buckets means most lookups walk a tree, instead of landing in a nearly empty bucket. O(log n) is far better than O(n), but still worse than O(1).
 
-## A worked failure mode
+That's the practical payoff of a correct, well-spread `hashCode()`. It's not only about correctness (that's the `equals`/`hashCode` contract); it keeps every bucket nearly empty in the first place, which is the whole basis of `HashMap`'s speed.
 
-A map is sized with `new HashMap(1_000_000)` thinking that is capacity in items; load factor still resizes. Keys are `URL` objects whose `hashCode` does DNS. Under attack, many keys collide in one bucket (pre-treeification Java) and requests spin. The failure is keys with expensive or hostile hashes and capacity folklore. Use well-distributed immutable keys, size with expected cardinality / load factor, and do not expose maps to untrusted key types.
+## A real way this goes wrong
 
-## When this is the wrong tool
+Someone writes `new HashMap(1_000_000)` thinking it's a capacity in items, but the load factor still triggers a resize. Keys are `URL` objects, whose `hashCode` does a DNS lookup. Under attack, on a pre-treeification JVM, many keys collide in one bucket and requests spin.
 
-HashMap is the wrong tool for concurrent writers (`ConcurrentHashMap` or a lock). It is the wrong cache without eviction. Do not micro-tune treeification. Use it for in-thread dictionaries with decent keys.
+The mistake is keys with expensive or attacker-controlled hashes, plus folklore about capacity. Use immutable keys with well-spread hashes, size the map as expected entries divided by the load factor, and don't let untrusted input pick the key type.
 
-When this pattern is stretched past its assumptions, the first outage looks like a mysterious performance cliff instead of a design limit. "HashMap Internals: Buckets, Treeification, and Resizing" fails that way when traffic mix, data shape, or team skill does not match the blog that sold the approach. Keep a kill switch: feature flag, smaller blast radius, or an older path that still works. Measure the thing the idea claims to improve, not a vanity graph. If you cannot name a workload where you would refuse to use it, you have not finished the design.
+## When it's the wrong tool
+
+`HashMap` is wrong for several threads writing at once; use `ConcurrentHashMap` or a lock. It's not a cache, because it has no eviction. Don't micro-tune treeification. Use it as a single-thread dictionary with sensible keys.

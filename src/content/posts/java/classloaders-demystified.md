@@ -12,17 +12,24 @@ tags:
   - Application Servers
 ---
 
-Most Java developers never think about class loading until something breaks in a way that doesn't make sense: a `ClassCastException` between two instances of what looks like the exact same class, or a `NoClassDefFoundError` for a class that's clearly on the classpath. Both symptoms trace back to the same mechanism, the class loader hierarchy, and understanding it turns these from mysteries into diagnosable problems.
+Most Java developers never think about class loading until something breaks in a way that makes no sense:
 
-## The Delegation Hierarchy
+- a `ClassCastException` between two instances of what looks like the exact same class;
+- a `NoClassDefFoundError` for a class that's clearly on the classpath.
 
-By default, the JVM loads classes through a chain of loaders, each delegating upward before trying to load anything itself:
+Both come from the same mechanism, the **class loader hierarchy**. Once you understand it, these stop being mysteries and become problems you can diagnose.
 
-- **Bootstrap class loader**: loads core JDK classes (`java.lang.*`, etc.), written in native code, has no parent.
-- **Platform class loader**: loads other JDK modules.
-- **Application (system) class loader**: loads classes from your application's classpath.
+## The delegation hierarchy
 
-When your code asks for a class, the application loader first delegates to its parent, which delegates to *its* parent, all the way up to bootstrap. Only if none of the ancestors can find the class does the original loader actually try to load it itself. This parent-first model exists specifically to stop application code from shadowing core JDK classes. You can't accidentally define your own `java.lang.String` and have it used instead of the real one, because bootstrap always gets first refusal.
+By default, the JVM loads classes through a chain of loaders:
+
+- **Bootstrap class loader:** loads core JDK classes like `java.lang.*`. It's written in native code and has no parent.
+- **Platform class loader:** loads the other JDK modules.
+- **Application (system) class loader:** loads classes from your application's classpath.
+
+When your code asks for a class, the application loader first passes the request to its parent, which passes it to **its** parent, all the way up to bootstrap. Only if none of them can find the class does the original loader try to load it itself.
+
+This **parent-first** model stops application code from shadowing core JDK classes. You can't accidentally define your own `java.lang.String` and have it used instead of the real one, because bootstrap always gets first refusal. It's like a request going up the chain of command: head office always gets the first say.
 
 ```java
 public class LoaderInspector {
@@ -33,9 +40,11 @@ public class LoaderInspector {
 }
 ```
 
-## A Class Is Identified by Loader, Not Just Name
+## A class is identified by its loader, not just its name
 
-This is the part that causes real confusion: the JVM's notion of "the same class" is `(fully qualified name, defining class loader)`, not just the name. Two different class loaders can each load `com.example.Widget` from the same or different bytecode, and the JVM treats the results as two entirely unrelated types.
+This is the part that causes real confusion. To the JVM, "the same class" means the same **fully qualified name and the same defining class loader**, not just the same name.
+
+Two different class loaders can each load `com.example.Widget`, from the same bytecode or different bytecode, and the JVM treats the results as two completely unrelated types.
 
 ```java
 Object widgetFromA = loaderA.loadClass("com.example.Widget").getDeclaredConstructor().newInstance();
@@ -46,11 +55,15 @@ Object widgetFromB = loaderB.loadClass("com.example.Widget").getDeclaredConstruc
 Widget w = (Widget) widgetFromA;
 ```
 
-This is exactly what happens in application servers and plugin systems that give each deployed application, or each plugin, its own class loader for isolation. It's a feature (it lets two web applications each bundle a different version of the same library without conflict) but it means passing objects between isolation boundaries needs to go through shared interfaces loaded by a common ancestor loader, never through the isolated implementation classes directly.
+This is exactly what happens in application servers and plugin systems that give each deployed app, or each plugin, its own class loader for isolation.
 
-## Where Leaks Come From
+It's a feature: it lets two web apps each bundle a different version of the same library without clashing. But it means objects passed between isolated parts must go through **shared interfaces**, loaded by a common parent loader, never through the isolated implementation classes directly.
 
-Metaspace, where class metadata lives, is reclaimed only when a class's defining loader becomes unreachable *and* every class it loaded becomes unreachable too. In practice this means: if anything outside a custom class loader's scope still holds a reference to one of its loaded classes. A `ThreadLocal` that was never cleared, a static field in a shared class, a thread that outlives the deployment. The entire class loader, and every class and byte of metadata it loaded, stays pinned in memory.
+## Where leaks come from
+
+Metaspace, where class metadata lives, is only freed when a class's defining loader **and** every class it loaded become unreachable.
+
+In practice: if anything outside a custom class loader still holds a reference to one of its classes, the **entire** loader stays in memory, with every class and byte of metadata it loaded. Common culprits are a `ThreadLocal` that was never cleared, a static field in a shared class, or a thread that outlives the deployment.
 
 | Common leak source | Why it holds the loader alive |
 | --- | --- |
@@ -59,14 +72,16 @@ Metaspace, where class metadata lives, is reclaimed only when a class's defining
 | JDBC drivers registered but not deregistered | `DriverManager`'s static registry holds the driver instance |
 | Static caches in shared/parent-loaded classes | Cache entry references a class from the child loader |
 
-This is the classic "hot redeploy leaks metaspace" problem in application servers: every redeploy creates a new class loader, and if the old one can't be garbage collected because of one of the above, you accumulate loaders (and their entire class graphs) until `OutOfMemoryError: Metaspace`. A heap dump analyzer that can show retained class loaders (Eclipse MAT's "duplicate classes" and leak suspects reports are good starting points) is the fastest way to confirm this diagnosis.
+This is the classic "hot redeploy leaks metaspace" problem in application servers. Every redeploy creates a new class loader. If the old one can't be garbage collected for one of these reasons, loaders, and their whole class graphs, pile up until you get `OutOfMemoryError: Metaspace`.
 
-## A worked failure mode
+A heap dump analyser that shows retained class loaders is the fastest way to confirm this. Eclipse MAT's "duplicate classes" and leak-suspects reports are good starting points.
 
-A plugin is loaded in a child classloader, then cached in a static map in the parent. The plugin JAR is "unloaded" but the class stays alive; file handles leak; a reload gets `LinkageError` for duplicate classes. Another app compares classes with `==` across loaders and fails equality. The failure is ignoring loader identity as part of type identity. Do not stash plugin classes in parent statics, and close loaders only after no instances remain.
+## A real way this goes wrong
 
-## When this is the wrong tool
+A plugin is loaded in a child class loader, then cached in a static map in the parent. The plugin JAR is "unloaded", but its class stays alive. File handles leak, and reloading the plugin throws a `LinkageError` for duplicate classes. Elsewhere, an app compares classes with `==` across loaders, and equality fails.
 
-Deep classloader graphs are the wrong tool for a simple Spring Boot fat jar. OSGi-style systems are overkill for one team. Do not invent a plugin loader if a separate process would isolate better. Learn classloaders to debug `ClassNotFound` and leaks, not to design a new module system on Friday.
+The mistake is forgetting that the loader is part of a type's identity. Don't store plugin classes in the parent's statics, and only close a loader once no instances of its classes remain.
 
-A second, quieter failure is operational: the idea is copied from a talk into a path that has no rollback, no owner, and no metric that would show the invariant breaking. For "ClassLoaders Demystified", that usually means a Friday deploy with production as the first realistic test. Write down the user-visible symptom, the invariant, and the revert before you scale the pattern. If revert is a data rewrite, you do not have a revert. You have a project. Practice the failure in staging with production-sized data at least once, or you will practice it on customers.
+## When you don't need this
+
+Deep class loader graphs are unnecessary for a simple Spring Boot fat JAR, and OSGi-style systems are overkill for one team. If a separate process would isolate things better, don't invent a plugin loader. Learn class loaders to debug `ClassNotFoundException` and leaks, not to design a new module system on a Friday.

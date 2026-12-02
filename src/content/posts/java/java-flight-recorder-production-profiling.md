@@ -18,28 +18,39 @@ sources:
     url: "https://openjdk.org/jeps/328"
 ---
 
-Java Flight Recorder is the JDK's **ring-buffer event recorder**. It is built to stay on in production at low overhead when you choose the right event set. Method sampling, allocation samples, GC pauses, lock contention, I/O, and custom `jdk.jfr.Event` subclasses all land in a `.jfr` file you can open in JDK Mission Control or parse with `jfr print`. Guessing which endpoint is slow is optional once you have a 60-second dump from the bad minute.
+Java Flight Recorder (JFR) is the JDK's built-in event recorder. It keeps recent events in a **ring buffer**, and it's designed to stay switched on in production with little overhead, as long as you choose the right set of events. It works like an aircraft's black box.
 
-This is not a duplicate of "how to use async-profiler." async-profiler shines at wall-clock and allocation flame graphs with a simple agent. JFR shines at **correlated events** (GC + allocation + thread park) with a supported, always-on story.
+It records method samples, allocation samples, GC pauses, lock contention, I/O, and your own custom `jdk.jfr.Event` subclasses, all into a `.jfr` file. You can open that file in JDK Mission Control, or read it with `jfr print`. Once you have a 60-second recording from the bad minute, you no longer have to guess which endpoint is slow.
 
-## Templates are the overhead control
+This isn't a rerun of "how to use async-profiler". async-profiler shines at wall-clock and allocation flame graphs, with a simple agent. JFR shines at **events you can line up against each other**, like GC plus allocation plus parked threads, with a supported, always-on story.
 
-`default` versus `profile` is the first fork. Profile enables more method sampling and allocation events; overhead moves from "usually noise" toward "measurable on a tight latency SLO." Start with default in prod, enable profile for a canary or a timed dump. `jcmd <pid> JFR.start name=on name=prod settings=default` plus `JFR.dump` on incident is a runbook. Disk full from unbounded recordings is an own-goal: use maxage/maxsize.
+## Templates control the overhead
+
+The first choice is between the `default` and `profile` settings:
+
+- **`default`** has overhead that's usually just noise. Start with this in production.
+- **`profile`** adds more method sampling and allocation events. The overhead becomes measurable if you have a tight latency SLO, so use it on a canary, or for a timed recording.
+
+A simple runbook: `jcmd <pid> JFR.start name=on name=prod settings=default`, and `JFR.dump` when an incident happens. Filling the disk with endless recordings is an own goal, so set `maxage` and `maxsize`.
 
 ```text
 jcmd $PID JFR.dump name=prod filename=/var/tmp/stall.jfr
 ```
 
-Custom events should be **duration events** around a repository call, not a log line per row. High-frequency custom events will dominate CPU and file size. Thresholds exist so you only record I/O slower than N ms.
+Custom events should be **duration events** wrapped around something like a repository call, not one log line per row. High-frequency custom events will dominate CPU and file size. Use thresholds, so you only record, say, I/O slower than N milliseconds.
 
-## What to look at first in a dump
+## What to look at first in a recording
 
-GC pause events versus application threads parked. Allocation samples pointing at a deserializer. Socket read durations that match a dependency. Class loading in a hot loop (still happens). Virtual thread pinning shows up in more recent JFR event sets: if you are on Loom, use a JDK that records it.
+- GC pause events, compared with application threads that are parked.
+- Allocation samples pointing at a deserialiser.
+- Socket read times that match a slow dependency.
+- Class loading inside a hot loop (it still happens).
+- Virtual-thread pinning, which newer JFR event sets record. If you're on virtual threads (Project Loom), use a JDK that captures it.
 
-JFR will not always give you a perfect wall-clock flame graph of native code. Mix tools. Do not run three profilers at once on the incident JVM without knowing they share signal (safepoints, signals).
+JFR won't always give you a perfect wall-clock flame graph of native code, so mix tools. But don't run three profilers at once on the JVM that's having the incident, unless you know how they interfere with each other (through safepoints and signals).
 
 ## Safety and privacy
 
-Recordings contain method names, URLs if you put them in events, thread names, and sometimes query-shaped strings. Treat `.jfr` as production data. Do not attach JFR to a public support ticket. Disable events that capture argument values unless you need them.
+Recordings contain method names, thread names, URLs if you put them in events, and sometimes strings that look like queries. Treat `.jfr` files as production data. Don't attach one to a public support ticket. Turn off events that capture argument values unless you need them.
 
-Read JEP 328 for why this shipped in OpenJDK, then put `JFR.dump` in the incident doc next to thread dumps. A 30-second recording from the stall is worth more than an hour of reproducing on a laptop that does not have production GC settings.
+Read JEP 328 to see why JFR was added to OpenJDK. Then put `JFR.dump` in your incident runbook, next to thread dumps. A 30-second recording from the actual stall is worth more than an hour of trying to reproduce it on a laptop without production's GC settings.

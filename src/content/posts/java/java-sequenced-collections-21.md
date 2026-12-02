@@ -18,11 +18,23 @@ sources:
     url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/SequencedCollection.html"
 ---
 
-For decades, "this `Collection` has a defined encounter order" was javadoc. `List` had order and indexes. `Deque` had ends. `LinkedHashSet` had order but was a `Set`, so you wrote `iterator().next()` rituals to get the last element. **JEP 431** (Java 21) introduces `SequencedCollection`, `SequencedSet`, and `SequencedMap`: types that promise a **first and last**, plus `addFirst` / `addLast` / `reversed()`.
+For decades, "this collection has a defined order" was something only the javadoc told you:
+
+- `List` had an order and indexes.
+- `Deque` had two ends.
+- `LinkedHashSet` had an order, but it was a `Set`, so getting its last element meant `iterator()` rituals.
+
+**JEP 431**, in Java 21, adds `SequencedCollection`, `SequencedSet` and `SequencedMap`. These types promise a **first and a last** element, plus `addFirst`, `addLast` and `reversed()`.
 
 ## What you get on types you already use
 
-`List` is a `SequencedCollection`. `LinkedHashSet` is a `SequencedSet`. `LinkedHashMap` and `SortedMap` are `SequencedMap`. `new LinkedHashSet<>().getFirst()` is finally a real method. `reversed()` returns a view: mutations (where allowed) write through. That view is not a copy; do not stash it, mutate the original, and expect a snapshot.
+- `List` is now a `SequencedCollection`.
+- `LinkedHashSet` is a `SequencedSet`.
+- `LinkedHashMap` and `SortedMap` are `SequencedMap`s.
+
+So `new LinkedHashSet<>().getFirst()` is finally a real method.
+
+`reversed()` returns a **view**, not a copy. Where changes are allowed, they write through to the original. So don't keep the reversed view around, change the original, and expect a snapshot. It's like looking at the same queue from the other end, not photographing it.
 
 ```java
 SequencedSet<String> s = new LinkedHashSet<>();
@@ -32,18 +44,25 @@ String last = s.getLast();          // "b"
 SequencedSet<String> r = s.reversed();
 ```
 
-`ArrayList` reversed views have interesting performance: some operations become linear. Read the implementation notes before you `addFirst` in a hot loop on an `ArrayList` — you may have wanted `ArrayDeque`.
+Reversed views of an `ArrayList` have surprising performance: some operations become linear. Read the implementation notes before calling `addFirst` in a hot loop on an `ArrayList`; you probably wanted an `ArrayDeque`.
 
-## Why not only Deque?
+## Why not just use Deque?
 
-`Deque` is a double-ended queue; it does not cover ordered sets and maps. Sequenced collections unify "has encounter order" across the hierarchy without forcing `LinkedHashSet` to implement `List`. APIs can now take `SequencedCollection<T>` when they need stable order but not indexes.
+`Deque` is a double-ended queue; it doesn't cover ordered sets and maps. Sequenced collections give "has an order" a single meaning across the whole hierarchy, without forcing `LinkedHashSet` to pretend it's a `List`. APIs can now ask for a `SequencedCollection<T>` when they need a stable order but no indexes.
 
-Watch **covariant overrides**: `reversed()` on `List` returns `List`. Calling `getFirst()` on an empty sequenced collection throws `NoSuchElementException`, same family as `Deque`. Empty checks remain your job.
+Some details to watch:
+
+- **Covariant return types:** `reversed()` on a `List` returns a `List`.
+- **Empty collections:** `getFirst()` on an empty sequenced collection throws `NoSuchElementException`, just like `Deque`. Checking for empty is still your job.
 
 ## Migration notes
 
-New methods showed up on existing types. Code that used reflection over `List` methods may see extras. Third-party collections that implement `List` but not the new defaults need work if they are not on JDK 21's abstract classes. `SortedSet` encounter order is the sort order; `addFirst` may throw if it would break the comparator: sequenced does not mean "arbitrary insert at front" for tree sets.
+New methods have appeared on existing types:
 
-If you needed tree bins in `HashMap`, that is a different article and a different type: `HashMap` still has no encounter order. Do not use `SequencedCollection` as a performance story. It is an API honesty story.
+- Code that reflects over `List`'s methods may see extra ones.
+- Third-party collections that implement `List` without extending JDK 21's abstract classes may need work to support the new defaults.
+- For a `SortedSet`, the order **is** the sort order. `addFirst` may throw if it would break the comparator, so "sequenced" doesn't mean "insert anything at the front" for tree sets.
 
-Read JEP 431's motivation section, then replace the `toArray()[length-1]` hacks on `LinkedHashSet` in your codebase. The type system can finally say what the comment said.
+`HashMap` still has no defined order; this doesn't change that. And don't treat `SequencedCollection` as a performance feature. It's about making the API honest.
+
+Read JEP 431's motivation section. Then replace the `toArray()[length-1]` hacks on `LinkedHashSet` in your codebase. The type system can finally say what the comment used to.

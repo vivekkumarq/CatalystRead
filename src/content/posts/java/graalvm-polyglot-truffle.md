@@ -19,11 +19,21 @@ sources:
     url: "https://www.graalvm.org/latest/reference-manual/polyglot/"
 ---
 
-GraalVM is several products in one installer: a JDK with the Graal JIT, Native Image, and a **polyglot** runtime built on **Truffle**. Truffle languages (JS, Python, Ruby, R, LLVM bitcode, your DSL) implement an AST interpreter with node rewriting. The Graal compiler **partially evaluates** that interpreter against the guest program, producing specialized machine code. Würthinger et al. described the "one VM" bet: language implementers write interpreters; the host JIT does the heavy lifting.
+GraalVM is several products in one installer:
+
+- a JDK with the **Graal JIT compiler**;
+- **Native Image**;
+- a **polyglot** runtime, built on a framework called **Truffle**, for running other languages.
+
+Truffle languages, like JavaScript, Python, Ruby, R, LLVM bitcode or your own DSL, are implemented as interpreters that walk a syntax tree and rewrite its nodes as they learn about the program. The Graal compiler then **partially evaluates** that interpreter against the guest program, producing specialised machine code.
+
+Würthinger and colleagues described this as the "one VM" bet: language authors just write interpreters, and the host JIT does the heavy lifting.
 
 ## Polyglot is an embedding API
 
-`Context.newBuilder().allowAllAccess(false).build()` is the difference between a scripting feature and a remote code execution product. Guest code can be given `IO`, native access, or host object bindings. Each permission you enable is an attack surface. Treat untrusted guest scripts like you treat `eval` on a server, usually do not.
+`Context.newBuilder().allowAllAccess(false).build()` is the difference between a scripting feature and a remote code execution product.
+
+Guest code can be given file I/O, native access, or bindings to host objects. Every permission you grant is attack surface. Treat untrusted guest scripts the way you'd treat `eval` on a server: usually, don't.
 
 ```java
 try (Context ctx = Context.newBuilder("js")
@@ -33,16 +43,23 @@ try (Context ctx = Context.newBuilder("js")
 }
 ```
 
-Values crossing the boundary are `org.graalvm.polyglot.Value`. Cheap for primitives; expensive if you bounce huge graphs every call. Design embeddings so hot loops stay on one side. Host interoperability (calling Java from JS) is powerful and is how people accidentally expose `Runtime.getRuntime()`.
+Values that cross between guest and host are `org.graalvm.polyglot.Value`s. That's cheap for simple values like numbers, and expensive if you pass huge object graphs back and forth on every call. Design embeddings so hot loops stay on one side.
+
+Calling Java from JavaScript (host interoperability) is powerful, and it's also how people accidentally expose `Runtime.getRuntime()` to a script.
 
 ## Native Image versus HotSpot
 
-Truffle on Native Image (closed-world) has different limits than Truffle on HotSpot. Startup and memory can be better; peak JIT warmup on HotSpot can win for long-lived servers. Polyglot isolate options exist to separate heaps; they are not a full multi-tenant security kernel unless you also lock down the context and the process.
+Truffle on Native Image, where every class must be known at build time, has different limits from Truffle on HotSpot. Start-up and memory can be better on Native Image. For long-running servers, HotSpot's JIT can win on peak performance once it has warmed up.
 
-Do not adopt GraalVM "for polyglot" if you only needed a faster JIT. The Graal JIT can be used without embedding JS. Conversely, if the product requirement is "customers write Python hooks," Truffle Python or an external process with a tight API may both be valid; the external process has OS isolation and serialization cost.
+Polyglot **isolates** let you give guest code a separate heap. But they aren't a complete multi-tenant security boundary unless you also lock down the context and the process.
+
+Don't adopt GraalVM "for polyglot" if all you wanted was a faster JIT; you can use the Graal JIT without embedding JavaScript at all. And if the real requirement is "customers write Python hooks", both Truffle Python and a separate process with a narrow API are valid options. The separate process gives you OS-level isolation, at the cost of serialising data between the two.
 
 ## Operational notes
 
-Match GraalVM versions to language distributions. Polyglot engines are not infinitely thread-safe in all modes; read the context threading model. Memory accounting includes guest heaps. Debugging guest code needs Graal's inspector tooling, not only JFR.
+- Match your GraalVM version to the language distributions you use.
+- Polyglot engines aren't thread-safe in every mode, so read the context threading model.
+- Memory accounting includes the guest languages' heaps.
+- Debugging guest code needs Graal's inspector tools, not just JFR.
 
-Read the Onward! paper for why node rewriting plus PE works, then read the security section of the Polyglot reference twice. A shared VM is a performance win and a confinement problem. Name which one you bought.
+Read the Onward! paper to see why node rewriting plus partial evaluation works. Then read the security section of the Polyglot reference twice. A shared VM is both a performance win and a confinement problem; be clear about which one you signed up for.
