@@ -19,29 +19,96 @@ sources:
     url: "https://redis.io/docs/latest/operate/oss_and_stack/management/optimization/latency/"
 ---
 
-Redis became infrastructure because the mental model fit in a sentence: a process that reads a command, mutates an in-memory structure, and writes a reply, one command at a time. That single-threaded event loop (for command execution) made `INCR` and `LPUSH` atomic without locks, made latency distributions understandable, and made the source code approachable. It also meant one slow command stalls everyone else on that instance. The design is not "Redis cannot use more than one core." It is "the core that executes the data model does not interleave two commands."
+Redis became infrastructure because its **mental model fits in one sentence**:
+
+> A process **reads a command**, **changes an in-memory structure**, and **writes a reply**, **one command at a time**.
+
+That **single-threaded event loop** (for executing commands) means:
+
+- `INCR` and `LPUSH` are **atomic, without locks**,
+- **latency distributions** are understandable,
+- the **source code** is approachable.
+
+It also means **one slow command stalls everyone else** on that instance.
+
+The design **isn't** "Redis can't use more than one core". It's **"the core that executes the data model never interleaves two commands"**.
 
 ## Atomicity without a lock manager
 
-If two clients issue `INCR`, they do not race inside a hash table because they never run together. Pipelines and Lua scripts extend the same idea: a Lua script runs to completion. That is why Redis is a good rate limiter and a bad place to run `KEYS *` in production. The event loop is also why expiry, eviction, and persistence (fork for RDB, AOF rewrite) have to be designed not to stall the loop for too long. Copy-on-write after `fork` can still cause memory and latency incidents when the dataset is huge and dirty.
+If two clients both send `INCR`, they **can't race** inside a hash table, because they **never run at the same time**.
 
-Later Redis versions added I/O threads for reading/writing sockets, and modules, and (in some distributions) more parallelism around specific work. Command execution remaining serialized is still the compatibility contract for the data structures people rely on.
+**Pipelines** and **Lua scripts** extend the same idea: a Lua script **runs to completion**.
 
-## Data structures are the API
+That's why Redis is:
 
-Lists, streams, sorted sets, hashes: they are in-memory algorithms with Redis protocol on top. Big O is user-visible. `HGETALL` on a million-field hash is a latency event. Cluster mode shards by key slot so you can use more cores by using more processes. That is horizontal scale of the same single-threaded idea, plus the hash-slot tax (multi-key operations need the same slot).
+- a **good** rate limiter,
+- a **bad** place to run `KEYS *` in production.
 
-Persistence and replication are where the simple loop meets disks and networks. A blocked fsync policy is a latency policy. "I wanted a cache" plus "AOF every byte" is a contradiction you will meet at 3 a.m.
+**Background work must not stall the loop.** Because of the event loop, these all have to be designed **not to stall it for too long**:
 
-## Failure modes of a single-threaded store
+- **expiry**,
+- **eviction**,
+- **persistence** (forking for RDB snapshots, AOF rewrites).
 
-The concrete failure is a `SORT` or a huge `SMEMBERS` from a debug session that pauses a 20 GB cache used as a session store. Mid-size steal: `rename-command` for dangerous ops, timeouts, and Redis as a fleet of small instances rather than one heroic box.
+**Copy-on-write** after a `fork` can still cause **memory and latency incidents**, when the dataset is huge and heavily written.
 
-Operational gotcha: using Redis as a primary database with objects larger than your p99 budget. Another is hot keys: clustering does not help if everyone hits the same slot. Replicate that key or break it up. Fork-based BGSAVE on a memory-saturated host OOMs. Know your overcommit settings. Lua scripts that call `time` and then sleep are still occupying the loop if you wait inside them: don't. If you enable I/O threads and then run CPU-heavy commands, you will believe you "scaled Redis" and you have not. Measure command stats (`latency history`, `slowlog`). Steal the atomicity idea for your own in-process caches: a single writer can be faster than a locked skip list. Do not steal `KEYS`. Use `SCAN`. When Redis is used for distributed locks, remember the loop does not make your lock safe across a pause or a partitioned replica; the Redlock debate exists because single-threaded is not a consensus algorithm.
+**Some work is parallel now.** Later Redis versions added:
 
-## What you can borrow
+- **I/O threads** for reading and writing sockets,
+- **modules**,
+- (in some distributions) more parallelism for specific work.
 
-- Serialize mutation of an in-memory structure when it buys simpler atomicity than locks.
-- Treat command complexity as part of the public API; ban unbounded reads.
+But **command execution staying serialized** is still the **compatibility contract** for the data structures people rely on.
+
+## The data structures are the API
+
+Lists, streams, sorted sets, hashes: they're **in-memory algorithms**, with the Redis protocol on top.
+
+**Big O is user-visible.** `HGETALL` on a **million-field** hash is a **latency event**.
+
+**Cluster mode** shards by **key slot**, so you can use **more cores** by running **more processes**.
+
+That's **horizontal** scaling of the same single-threaded idea, plus the **hash-slot tax**: **multi-key operations need the same slot**.
+
+**Persistence** and **replication** are where the simple loop meets disks and networks.
+
+- **A blocking fsync policy is a latency policy.**
+- "I wanted a cache" **plus** "AOF every write" is a **contradiction** you'll meet at 3 a.m.
+
+## How a single-threaded store goes wrong
+
+**A debug command stalls everything.** A `SORT`, or a huge `SMEMBERS`, run from a **debug session**, pauses a **20 GB cache** that's being used as a **session store**.
+
+The fix:
+
+- `rename-command` for **dangerous** operations,
+- **timeouts**,
+- Redis as a **fleet of small instances**, not one heroic box.
+
+**Redis as a primary database.** Using Redis as a **primary database**, with objects **larger** than your latency budget.
+
+**Hot keys.** **Clustering doesn't help** if everyone hits the **same slot**. **Replicate** that key, or **break it up**.
+
+**Snapshots on a full host.** **Fork-based `BGSAVE`** on a memory-saturated host runs out of memory. **Know your overcommit settings.**
+
+**Waiting inside Lua.** **Lua scripts** that call `time`, then wait: they're **still occupying the loop**. Don't wait inside them.
+
+**I/O threads aren't execution threads.** If you enable **I/O threads**, then run **CPU-heavy** commands, you'll believe you "scaled Redis", and you **haven't**.
+
+Measure **command stats** (`LATENCY HISTORY`, `SLOWLOG`).
+
+**Locks aren't consensus.** When using Redis for **distributed locks**, remember: the loop **doesn't** make your lock safe across a **pause**, or a **partitioned replica**.
+
+The **Redlock** debate exists because **single-threaded isn't a consensus algorithm**.
+
+**Worth borrowing, and worth avoiding.**
+
+- **Do borrow** the atomicity idea for your own in-process caches. A **single writer** can be faster than a **locked skip list**.
+- **Don't borrow** `KEYS`. Use **`SCAN`**.
+
+## What to take away
+
+- Serialize changes to an in-memory structure when that buys simpler atomicity than locks.
+- Treat command complexity as part of the public API, and ban unbounded reads.
 - Scale with many small single-threaded instances and a shard key, not one giant loop.
-- Watch slowlog and hot slots; clustering will not save a single hot key.
+- Watch the slowlog and hot slots. Clustering won't save a single hot key.
