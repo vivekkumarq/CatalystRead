@@ -12,11 +12,15 @@ tags:
   - Databases
 ---
 
-Flyway's core idea is simple: every schema change is a versioned, immutable SQL file, applied in order, tracked in a table so the tool always knows exactly what state a database is in. The idea is simple; the discipline required to make it work reliably across a team and a CI/CD pipeline is where most of the actual engineering happens.
+Flyway's core idea is simple. Every change to the database schema is a numbered SQL file that never changes once written. Flyway applies the files in order, and records them in a table, so it always knows exactly what state a database is in.
 
-## The One Rule That Matters Most
+The idea is simple. The discipline needed to make it work reliably across a team and a CI/CD pipeline is where the real engineering happens.
 
-A Flyway migration, once applied to any shared environment, is immutable. Editing `V12__add_customer_index.sql` after it has run anywhere other than your own laptop is the single most common way to break a team's migrations: Flyway checksums each applied migration, and a checksum mismatch on deploy will hard-fail the application startup, usually at the worst possible time.
+## The one rule that matters most
+
+Once a migration has run on any **shared** environment, it must never change.
+
+Editing `V12__add_customer_index.sql` after it has run anywhere except your own laptop is the most common way to break a team's migrations. Flyway stores a **checksum** of every applied file. If the file changes, the checksums don't match on the next deploy, and the application refuses to start, usually at the worst possible moment.
 
 ```sql
 -- V12__add_customer_index.sql
@@ -28,11 +32,15 @@ CREATE INDEX CONCURRENTLY idx_customer_email ON customers (email);
 ALTER TABLE customers ADD COLUMN status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE';
 ```
 
-If a migration needs to change after review feedback but before it's merged to a shared branch, edit the file freely. Once it's merged, the only safe move is a new migration that corrects the previous one.
+If a migration needs changing after review, but before it's merged to a shared branch, edit it freely. Once it's merged, the only safe move is a **new** migration that corrects the old one. It's like a ledger written in pen: you don't rub out a line, you add a correcting entry.
 
-## Wiring It Into CI/CD Without Surprises
+## Wiring it into CI/CD without surprises
 
-The pipeline should validate migrations against a real database before they ever reach a shared environment, not rely on `ddl-auto` or hope. A common pattern: spin up a disposable Postgres container in CI, run `flyway migrate` against it, then run the application's integration test suite against that same freshly migrated schema.
+Your pipeline should test migrations against a real database before they reach any shared environment, instead of relying on `ddl-auto` or luck. A common pattern:
+
+1. Start a throwaway Postgres container in CI.
+2. Run `flyway migrate` against it.
+3. Run the app's integration tests against that freshly migrated schema.
 
 ```yaml
 # application.yml
@@ -46,18 +54,20 @@ spring:
       ddl-auto: validate
 ```
 
-Setting `ddl-auto: validate` (never `update` or `create` outside local development) means Hibernate checks your entity mappings against the actual schema at startup and fails loudly if they've drifted apart, instead of quietly generating DDL that nobody reviewed. Flyway owns schema changes; Hibernate only ever verifies against them.
+`ddl-auto: validate` makes Hibernate check your entity mappings against the real schema at start-up, and fail loudly if they've drifted apart. Never use `update` or `create` outside local development; they quietly generate DDL nobody reviewed. Flyway owns schema changes, and Hibernate only checks against them.
 
-`baseline-on-migrate: true` matters for any environment (typically a long-lived staging or production database) that has existing tables Flyway didn't create. It lets Flyway establish a starting version rather than failing because the schema already has objects it doesn't recognize.
+`baseline-on-migrate: true` matters for any long-lived database, such as staging or production, that already has tables Flyway didn't create. It lets Flyway record a starting version instead of failing on objects it doesn't recognise.
 
-## Backward-Compatible Migrations for Zero-Downtime Deploys
+## Changes that don't break running code
 
-If deployments roll out new application instances gradually while old ones are still serving traffic, a migration that both changes the schema and requires the new code in the same step will break the old instances mid-rollout. The standard technique is splitting a breaking change into multiple backward-compatible migrations across multiple deploys:
+During a rolling deploy, new instances start while old ones are still serving traffic. A migration that changes the schema **and** needs the new code at the same time will break the old instances mid-rollout.
 
-1. **Add** the new column as nullable, deploy code that writes to both old and new columns.
-2. **Backfill** existing rows in a separate migration, ideally batched for large tables.
-3. **Deploy** application code that reads only from the new column.
-4. **Drop** the old column in a later migration, once you're confident nothing still depends on it.
+The standard technique, often called **expand and contract**, splits one breaking change into several safe ones across several deploys:
+
+1. **Add** the new column as nullable, and deploy code that writes to both the old and new columns.
+2. **Backfill** existing rows in a separate migration, in batches for big tables.
+3. **Deploy** code that reads only from the new column.
+4. **Drop** the old column in a later migration, once you're sure nothing depends on it.
 
 ```sql
 -- V20__add_shipping_address_json.sql
@@ -71,18 +81,25 @@ SET shipping_address_json = jsonb_build_object('line1', shipping_line1, 'city', 
 WHERE shipping_address_json IS NULL;
 ```
 
-It's slower than a single migration, and it's the difference between a deploy nobody notices and an incident where half your fleet is throwing errors because they're running old code against a schema that already moved on.
+It's slower than one migration. But it's the difference between a deploy nobody notices and an incident where half your servers throw errors, because they're running old code against a schema that has already moved on.
 
-## Flyway Doesn't Do Rollback: Plan Accordingly
+## Flyway can't undo: plan for that
 
-Flyway has no built-in "undo" for a migration once applied (the paid Teams edition has undo migrations, but the open-source core doesn't). The practical rollback strategy is almost always forward-only: if `V14` causes a problem, you ship `V15` that corrects it, rather than trying to reverse `V14` in place. Writing migrations as small, single-purpose, and reviewed as carefully as application code is what makes forward-only rollback tolerable instead of terrifying.
+Open-source Flyway has no built-in "undo" for an applied migration; only the paid Teams edition has undo migrations. So in practice, rollback is **forward-only**. If `V14` causes a problem, you ship `V15` to fix it, rather than trying to reverse `V14` in place.
 
-## A worked failure mode
+Keeping migrations small, single-purpose, and reviewed as carefully as application code is what makes forward-only rollback bearable instead of terrifying.
 
-Migrations run as a random replica during deploy; two pods apply; checksums diverge. A `repair` is run in prod to silence it. A destructive `DROP` ships Friday. CI does not migrate a throwaway database. The failure is Flyway without a single runner and review. One migrator job, checksum in CI, expand/contract, never repair away a real drift without understanding it.
+## A real way this goes wrong
 
-## When this is the wrong tool
+Migrations run from whichever replica starts first during a deploy. Two pods apply them at once, and the checksums diverge. Someone runs `flyway repair` in production just to silence the error. A destructive `DROP` ships on a Friday. And CI never migrates a throwaway database, so none of this is caught early.
 
-Flyway in every pod is the wrong topology. Auto-migrate on a developer laptop against prod is the wrong tool. Do not use migrations for data backfills of millions of rows in one transaction. Use Flyway (or Liquibase) as a gated, single-writer process.
+The fix:
 
-A worked anti-pattern: the team ships the architecture, then staffs it like a toy. "Database Migrations with Flyway in a CI/CD Pipeline" needs boring operations: backups, timeouts, ownership, and a budget for the tax the idea always charges (compaction, replay, dual writes, extra latency, extra types). Unstaffed taxes come due at 2am. Put the tax in the design doc's cost section. If leadership wants the benefit without the tax, the honest answer is a smaller idea, not a heroic on-call rotation.
+- run migrations from **one** dedicated job;
+- check checksums in CI;
+- use expand and contract;
+- never `repair` away a real drift without understanding it.
+
+## When it's the wrong setup
+
+Running Flyway from every pod is the wrong topology. Auto-migrating production from a developer's laptop is worse. Don't backfill millions of rows in a single migration transaction. Run Flyway (or Liquibase) as a gated process with a single writer.

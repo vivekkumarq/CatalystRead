@@ -12,11 +12,13 @@ tags:
   - Backend Engineering
 ---
 
-Every layered Spring Boot application eventually needs to convert between entities and DTOs at the API boundary, and the debate over how to do it (a mapping library versus plain constructors and static methods) tends to generate more opinions than the actual decision deserves. Both approaches are legitimate; the right one depends mostly on how many fields you're mapping and how often the shapes on either side change independently.
+Every layered Spring Boot app eventually has to convert between entities and DTOs at the API boundary. The debate over how, a mapping library or plain constructors and static methods, tends to produce more opinions than the decision deserves.
 
-## Manual Mapping: No Magic, No Surprises
+Both approaches are fine. The right one mostly depends on how many fields you map, and how often the shapes on each side change separately.
 
-A static factory method or a small mapper class with explicit field assignments is completely transparent: anyone reading it sees exactly what happens, with full IDE navigation and no generated code to reason about.
+## Manual mapping: no magic, no surprises
+
+A static factory method, or a small mapper class that assigns each field by hand, is completely transparent. Anyone reading it sees exactly what happens, with full IDE navigation and no generated code to think about.
 
 ```java
 public class OrderMapper {
@@ -37,11 +39,11 @@ public class OrderMapper {
 }
 ```
 
-This scales fine up to maybe a dozen fields and a handful of DTOs. Past that, it starts costing real time: every new field on the entity needs a matching, manually remembered line in every mapper that touches it, and nothing fails at compile time if you forget one. A forgotten field just silently doesn't show up in the response, discovered by a QA engineer or a customer rather than the compiler.
+This works well up to about a dozen fields and a handful of DTOs. Beyond that it starts to cost real time. Every new entity field needs a matching line, remembered by hand, in every mapper that touches it, and nothing fails at compile time if you forget. The field just quietly goes missing from the response, and a tester or a customer finds it, not the compiler.
 
-## MapStruct: Compile-Time Generated, Not Reflection-Based
+## MapStruct: generated at compile time, not reflection
 
-MapStruct is often confused with reflection-based mapping libraries like ModelMapper or Dozer, but it works completely differently: it's an annotation processor that generates real Java mapping code at compile time. The generated code is what you'd have hand-written yourself, which means it has none of the runtime reflection overhead those other libraries carry.
+MapStruct is often confused with reflection-based mappers like ModelMapper or Dozer, but it works completely differently. It's an **annotation processor** that writes real Java mapping code at compile time. The generated code is what you would have written by hand, so it has none of the runtime reflection cost those other libraries carry.
 
 ```java
 @Mapper(componentModel = "spring")
@@ -64,7 +66,9 @@ public interface OrderMapper {
 }
 ```
 
-`componentModel = "spring"` makes the generated implementation a Spring bean you can `@Autowired` like anything else. Fields with matching names map automatically with zero code; `@Mapping` handles the exceptions: renamed fields, nested paths, computed values. The genuine advantage over manual mapping is that MapStruct fails the *build* when a target field has no matching source and no explicit mapping (with `unmappedTargetPolicy = ReportingPolicy.ERROR`), which is the compile-time safety net manual mapping doesn't have.
+`componentModel = "spring"` makes the generated class a Spring bean you can inject like anything else. Fields with matching names map automatically, with no code at all. `@Mapping` handles the exceptions: renamed fields, nested paths and computed values.
+
+The real advantage over manual mapping is safety. With `unmappedTargetPolicy = ReportingPolicy.ERROR`, MapStruct **fails the build** when a target field has no matching source and no explicit mapping. That's the compile-time safety net manual mapping lacks.
 
 ```java
 @Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.ERROR)
@@ -73,19 +77,30 @@ public interface CustomerMapper {
 }
 ```
 
-## Where Each One Actually Wins
+## Where each one wins
 
-MapStruct earns its setup cost once you have several entities with a dozen-plus fields each, multiple DTO variants per entity (summary view, detail view, admin view), or a team large enough that "someone forgot to map a new field" is a recurring bug class rather than a hypothetical. The generated code is inspectable. It's a real `.java` file you can open in the `target/generated-sources` directory, so it doesn't cost you debuggability the way a reflection-based mapper does.
+**MapStruct** earns its setup cost once you have:
 
-Manual mapping wins for small services, DTOs with real transformation logic that would fight the annotation-driven model anyway (conditional field inclusion based on user permissions, for instance), or when a team wants zero build-time tooling and total control over every line. Neither is wrong; the mistake is applying MapStruct reflexively to a three-field DTO, or sticking with manual mapping past the point where forgotten fields have shown up in production more than once.
+- several entities with a dozen or more fields each;
+- several DTO versions per entity, like summary, detail and admin views;
+- a team big enough that "someone forgot to map the new field" keeps happening.
 
-## A worked failure mode
+The generated code is a real `.java` file you can open in `target/generated-sources`, so you don't lose debuggability the way you would with a reflection-based mapper.
 
-MapStruct maps nested entities including lazy collections; a DTO serialize triggers N+1. A field is renamed in the entity and the mapper silently defaults to null because `unmappedTargetPolicy` is IGNORE. Manual mapping copies password hashes to a public DTO. The failure is mapping without an explicit surface. Fail on unmapped, map from dedicated queries, never expose secrets.
+**Manual mapping** wins for:
 
-## When this is the wrong tool
+- small services;
+- DTOs with real transformation logic that would fight the annotations anyway, like including fields based on the user's permissions;
+- teams that want no build-time tooling and full control of every line.
 
-MapStruct is the wrong tool for two fields. Manual mapping is the wrong tool for 80 near-identical properties you will drift. JSON views are not a security boundary. Pick a mapper you will test with an unmapped-failure policy.
+Neither is wrong. The mistakes are using MapStruct by reflex for a three-field DTO, or sticking with manual mapping after forgotten fields have reached production more than once.
 
-The wrong-tool test is easier with a concrete customer. If a user can lose money, lose access, or see someone else's data when "DTO Mapping in Spring Boot: MapStruct vs. Hand-Written Mappers" is slightly misapplied, do not let the pattern ride on defaults. Tighten the API, add an assertion in CI, and refuse silent fallbacks that look like success. Most production failures here are not exotic; they are a missing bound, a missing key, or a missing check that the original paper assumed a careful operator would have.
-If a dry-run in staging with production-like volume does not reproduce the benefit, do not scale the idea on a hope and a dashboard. Ship the smaller version that you can revert in one deploy.
+## A real way this goes wrong
+
+MapStruct maps nested entities, including lazy collections, so serialising the DTO triggers an N+1 flood of queries. A field is renamed on the entity, and the mapper quietly sets it to null, because `unmappedTargetPolicy` is set to IGNORE. A hand-written mapper copies password hashes into a public DTO.
+
+The mistake is mapping without deciding exactly what goes out. Fail the build on unmapped fields, map from queries built for that purpose, and never expose secrets.
+
+## When it's the wrong tool
+
+MapStruct is overkill for two fields. Manual mapping is the wrong choice for 80 near-identical properties that will drift apart over time. JSON views are not a security boundary. Whichever you pick, test it, with a policy that fails on unmapped fields.

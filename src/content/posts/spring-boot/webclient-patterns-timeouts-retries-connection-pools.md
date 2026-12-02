@@ -12,11 +12,17 @@ tags:
   - Backend Engineering
 ---
 
-`WebClient.create()` works fine in a demo and is a liability in production. Out of the box it has no timeout, no retry policy, and a connection pool sized for convenience rather than your actual traffic pattern. Every one of those defaults needs a deliberate decision before the client touches a real downstream service.
+`WebClient.create()` works fine in a demo and is a liability in production. Out of the box it has no timeout, no retry policy, and a connection pool sized for convenience rather than for your real traffic.
 
-## Timeouts on Every Layer That Can Hang
+Each of those defaults needs a deliberate decision before the client talks to a real service.
 
-A single "timeout" setting isn't enough, because a slow call can get stuck at several different points: establishing the TCP connection, waiting for the response, or waiting idle inside the connection pool for a free connection.
+## Timeouts on every layer that can hang
+
+One "timeout" setting isn't enough, because a slow call can get stuck at several points:
+
+- opening the TCP connection;
+- waiting for the response;
+- waiting in the connection pool for a free connection.
 
 ```java
 HttpClient httpClient = HttpClient.create()
@@ -32,11 +38,13 @@ WebClient client = WebClient.builder()
         .build();
 ```
 
-Without a `responseTimeout`, a downstream service that accepts the connection and then never replies will hold that request open indefinitely, and enough of those piling up will exhaust your event loop threads or your caller's own request budget. Set timeouts a few seconds tighter than whatever SLA you've promised your own callers, not tighter than the downstream's documented worst case. A timeout shorter than the operation can legitimately take just turns a slow success into a guaranteed failure.
+Without a `responseTimeout`, a service that accepts the connection and then never replies holds your request open forever. Enough of those pile up and exhaust your event-loop threads, or your own callers' time budget.
 
-## Retries Need Boundaries or They Make Things Worse
+Set timeouts a few seconds tighter than the SLA you've promised **your** callers. But don't go below the downstream's documented worst case: a timeout shorter than the operation can legitimately take just turns a slow success into a guaranteed failure.
 
-Retrying blindly on every error is how a struggling downstream service gets pushed into full outage. The retries themselves become the load that tips it over. Retry only on errors that are actually transient, and back off.
+## Retries need limits, or they make things worse
+
+Retrying blindly on every error is how a struggling service gets pushed into a full outage. The retries themselves become the load that tips it over. Retry only on errors that are genuinely temporary, and back off between attempts.
 
 ```java
 webClient.get()
@@ -50,11 +58,15 @@ webClient.get()
                 .jitter(0.5));
 ```
 
-Never retry on a 4xx: that's the server telling you the request itself is wrong, and resending it changes nothing except the log volume. And never retry a non-idempotent write (`POST`) without an idempotency key backing it, or a transient network failure on the first attempt can result in the operation happening twice.
+- **Never retry a 4xx.** The server is telling you the request itself is wrong. Sending it again changes nothing except the size of your logs.
+- **Never retry a write that isn't safe to repeat,** like a `POST`, unless it carries an idempotency key. Otherwise a network blip on the first attempt can make the operation happen twice.
 
-## Connection Pools Sized for Reality, Not Guesswork
+## Connection pools sized for reality, not guesswork
 
-The default connection pool is a fixed size chosen without any knowledge of your traffic. Undersized, requests queue waiting for a free connection and your timeouts start firing under normal load. Oversized, you can exhaust the downstream service's own connection limits or your own memory.
+The default pool size was chosen without any knowledge of your traffic:
+
+- **Too small,** and requests queue for a free connection, so your timeouts fire under normal load.
+- **Too big,** and you can exhaust the downstream service's own connection limits, or your memory.
 
 ```java
 ConnectionProvider provider = ConnectionProvider.builder("payments-pool")
@@ -67,19 +79,22 @@ ConnectionProvider provider = ConnectionProvider.builder("payments-pool")
 HttpClient httpClient = HttpClient.create(provider);
 ```
 
-Size `maxConnections` from actual numbers: expected concurrent calls to this specific downstream, multiplied by how long each call typically takes, with headroom for traffic spikes, not a round number picked because it looked reasonable. `pendingAcquireTimeout` matters as much as the pool size itself: without it, a request waiting for a pool connection can wait far longer than any of your other timeouts would suggest, because it never even reached the point where those timeouts start counting.
+Work out `maxConnections` from real numbers: the expected calls per second to this service, times how long each call usually takes, plus headroom for spikes. Don't pick a round number because it looks reasonable.
 
-## One Client Per Downstream, Not One Client for Everything
+`pendingAcquireTimeout` matters as much as the pool size. Without it, a request waiting for a connection can wait far longer than your other timeouts suggest, because it never even reaches the point where they start counting.
 
-A single shared `WebClient` for every outbound call means one slow, unreliable downstream can exhaust the connection pool that a completely unrelated, healthy downstream also depends on. Give each significant downstream dependency its own `WebClient` bean with its own pool, timeouts, and retry policy tuned to that service's actual behavior. It's more configuration up front, but it turns "one dependency is having a bad day" into an isolated, contained problem instead of a cascading one.
+## One client per downstream, not one for everything
 
-## A worked failure mode
+With one shared `WebClient` for every outgoing call, a single slow, unreliable service can use up the connection pool that a healthy, unrelated service also needs.
 
-WebClient is created per request, leaking resources. Timeouts are infinite; retries hit POST. The event loop is blocked with `.block()` in a parallel flood. Connection pool is 500 against a 50-conn backend. The failure is a client without a lifecycle. Share the client, timeout, retry only safe methods, never block the event loop in volume.
+Give each important downstream its own `WebClient` bean, with its own pool, timeouts and retry policy tuned to how that service really behaves. It's more configuration up front. But it turns "one dependency is having a bad day" into a contained problem instead of a cascading one.
 
-## When this is the wrong tool
+## A real way this goes wrong
 
-WebClient is the wrong tool if RestClient/blocking on virtual threads is simpler for your stack. Do not mix blocking and reactive randomly. Use WebClient when you are already on Reactor and will set timeouts.
+A WebClient is created for every request, leaking resources. Timeouts are infinite, and retries fire on POSTs. A flood of parallel `.block()` calls blocks the event loop. The pool allows 500 connections against a backend that can take 50.
 
-A second, quieter failure is operational: the idea is copied from a talk into a path that has no rollback, no owner, and no metric that would show the invariant breaking. For "WebClient in Production: Timeouts, Retries, and Connection Pools", that usually means a Friday deploy with production as the first realistic test. Write down the user-visible symptom, the invariant, and the revert before you scale the pattern. If revert is a data rewrite, you do not have a revert. You have a project. Practice the failure in staging with production-sized data at least once, or you will practice it on customers.
-If a dry-run in staging with production-like volume does not reproduce the benefit, do not scale the idea on a hope and a dashboard. Ship the smaller version that you can revert in one deploy.
+The mistake is a client without a planned lifecycle. Share the client, set timeouts, retry only safe methods, and never block the event loop at volume.
+
+## When it's the wrong tool
+
+If plain `RestClient`, or blocking calls on virtual threads, is simpler for your stack, use that instead. Don't mix blocking and reactive code at random. Use WebClient when you're already on Reactor, and you'll set the timeouts.

@@ -18,11 +18,19 @@ sources:
     url: "https://cwiki.apache.org/confluence/display/KAFKA/KIP-98+-+Exactly+Once+Delivery+and+Transactional+Messaging"
 ---
 
-Kafka's transactional API (KIP-98) lets a producer write to **several partitions atomically** and, with `isolation.level=read_committed`, lets consumers skip aborted transactions. Spring Kafka exposes this via `KafkaTransactionManager`, `@Transactional` on a listener, and `transactionIdPrefix`. That is **exactly-once between Kafka topics** in the happy configuration. It is not exactly-once from Kafka into Postgres unless the database work is in the same atomic story, which it usually is not.
+Kafka's transactional API (KIP-98) lets a producer write to **several partitions atomically**: either all the messages are committed, or none are. With `isolation.level=read_committed`, consumers skip messages from transactions that were aborted.
 
-## What EOS actually covers
+Spring Kafka exposes this through `KafkaTransactionManager`, `@Transactional` on a listener, and `transactionIdPrefix`. In the right setup, that gives you **exactly-once between Kafka topics**.
 
-Idempotent producers (`enable.idempotence=true`) already prevent duplicates on retry to the same partition for a given producer session. Transactions add a transaction id, sequence, and markers so a consumer in `read_committed` will not see messages from an aborted txn. A Spring `@KafkaListener` that only publishes to another topic can use `kafkaTemplate.executeInTransaction` or a chained transactional listener container so consume-offset and produce commit together (consume-transform-produce).
+It does **not** give you exactly-once from Kafka into Postgres, unless the database work is part of the same atomic operation, which it usually isn't.
+
+## What exactly-once actually covers
+
+**Idempotent producers** (`enable.idempotence=true`) already stop a retry from writing a duplicate to the same partition, within one producer session.
+
+**Transactions** add a transaction id, sequence numbers and commit markers, so a `read_committed` consumer never sees messages from an aborted transaction.
+
+A `@KafkaListener` that only publishes to another topic can use `kafkaTemplate.executeInTransaction`, or a transactional listener container. Then the consumed offset and the produced messages are committed together. This is called **consume-transform-produce**.
 
 ```java
 @Transactional
@@ -32,18 +40,35 @@ public void on(Order o) {
 }
 ```
 
-With the right `KafkaTransactionManager` and after-rollback rules, a failure aborts the produced records. Duplicate **listener** invocations after a rebalance still happen; your handler must be safe if the transaction aborted before commit.
+With the right `KafkaTransactionManager` and after-rollback rules, a failure aborts the messages that were produced.
+
+But the **listener** can still be called twice for the same message after a rebalance. Your handler must be safe to run again if the transaction aborted before it committed.
 
 ## The database is the plot hole
 
-If you `repository.save()` and then `kafkaTemplate.send()`, you have two systems. Outbox pattern: write the row and the outbox in one JDBC transaction, then a publisher emits to Kafka. Kafka transactions do not include JDBC. XA exists and is a different operational tax. "We turned on EOS" does not make a dual-write disappear.
+If you call `repository.save()` and then `kafkaTemplate.send()`, you're writing to two separate systems, and either one can fail without the other. Kafka transactions don't include JDBC.
 
-`read_committed` consumers will lag slightly (they wait for txn markers). `read_uncommitted` (default in some clients historically) can see aborted data: do not mix isolation in the same pipeline without naming it.
+The standard fix is the **outbox pattern**:
 
-## Spring knobs that bite
+1. Write your business row **and** an "outbox" row in one database transaction.
+2. A separate publisher reads the outbox and sends the messages to Kafka.
 
-`transactionIdPrefix` must be unique per **instance** of a transactional producer, stable across restarts for fencing, and not collide in a Kubernetes replica set. Too-short transaction timeouts abort under GC. `MAX_POLL_INTERVAL` versus transaction duration: if processing exceeds poll interval, the consumer is kicked, the txn aborts, another instance retries, design for that.
+XA distributed transactions exist too, but they carry a different, heavy operational cost. Turning on exactly-once in Kafka does not make a dual write disappear.
 
-Exactly-once is a spectrum. Name the endpoints: Kafka-to-Kafka, Kafka-to-DB, DB-to-Kafka. Spring can help the first. The others need outbox, idempotent consumers (`ExactlyOnce` is not a substitute for an idempotency key on the message).
+`read_committed` consumers lag slightly behind, because they wait for transaction markers. `read_uncommitted`, historically the default in some clients, can see aborted data. Don't mix isolation levels in one pipeline without saying so explicitly.
 
-Read Spring's exactly-once chapter and KIP-98's guarantees. Then trace one message into the DB with a unique key. If a crash can insert twice, you were never exactly-once, you were transactional on the broker only.
+## Spring settings that bite
+
+- **`transactionIdPrefix`** must be unique for each **instance** of a transactional producer, and stable across restarts, so Kafka can fence off a zombie instance. It must not collide across the replicas of a Kubernetes deployment.
+- **Transaction timeouts** that are too short cause aborts during GC pauses.
+- **`MAX_POLL_INTERVAL` versus processing time:** if handling a batch takes longer than the poll interval, the consumer is kicked out of the group, the transaction aborts, and another instance retries the work. Design for that.
+
+## Exactly-once is a spectrum
+
+Name the path you mean:
+
+- **Kafka to Kafka:** Spring can help directly.
+- **Kafka to database:** needs idempotent consumers. Exactly-once settings are no substitute for an idempotency key on the message.
+- **Database to Kafka:** needs an outbox.
+
+Read the exactly-once chapter of the Spring Kafka docs, and the guarantees in KIP-98. Then trace one message all the way into the database, with a unique key. If a crash can insert it twice, you were never exactly-once; you were only transactional inside the broker.

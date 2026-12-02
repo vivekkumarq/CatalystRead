@@ -12,11 +12,17 @@ tags:
   - Performance
 ---
 
-The N+1 problem never announces itself in code review. It hides behind a perfectly reasonable-looking `for` loop and a lazy-loaded association, and it only becomes visible once someone loads a page with 200 rows instead of the 20 you tested with. Catching it early is mostly a matter of knowing where to look and turning on the right logging.
+The N+1 problem never shows up in code review. It hides behind a perfectly reasonable `for` loop and a lazily loaded relation, and it only becomes visible when someone loads a page with 200 rows instead of the 20 you tested with.
 
-## What's Actually Happening
+Catching it early is mostly about knowing where to look, and turning on the right logging.
 
-You fetch a list of orders, one query, then iterate over them accessing `order.getCustomer().getName()`. Because `customer` is lazily fetched, Hibernate issues a separate `SELECT` for each order the first time its customer is touched. Twenty orders means twenty-one queries instead of one or two, and the ratio gets worse as your dataset grows, which is exactly why it survives local testing and shows up in production.
+## What's actually happening
+
+You fetch a list of orders in one query, then loop over them calling `order.getCustomer().getName()`.
+
+Because `customer` is loaded lazily, Hibernate runs a separate `SELECT` for each order the first time its customer is touched. Twenty orders means 21 queries instead of one or two. The ratio gets worse as your data grows, which is exactly why it survives local testing and appears in production.
+
+It's like a shop assistant walking to the stockroom once per item on your list, instead of taking the whole list in one trip.
 
 ```java
 List<Order> orders = orderRepository.findAll();
@@ -25,9 +31,9 @@ for (Order order : orders) {
 }
 ```
 
-## Making the Problem Visible
+## Making the problem visible
 
-The single highest-leverage thing you can do is enable statement logging in non-production environments and actually read the output during development, not just when something's already slow:
+The most valuable thing you can do is turn on SQL logging outside production, and actually read it while you develop, not only once something is slow:
 
 ```yaml
 logging:
@@ -36,29 +42,31 @@ logging:
     org.hibernate.orm.jdbc.bind: TRACE
 ```
 
-Better still, add a hard limit so the problem fails loudly instead of quietly degrading. Hibernate's `hibernate.query.fail_on_pagination_over_collection_fetch` and a statement counter in tests both work, but the most reliable approach is a library like `datasource-proxy` or a simple `HibernateQueryInterceptor` in integration tests that asserts a maximum query count for a given endpoint. Catching a regression from "3 queries" to "23 queries" in CI is far cheaper than catching it in a postmortem.
+Better still, set a hard limit so the problem fails loudly instead of quietly slowing things down. Hibernate's `hibernate.query.fail_on_pagination_over_collection_fetch` and a statement counter in tests both help. The most reliable option is a library like `datasource-proxy`, or a simple `HibernateQueryInterceptor` in integration tests, that asserts a maximum number of queries for an endpoint.
 
-## Fixing It: Pick the Right Tool
+Catching a jump from 3 queries to 23 in CI is far cheaper than catching it in a post-mortem.
 
-There's no single correct fetch strategy. It depends on the access pattern.
+## Fixing it: pick the right tool
 
-**JOIN FETCH** for a known, bounded association you always need:
+There's no single correct fetch strategy; it depends on how the data is used.
+
+**JOIN FETCH**, for a relation you always need and whose size is bounded:
 
 ```java
 @Query("SELECT o FROM Order o JOIN FETCH o.customer WHERE o.status = :status")
 List<Order> findByStatusWithCustomer(@Param("status") OrderStatus status);
 ```
 
-This is ideal for single associations but multiplies rows (and can duplicate parent entities) when applied to a collection, so avoid `JOIN FETCH` on more than one `List`-typed association in the same query.
+This is ideal for single relations. On a collection it multiplies rows, and can duplicate the parent entities. Avoid `JOIN FETCH` on more than one `List` relation in the same query.
 
-**`@EntityGraph`** when you want the mapping declared near the repository method rather than buried in JPQL:
+**`@EntityGraph`**, when you'd rather declare what to load next to the repository method than bury it in JPQL:
 
 ```java
 @EntityGraph(attributePaths = {"customer", "lineItems"})
 List<Order> findByStatus(OrderStatus status);
 ```
 
-**Batch fetching** when eager loading everything isn't practical but you still want to collapse N queries into a handful:
+**Batch fetching**, when loading everything eagerly isn't practical but you still want N queries to shrink to a few:
 
 ```yaml
 spring:
@@ -68,32 +76,33 @@ spring:
         default_batch_fetch_size: 25
 ```
 
-With batch fetching enabled, Hibernate replaces N individual `SELECT ... WHERE id = ?` calls with a handful of `SELECT ... WHERE id IN (?, ?, ..., ?)` calls, which is a low-effort, low-risk win you can apply globally.
+With batch fetching on, Hibernate replaces N separate `SELECT ... WHERE id = ?` calls with a handful of `SELECT ... WHERE id IN (?, ?, ..., ?)` calls. It's a low-effort, low-risk win you can switch on for the whole app.
 
-## Know Which Fix Fits
+## Which fix fits
 
-`JOIN FETCH` is best when the association is always needed and the collection side is small or absent. Batch fetching is best as a default safety net across the whole application, since it requires no query rewriting. `@EntityGraph` sits in between, giving you per-query control without hand-writing JPQL. In practice, most services benefit from setting a sane default batch size globally and reaching for `JOIN FETCH` or `@EntityGraph` only on the handful of hot-path queries where the access pattern is well understood. Treat N+1 detection the same way you treat null-pointer prevention: a habit enforced by tooling, not a thing you remember to check manually.
+- **`JOIN FETCH`** is best when the relation is always needed and there's no big collection involved.
+- **Batch fetching** is the best default safety net for the whole application, because you don't rewrite any queries.
+- **`@EntityGraph`** sits in between, giving per-query control without hand-writing JPQL.
+
+In practice, most services do well with a sensible global batch size, plus `JOIN FETCH` or `@EntityGraph` on the few hot queries where the access pattern is well understood. Treat N+1 detection like null-pointer prevention: a habit enforced by tools, not something you try to remember.
 
 ## A worked example
 
-`Order` has `OneToMany lines`. `findAll()` then `order.getLines().size()` in a loop: 1 + N queries. Fix: `join fetch` in a dedicated query, or `@EntityGraph`, or a DTO projection that selects what the API needs. `spring.jpa.open-in-view=false` plus a test that fails on extra statements (`datasource-proxy` or p6spy count).
+`Order` has a `OneToMany` list of `lines`. Calling `findAll()` and then `order.getLines().size()` in a loop runs 1 + N queries.
 
-A JSON serializer triggering lazy loads is the usual production surprise.
+Fix it with a dedicated `join fetch` query, an `@EntityGraph`, or a DTO projection that selects only what the API needs. Then set `spring.jpa.open-in-view=false`, and add a test that fails when extra statements run, counted with `datasource-proxy` or p6spy.
 
-## Failure modes
+The usual production surprise is the JSON serialiser triggering the lazy loads.
 
-`EAGER` on collections as a "fix" (cartesian products). Multiple `join fetch` bags (hibernate multiplebagfetchexception). Entity graphs that fetch the whole graph for a list view. Pagination plus fetch join duplicating rows. Batch size helping N+1 but hiding it.
+## Common mistakes
 
-OSIV hiding the problem until a thread pool.
+- Switching collections to `EAGER` as a "fix", which creates huge cartesian products.
+- Several `join fetch`es on list relations at once, which throws Hibernate's `MultipleBagFetchException` or explodes the row count.
+- Entity graphs that load the entire object graph for a simple list view.
+- Pagination combined with a fetch join, which duplicates rows.
+- A batch size that hides the N+1 instead of fixing it, or a global batch size that surprises a tiny relation.
+- Open-session-in-view hiding lazy loads until the thread pool runs dry.
 
 ## When this is the wrong tool
 
-If the access path is reporting, SQL/jOOQ is better than fetch graphs. Caching entities to hide N+1 still hits memory. Do not disable lazy loading globally. For one-off admin pages, N+1 of 20 rows is fine. GraphQL resolvers can reintroduce N+1: use DataLoader, not JPA magic. If you migrated to JDBC aggregates, this ticket may already be dead.
-
-## A worked failure mode
-
-`open-in-view` hides lazy loads in a view; a JSON serializer triggers hundreds of queries. `join fetch` of two bags cartesian-explodes. A batch size is set globally and surprises a tiny association. The failure is lazy as a default on APIs. Detect with p6spy/hibernate stats, fetch graphs for list endpoints, turn OSIV off for APIs.
-
-JPA fetch tricks are the wrong tool if the endpoint should be a SQL projection. Do not EAGER globally. Use query-per-use-case for lists.
-
-When this pattern is stretched past its assumptions, the first outage looks like a mysterious performance cliff instead of a design limit. "Hunting Down N+1 Queries in JPA Before They Hunt You" fails that way when traffic mix, data shape, or team skill does not match the blog that sold the approach. Keep a kill switch: feature flag, smaller blast radius, or an older path that still works. Measure the thing the idea claims to improve, not a vanity graph. If you cannot name a workload where you would refuse to use it, you have not finished the design.
+For reporting queries, plain SQL or jOOQ beats fetch graphs. Caching entities to hide N+1 still costs memory. Don't switch off lazy loading globally, and don't make everything `EAGER`. For a one-off admin page, an N+1 over 20 rows is fine. GraphQL resolvers can bring N+1 back; use DataLoader, not JPA tricks. If an endpoint really just needs a few columns, write a SQL projection for that use case.

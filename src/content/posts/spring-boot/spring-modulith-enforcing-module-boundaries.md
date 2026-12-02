@@ -12,11 +12,13 @@ tags:
   - Backend Engineering
 ---
 
-Every monolith starts with clean package boundaries and, eighteen months later, has a `CustomerService` that some `OrderRepository` imports directly because it was faster than going through the intended interface. Nothing enforced the boundary, so it eroded one convenient shortcut at a time. Spring Modulith exists specifically to take that erosion out of code review's hands and put it into a build step that fails.
+Every monolith starts with clean package boundaries. Eighteen months later, some `OrderRepository` imports `CustomerService` internals directly, because that was faster than going through the intended interface.
 
-## Modules Are Just Packages, Until You Verify Them
+Nothing enforced the boundary, so it wore away one convenient shortcut at a time. Spring Modulith exists to take that job away from code review and give it to a build step that fails.
 
-Spring Modulith treats each top-level package under your main application package as a module, with public API defined by what's exposed at that top level and everything in nested packages treated as module-internal by default.
+## Modules are just packages, until you verify them
+
+Spring Modulith treats each top-level package under your main application package as a **module**. The classes at that top level are the module's public API. Everything in nested packages is treated as internal.
 
 ```
 com.example.shop
@@ -32,7 +34,7 @@ com.example.shop
 │       └── CustomerRepository.java
 ```
 
-Anything in `order.internal` is invisible to `customer`, and vice versa, by convention alone: until you add a test that actually checks it.
+Anything in `order.internal` is off-limits to `customer`, and vice versa. But only by convention, until you add a test that actually checks it.
 
 ```java
 class ModularityTest {
@@ -53,11 +55,15 @@ class ModularityTest {
 }
 ```
 
-`modules.verify()` fails the build the moment `order` reaches into `customer.internal.CustomerRepository` directly instead of going through `CustomerService`. That single test is what turns "we try to keep modules decoupled" into an actual, CI-enforced guarantee. The same kind of value a linter provides for code style, applied to architecture instead.
+`modules.verify()` fails the build the moment `order` reaches straight into `customer.internal.CustomerRepository` instead of going through `CustomerService`.
 
-## Cross-Module Communication Without Direct Coupling
+That one test turns "we try to keep modules separate" into a guarantee enforced in CI. It's what a linter does for code style, applied to architecture.
 
-Modulith doesn't forbid modules from interacting. It forbids them from reaching into each other's internals. The intended pattern for cross-module effects is the same Spring application events covered elsewhere: a module publishes an event, and other modules react without a compile-time dependency on each other's internal types.
+## Talking across modules without tight coupling
+
+Modulith doesn't stop modules from working together. It stops them from reaching into each other's internals.
+
+The intended way to cause effects in another module is Spring application events. One module publishes an event; other modules react to it, without depending on each other's internal types at compile time.
 
 ```java
 public record OrderPlacedEvent(Long orderId, Long customerId) {}
@@ -84,34 +90,35 @@ class CustomerLoyaltyListener {
 }
 ```
 
-`@ApplicationModuleListener` is Modulith's own annotation, layered over `@TransactionalEventListener` and `@Async`, and it integrates with Modulith's event publication registry. An optional, JDBC-backed log of published events that guarantees at-least-once delivery even across an application restart between publish and handling. For cross-module side effects that genuinely can't be lost, that durability guarantee is worth the extra table.
+`@ApplicationModuleListener` is Modulith's own annotation. It combines `@TransactionalEventListener` and `@Async`, and plugs into Modulith's **event publication registry**: an optional log of published events, stored in a database table. It guarantees each event is delivered at least once, even if the app restarts between publishing and handling. For cross-module side effects that truly can't be lost, that guarantee is worth the extra table.
 
-## When This Is Worth Adopting
+## When it's worth adopting
 
-Spring Modulith earns its place in a modular monolith specifically. A single deployable where the team wants microservice-style boundaries without microservice-style operational overhead. It's most valuable for a team of meaningful size (roughly five or more engineers touching the same codebase) where informal conventions about "don't reach into that package" have already started breaking down in practice. For a small team or a genuinely simple service, the enforcement is solving a coupling problem that hasn't materialized yet, and the module test failures will feel like friction rather than protection. The honest signal that it's time is a specific memory: someone recently found a cross-module import in review that shouldn't have existed, and everyone quietly agreed "we should catch that automatically", Modulith is that automatic catch.
+Spring Modulith belongs in a **modular monolith**: a single deployable where the team wants microservice-style boundaries without the operational cost of microservices.
+
+It's most valuable for a team of real size, roughly five or more engineers in the same codebase, where informal rules like "don't reach into that package" have already started breaking down. For a small team or a simple service, it solves a coupling problem you don't have yet, and test failures will feel like friction rather than protection.
+
+The honest signal that it's time: someone recently found a cross-module import in review that shouldn't have existed, and everyone agreed "we should catch that automatically". Modulith is that automatic check.
 
 ## A worked example
 
-Packages `order`, `inventory`, `billing`. Modulith verifies no `order` → `billing` internals. Public API is a package `order.api`. Application events for cross-module after commit. A CI test `ApplicationModules.of(App.class).verify()`.
+- The app has packages `order`, `inventory` and `billing`.
+- Modulith verifies that `order` never touches `billing`'s internals.
+- Each module's public API lives in a package like `order.api`.
+- Cross-module effects use application events, handled after commit.
+- CI runs `ApplicationModules.of(App.class).verify()`.
 
-You document allowed cycles (none).
+You document which cycles between modules are allowed: none.
 
-## Failure modes
+## Common mistakes
 
-Dumping everything in `service`. Reflection and Spring beans bypassing package rules. Modulith tests disabled because of one violation. Shared `util` becoming a dumping ground. Events as a way to smuggle entities across modules.
+- Dumping everything into one `service` package.
+- Reflection and Spring bean wiring that slip around the package rules.
+- Disabling the Modulith tests because of one violation, so a cycle quietly returns.
+- A shared `util` package that becomes a dumping ground.
+- Events that carry JPA entities, dragging a whole object graph across module boundaries. Pass ids, not entities.
+- A multi-module Maven build that still imports implementation JARs.
 
-Multi-module Maven that still imports impl jars.
+## When it's the wrong tool
 
-## When this is the wrong tool
-
-A 6-class app. Modulith is not a mesh. If you already have real microservices, package rules in one repo are a different problem. Do not use it as a substitute for code review of API design. Hexagonal ports may overlap: pick a vocabulary. If the team ignores the failing ArchUnit/Modulith test, the tool is theater.
-
-## A worked failure mode
-
-Modulith tests are skipped in CI; a cycle returns. Events are used but payloads include JPA entities that pull the graph across modules. The failure is a linter you do not run. Keep tests on, pass IDs not entities, and treat cycles as build breaks.
-
-Modulith is the wrong tool for a 4-class app. It will not replace product thinking. Use it when the codebase is large enough to cheat boundaries.
-
-A worked anti-pattern: the team ships the architecture, then staffs it like a toy. "Enforcing Module Boundaries in Spring Boot with Spring Modulith" needs boring operations: backups, timeouts, ownership, and a budget for the tax the idea always charges (compaction, replay, dual writes, extra latency, extra types). Unstaffed taxes come due at 2am. Put the tax in the design doc's cost section. If leadership wants the benefit without the tax, the honest answer is a smaller idea, not a heroic on-call rotation.
-
-The wrong-tool test is easier with a concrete customer. If a user can lose money, lose access, or see someone else's data when "Enforcing Module Boundaries in Spring Boot with Spring Modulith" is slightly misapplied, do not let the pattern ride on defaults. Tighten the API, add an assertion in CI, and refuse silent fallbacks that look like success. Most production failures here are not exotic; they are a missing bound, a missing key, or a missing check that the original paper assumed a careful operator would have.
+It's overkill for a six-class app. Modulith isn't a service mesh, and if you already have real microservices, package rules inside one repo are a different problem. It doesn't replace code review of API design. Hexagonal "ports" may overlap with modules, so pick one vocabulary. And if the team ignores the failing test, the tool is just theatre. Treat cycles as build breaks, and keep the tests on.

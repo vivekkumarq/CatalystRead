@@ -12,20 +12,22 @@ tags:
   - Java
 ---
 
-Spring Security is a servlet filter chain that either populates `SecurityContext` or rejects the request. Annotations like `@PreAuthorize` run later, in method security, and they assume the context is already set. If you do not know which filter runs, you will add a second JWT parser, disable CSRF "to make the SPA work," and still not know why actuator is public.
+At its heart, Spring Security is a chain of servlet **filters**. Each request passes through them in order, and by the end the chain has either filled in the `SecurityContext` (who this user is) or rejected the request.
 
-## The chain is a list, in order
+Annotations like `@PreAuthorize` run much later, in method security, and they assume the context has already been set. If you don't know which filter runs when, you end up adding a second JWT parser, disabling CSRF "to make the SPA work", and still not knowing why the actuator endpoints are public.
 
-`SecurityFilterChain` is beans of `Filter` with a request matcher. A typical API chain:
+## The chain is an ordered list
+
+A `SecurityFilterChain` is a list of `Filter` beans plus a rule for which requests it handles. A typical API chain runs roughly in this order:
 
 1. `DisableEncodeUrlFilter`, `WebAsyncManagerIntegrationFilter`
-2. `SecurityContextHolderFilter` (loads context from the repository, session or none)
+2. `SecurityContextHolderFilter`, which loads the security context (from the session, or nothing)
 3. `HeaderWriterFilter`, `CorsFilter`, `CsrfFilter`
 4. `LogoutFilter`
-5. Authentication filters (`BearerTokenAuthenticationFilter`, form login, etc.)
-6. `AuthorizationFilter` (the replacement for the old `FilterSecurityInterceptor`)
+5. Authentication filters, such as `BearerTokenAuthenticationFilter` or form login
+6. `AuthorizationFilter`, the replacement for the old `FilterSecurityInterceptor`
 
-A request matches **one** chain (first match wins in older setups; use `securityMatcher` so actuator and API do not share rules by accident).
+Each request matches exactly **one** chain. Give every chain a `securityMatcher`, so the actuator and your API don't share rules by accident.
 
 ```java
 @Bean
@@ -41,23 +43,29 @@ SecurityFilterChain api(HttpSecurity http) throws Exception {
 }
 ```
 
-Disabling CSRF is correct for a Bearer API and wrong for a cookie-session MVC app. Copying the API snippet into a Thymeleaf form app is a vulnerability, not a simplification.
+Disabling CSRF is correct for an API that uses bearer tokens, and **wrong** for a cookie-session MVC app. Copying this API snippet into a Thymeleaf app with forms creates a vulnerability, not a simplification.
 
-## Where JWT actually gets validated
+## Where the JWT is actually checked
 
-The resource-server filter extracts the bearer token, the `JwtDecoder` checks signature and `exp`, converters map claims to `JwtAuthenticationToken`. If your gateway already validated the token and you re-validate with a different JWK set, you will see intermittent 401s after key rotation. Pick one authority.
+The resource-server filter pulls out the bearer token. The `JwtDecoder` checks its signature and expiry, and converters turn the claims into a `JwtAuthenticationToken`.
 
-Anonymous authentication is a real `Authentication` object. `anonymous()` vs `permitAll()` vs `authenticated()` are not synonyms. Health checks often want `permitAll`; "user not logged in" pages want anonymous.
+If your gateway has already validated the token, and your service validates it again against a different set of keys (JWK set), you'll see random 401s after a key rotation. Pick one place to be the authority.
+
+An **anonymous** user is a real `Authentication` object. `anonymous()`, `permitAll()` and `authenticated()` are not interchangeable. Health checks usually want `permitAll`; "you're not logged in" pages want anonymous.
 
 ## Debugging
 
-Set logging for `org.springframework.security` to DEBUG in a **non-prod** clone and watch which filter failed. `SecurityContextHolder.getContext()` in a `@Async` method is empty unless you propagate the context: that is not a filter bug.
+In a **non-production** copy, set the logging level for `org.springframework.security` to DEBUG and watch which filter rejected the request.
 
-If a `@WebMvcTest` passes and the full app 401s, the test likely did not use the same `SecurityFilterChain` or used `@WithMockUser` while production expects a real JWT. Tests should hit the matcher you think production hits.
+If `SecurityContextHolder.getContext()` is empty inside an `@Async` method, that isn't a filter bug. The context isn't automatically copied to other threads; you have to propagate it.
+
+If a `@WebMvcTest` passes but the real app returns 401, the test probably didn't use the same `SecurityFilterChain`, or it used `@WithMockUser` while production expects a real JWT. Tests should hit the same matcher you think production hits.
 
 ## A worked example
 
-You expose `/api/**` as JWT and `/actuator/health` as public, with a second chain for a small admin UI that uses form login and CSRF. Two beans, two `securityMatcher`s. A request to `/api/orders` never hits the form-login filters. A test with `MockMvc` and `httpBasic` against `/api` fails for the right reason: that chain does not enable HTTP Basic.
+You expose `/api/**` with JWT and `/actuator/health` publicly, plus a second chain for a small admin UI that uses form login and CSRF. That's two beans with two `securityMatcher`s. A request to `/api/orders` never touches the form-login filters.
+
+A `MockMvc` test that uses `httpBasic` against `/api` fails, and for the right reason: that chain doesn't enable HTTP Basic.
 
 ```java
 .mockMvc.perform(get("/api/orders")
@@ -65,29 +73,28 @@ You expose `/api/**` as JWT and `/actuator/health` as public, with a second chai
     .andExpect(status().isOk());
 ```
 
-Generate the token from the same `JwtDecoder` as production, or use `jwt()` request post-processors that match claim names your converter expects (`sub`, `roles`).
+Generate the test token with the same `JwtDecoder` as production, or use the `jwt()` request post-processor with the claim names your converter expects (`sub`, `roles`).
 
-## Failure modes
+## Common mistakes
 
-`anyRequest().authenticated()` on a chain that also matches static assets blocks CSS after a "secure by default" copy-paste. CSRF disabled on a cookie session SPA is a classic hole. Multiple `SecurityFilterChain` beans without matchers collide; one wins unpredictably. `SecurityContext` in `CompletableFuture.supplyAsync` is empty, so `@PreAuthorize` on an async worker does nothing useful, or uses the wrong thread's context if you reuse threads.
+- **Blocking your CSS.** `anyRequest().authenticated()` on a chain that also matches static files blocks the CSS after a "secure by default" copy-paste.
+- **CSRF disabled for a cookie-session SPA.** A classic security hole.
+- **Several `SecurityFilterChain` beans without matchers.** They collide, and one wins unpredictably.
+- **Async work without the context.** Inside `CompletableFuture.supplyAsync`, the `SecurityContext` is empty, so `@PreAuthorize` on that worker does nothing useful, or picks up the wrong thread's context if threads are reused.
+- **A custom filter in the wrong place.** Added with `addFilterBefore` ahead of JWT parsing, it always sees an anonymous user. Added after `AuthorizationFilter`, it never sees the requests you expected.
+- **Rules that never run.** `permitAll` on `/api/**` in a chain that's never reached, because an earlier chain already matched the request.
 
-A custom filter inserted with `addFilterBefore` in the wrong place runs before the JWT is parsed and always sees anonymous.
+The fix for all of these: draw your chains, give each one matcher, and test with the real `HttpSecurity` setup.
 
 ## When this is the wrong tool
 
-Spring Security's filter chain is the wrong place to implement business "can this user see order 12?" beyond role/authority checks: that is domain authorization in the service. Do not use it as an API gateway (rate limits, WAF, mTLS termination belong at the edge). If the app is a batch job with no HTTP, you do not need a filter chain; use method security or nothing. Copying OAuth2 login into a machine-to-machine client is the wrong tool: use client credentials, not a browser filter chain.
+The filter chain is the wrong place for business rules like "can this user see order 12?", beyond simple role checks. That's domain authorisation and belongs in the service. It's also not an API gateway: rate limits, a WAF and mTLS termination belong at the edge.
 
-## Review checklist
+A batch job with no HTTP doesn't need a filter chain; use method security or nothing. And for machine-to-machine calls, use client credentials, not a browser-style OAuth2 login. If the `oauth2Login` defaults already do what you need, don't customise the order at all.
 
-- Each chain has a `securityMatcher`; actuator is not accidentally on the API chain.
-- CSRF matches the session story (on for cookies, off for Bearer-only).
-- JWT is validated in one place (gateway *or* resource server JWK set).
-- Slice tests hit the same matcher and token shape as production.
+## Checklist
 
-## A worked failure mode
-
-A custom filter is added after `AuthorizationFilter` and never sees anonymous requests as expected. `permitAll` on `/api/**` is overridden by a later stricter chain that is not hit because the first chain matched. CSRF is off for a cookie session. The failure is filter order folklore. Draw the chain, one matcher per chain, tests with `httpSecurity`.
-
-Security filter lore is the wrong tool if you can use oauth2Login defaults. Do not add filters to hide a misconfigured matcher. Understand order when you customize.
-
-A second, quieter failure is operational: the idea is copied from a talk into a path that has no rollback, no owner, and no metric that would show the invariant breaking. For "The Spring Security Filter Chain, From Request to SecurityContext", that usually means a Friday deploy with production as the first realistic test. Write down the user-visible symptom, the invariant, and the revert before you scale the pattern. If revert is a data rewrite, you do not have a revert. You have a project. Practice the failure in staging with production-sized data at least once, or you will practice it on customers.
+- Every chain has a `securityMatcher`, and the actuator isn't accidentally on the API chain.
+- CSRF matches how sessions work: on for cookies, off for bearer-only APIs.
+- JWTs are validated in one place, either the gateway or the resource server's JWK set.
+- Slice tests hit the same matcher, with the same kind of token, as production.

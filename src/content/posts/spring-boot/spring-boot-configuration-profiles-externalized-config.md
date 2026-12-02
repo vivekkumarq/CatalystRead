@@ -12,11 +12,13 @@ tags:
   - Backend Engineering
 ---
 
-Every Spring Boot project starts with one `application.yml` and, within a year, tends to accumulate five profile-specific files, a handful of environment variables nobody documented, and at least one property that only works because of the order two config sources happen to load in. None of that is inevitable: Spring's configuration model is more disciplined than most teams end up using it.
+Every Spring Boot project starts with one `application.yml`. Within a year it tends to have five profile-specific files, a handful of undocumented environment variables, and at least one property that only works because two config sources happen to load in a certain order.
 
-## Layering, Not Duplicating
+None of that is inevitable. Spring's configuration model is more disciplined than most teams use it.
 
-The instinct to copy the entire config file per environment and edit a few lines is the single biggest source of drift. Profile-specific files should contain only the values that actually differ; everything else stays in the base file and applies everywhere.
+## Layer, don't duplicate
+
+Copying the whole config file for each environment and editing a few lines is the biggest cause of drift. A profile-specific file should contain **only** the values that actually differ. Everything else stays in the base file and applies everywhere.
 
 ```yaml
 # application.yml — shared defaults
@@ -44,11 +46,13 @@ logging:
     root: WARN
 ```
 
-If a value is identical across every environment file, that's a signal it belongs in the base file, not a coincidence to leave alone.
+If a value is the same in every environment file, it belongs in the base file. That's a signal, not a coincidence.
 
-## Precedence Is a Feature, Use It Deliberately
+## Precedence is a feature: use it
 
-Spring Boot's property source precedence (command-line args, then environment variables, then profile-specific files, then the base file) exists so you can override without editing. The mistake teams make is fighting the order instead of using it: hardcoding an environment-specific value in a profile file when it should be an environment variable injected at deploy time.
+Spring Boot has a fixed order of property sources: command-line arguments, then environment variables, then profile-specific files, then the base file. It exists so you can override values without editing files.
+
+The common mistake is fighting this order instead of using it, for example hard-coding an environment-specific value in a profile file when it should be an environment variable set at deploy time.
 
 ```java
 @ConfigurationProperties(prefix = "app.payments")
@@ -67,11 +71,13 @@ app:
     max-retries: 3
 ```
 
-`@ConfigurationProperties` over scattered `@Value` injections gives you type-safe, validated, IDE-autocompletable configuration, and it fails fast at startup if a required property is missing rather than throwing a null pointer three requests into production traffic. Add `@Validated` with Bean Validation annotations on the record components for properties that have real constraints, like a positive retry count.
+Prefer `@ConfigurationProperties` over scattered `@Value` injections. You get type-safe configuration that's validated and autocompleted in your IDE. It also **fails at start-up** if a required property is missing, instead of throwing a null pointer three requests into production traffic.
 
-## Secrets Don't Belong in Any Profile File
+For properties with real limits, like a positive retry count, add `@Validated` and Bean Validation annotations to the record's fields.
 
-Regardless of how carefully profiles are organized, actual secrets (database passwords, API keys, signing keys) should never sit in a committed YAML file, profile-specific or not, even encrypted-at-rest in the repo. Pull them from environment variables backed by a secrets manager (Vault, AWS Secrets Manager, Kubernetes Secrets) at deploy time:
+## Secrets don't belong in any profile file
+
+However tidy your profiles are, real secrets (database passwords, API keys, signing keys) should never sit in a committed YAML file. That applies to profile files too, and even to secrets encrypted in the repo. Pull them from environment variables, backed by a secrets manager like Vault, AWS Secrets Manager or Kubernetes Secrets, at deploy time:
 
 ```yaml
 spring:
@@ -79,32 +85,40 @@ spring:
     password: ${DB_PASSWORD}
 ```
 
-For local development, a `.env` file loaded outside of version control, or `application-local.yml` git-ignored entirely, keeps real credentials off of every developer's machine's git history without adding friction.
+For local development, use a `.env` file kept out of version control, or an `application-local.yml` that git ignores entirely. That keeps real credentials out of git history without adding friction.
 
-## Naming Profiles for What They Are
+## Name profiles for what they are
 
-Resist naming profiles after infrastructure (`server1`, `blue`) when they should be named after purpose (`dev`, `staging`, `prod`, `test`). Infrastructure changes; the meaning of "production configuration" doesn't. It's also worth keeping a `default` profile lean and treating it as the safety net for local development and tests, not as a dumping ground. A `spring.profiles.active` that silently falls back to values nobody intended for production is a subtle way to ship the wrong connection pool size or logging level. Configuration should be boring enough that a new engineer can trace exactly which value wins for a given environment in under a minute; if that takes longer, the layering has gotten away from you.
+Name profiles after their **purpose** (`dev`, `staging`, `prod`, `test`), not after infrastructure (`server1`, `blue`). Infrastructure changes; what "production configuration" means doesn't.
+
+Keep the `default` profile lean. Treat it as the safety net for local development and tests, not a dumping ground. A `spring.profiles.active` that silently falls back to values never meant for production is a subtle way to ship the wrong pool size or log level.
+
+Configuration should be boring enough that a new engineer can work out which value wins in any environment in under a minute. If it takes longer, the layering has got away from you.
 
 ## A worked example
 
-`application.yml` has non-secrets. `application-prod.yml` has prod URLs. Secrets from env or a Secret manager via Spring Cloud / env vars. `@ConfigurationProperties(prefix = "billing")` with a record, validated on start. Profile `local` for developers. You never activate `prod` via a string in code.
+- `application.yml` holds the non-secret settings.
+- `application-prod.yml` holds the production URLs.
+- Secrets come from environment variables, or a secrets manager.
+- `@ConfigurationProperties(prefix = "billing")` binds to a record that's validated at start-up.
+- A `local` profile exists for developers.
+- `prod` is never activated by a string in code.
 
-A failing boot test: missing `BILLING_API_KEY` with `@Validated` properties.
+A start-up test proves the app refuses to boot when `BILLING_API_KEY` is missing.
 
-## Failure modes
+## Common mistakes
 
-Profile-specific files that override each other mysteriously (`last wins`). Secrets in git. `@Value` spaghetti. YAML vs env relaxed binding surprises (`BILLING_API_URL` vs `billing.api-url`). Too many profiles (`prod-eu-canary-3`). Changing config without restart when the app is not built for it.
+- Profile files that override each other in confusing ways, where the last one loaded wins.
+- Secrets committed to git, for example in `application-prod.yml`.
+- `@Value` annotations scattered everywhere.
+- Surprises from relaxed binding between env vars and YAML, such as `BILLING_API_URL` versus `billing.api-url`, mapping the wrong property.
+- Too many profiles, like `prod-eu-canary-3`.
+- The `dev` profile active in production because of a typo in an environment variable.
+- Changing config without a restart, when the app wasn't built for that.
+- `spring.profiles.active` baked into the container image.
 
-`spring.profiles.active` baked into the image.
+Fail fast on missing properties, and print the effective config at boot, with secrets redacted.
 
-## When this is the wrong tool
+## When profiles are the wrong tool
 
-Feature flags are not Spring profiles. Do not use profiles for tenant customization at runtime. A 200-key yaml is a smell: split modules. Kubernetes ConfigMaps vs Spring Cloud Config: pick one source of truth. If the process must reconfigure live, you need a watch, not a profile. Skip XML `applicationContext` for new apps.
-
-## A worked failure mode
-
-`prod` secrets sit in `application-prod.yml` in git. Profile `dev` is active in prod because of an env typo. A relaxed binding maps the wrong property. The failure is profiles as secret stores. Use env/KMS, fail fast on missing props, and print the effective config at boot (redacted).
-
-Profiles are the wrong tool for per-tenant config at scale. Do not compile secrets. Externalize and verify.
-
-When this pattern is stretched past its assumptions, the first outage looks like a mysterious performance cliff instead of a design limit. "Configuration Profiles and Externalized Config, Done Right" fails that way when traffic mix, data shape, or team skill does not match the blog that sold the approach. Keep a kill switch: feature flag, smaller blast radius, or an older path that still works. Measure the thing the idea claims to improve, not a vanity graph. If you cannot name a workload where you would refuse to use it, you have not finished the design.
+Feature flags are not Spring profiles. Don't use profiles for per-tenant customisation at runtime. A 200-key YAML file is a smell; split it into modules. Pick one source of truth, either Kubernetes ConfigMaps or Spring Cloud Config, not both. If the app must reconfigure itself while running, you need a watcher, not a profile. And skip the old XML `applicationContext` for new apps.
