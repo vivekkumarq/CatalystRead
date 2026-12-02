@@ -12,11 +12,30 @@ tags:
   - Distributed Systems
 ---
 
-DoorDash's platform has to keep three distinct groups happy simultaneously (consumers browsing and ordering, Dashers accepting and completing deliveries, and merchants receiving and fulfilling orders) and each group interacts with different services under different load patterns at different times. A dinner-rush spike in consumer order volume, a severe-weather event that strains Dasher supply, or a popular merchant suddenly going viral can each independently overload part of the system. Reliability engineering at DoorDash is largely about making sure that stress on one side of this marketplace degrades gracefully rather than cascading into an outage that hurts everyone.
+DoorDash's platform has to keep **three groups** happy at once:
+
+- **consumers**, browsing and ordering,
+- **Dashers**, accepting and completing deliveries,
+- **merchants**, receiving and preparing orders.
+
+Each group uses different services, under different load patterns, at different times. Any of these can overload part of the system on its own:
+
+- a dinner-rush spike in orders,
+- severe weather straining Dasher supply,
+- a popular merchant suddenly going viral.
+
+Reliability engineering at DoorDash is largely about making sure stress on one side of the marketplace **degrades gracefully**, instead of cascading into an outage that hurts everyone.
 
 ## Not every request deserves equal protection under stress
 
-A core idea behind load shedding is that under genuine overload, trying to serve every request at full quality guarantees serving none of them well: queues back up, latency spikes for everyone, and eventually the system falls over entirely. DoorDash's services are designed to recognize when they're approaching capacity and deliberately shed lower-priority load first, rather than treating every request as equally urgent. A request that's core to completing an in-progress order (confirming a Dasher's pickup, capturing a payment) gets protected ahead of a nice-to-have like a personalized recommendation module or a non-critical analytics call, which can be skipped or degraded without anyone's dinner being affected.
+The core idea of **load shedding**: under real overload, trying to serve every request at full quality guarantees serving **none** of them well.
+
+Queues back up, latency spikes for everyone, and eventually the system falls over.
+
+So DoorDash's services are designed to notice when they're approaching capacity, and deliberately **drop lower-priority work first**, rather than treating every request as equally urgent.
+
+- **Protected:** anything core to completing an order in progress, like confirming a Dasher's pickup, or capturing a payment.
+- **Shed first:** nice-to-haves like a personalized recommendation module, or a non-critical analytics call. These can be skipped or simplified without anyone's dinner being affected.
 
 ```text
 Under normal load:  serve everything, full feature set
@@ -26,33 +45,75 @@ Under severe load:  protect only core order-completion path
                      (accept, pickup, payment, delivery confirmation)
 ```
 
-## Circuit breakers to stop cascading failures
+## Circuit breakers stop cascading failures
 
-Because so many of DoorDash's services depend on each other (dispatch depends on Dasher location services, checkout depends on payment processing, search depends on catalog and inventory services) a single slow or failing dependency can quietly propagate delay throughout the whole call graph if callers keep waiting on it indefinitely. Circuit breakers address this by detecting when a downstream dependency is failing or responding too slowly, and short-circuiting further calls to it for a cooldown period, letting the calling service fail fast and fall back to a degraded response instead of piling up threads or connections waiting on a dependency that isn't going to answer in time.
+DoorDash's services depend heavily on one another:
 
-## Graceful degradation as a product decision, not just an engineering one
+- dispatch depends on Dasher location services,
+- checkout depends on payment processing,
+- search depends on catalogue and inventory services.
 
-Deciding what "degraded but functional" looks like for DoorDash's core flows requires product judgment as much as systems design. Should search fall back to a simpler, less personalized ranking if the full ranking service is struggling, or should certain features be hidden entirely under load? These trade-offs get decided ahead of time, encoded into fallback behavior, rather than improvised during an actual incident, so that when load shedding does kick in, the resulting degraded experience is a deliberate, tested state rather than whatever happens to break first.
+A single slow or failing dependency can quietly spread delay through the whole call graph, if callers keep waiting on it forever.
 
-## Testing degradation before it's needed for real
+**Circuit breakers** fix this:
 
-Much like scheduled load testing at other companies, DoorDash's reliability practice includes deliberately inducing failure and overload conditions in controlled settings to confirm that load shedding, circuit breakers, and fallback behavior actually trigger and behave as designed, since untested resilience code is one of the more common ways a system fails precisely when it's needed most.
+1. They detect when a downstream dependency is failing, or responding too slowly.
+2. They **stop calling it** for a cooldown period.
+3. The calling service **fails fast**, and falls back to a degraded response.
 
-## What broke when they scaled
+That's far better than piling up threads or connections waiting on a dependency that isn't going to answer in time.
 
-A three-sided marketplace fails asymmetrically. If Dasher tracking dies, consumers still order and restaurants still cook, then food sits. If the order-placement API dies, nobody cooks. Load shedding that drops random 10% of all traffic can drop checkout while keeping a recommendation carousel healthy, which is the wrong survival function. DoorDash's reliability writing emphasizes shedding the cheapest, least revenue-critical work first (extra personalization, nonessential banners) and protecting checkout, dispatch, and payment paths.
+## Graceful degradation is a product decision, not just an engineering one
 
-Cascades are the other break. A slow downstream (maps, notifications, fraud) without a deadline turns every thread into a wait. Circuit breakers and bulkheads are how you keep "ratings service sad" from becoming "cannot place order." Graceful degradation is a product spec: show last-known ETA, hide the live map, queue the SMS. That spec has to be tested with game days; it will not appear under unit tests.
+Deciding what "degraded but working" looks like for DoorDash's core flows needs **product judgment** as much as systems design.
 
-Lunch and dinner spikes are predictable DDoS from your own customers. Autoscale that lags 10 minutes is an outage. Shed and degrade while capacity catches up.
+- Should search fall back to simpler, less personalized ranking if the full ranking service is struggling?
+- Or should some features be hidden entirely under load?
 
-## A smaller-team version of the same idea
+These trade-offs are decided **ahead of time**, and built into fallback behaviour, rather than improvised during an incident.
 
-List endpoints in priority order. Put timeouts on every RPC shorter than the user SLO. When concurrency hits a limit, fail the lowest-priority handler with a canned response. Practice turning off one noncritical feature. Do not require a service mesh to do this. A semaphore and a feature flag get you started.
+So when load shedding kicks in, the degraded experience is a **deliberate, tested state**, not whatever happens to break first.
 
-## What you can borrow
+## Test degradation before you need it
 
-- Rank your own requests or features by criticality ahead of time, so load shedding under real pressure has a clear priority order to follow instead of being improvised.
-- Add circuit breakers around dependencies that can fail slowly, not just ones that fail outright. A hanging dependency is often more damaging than one that errors immediately.
-- Decide what "degraded but working" looks like for your core flows in advance, as a deliberate design decision, not an incident-time improvisation.
-- Regularly test your failure-handling code under simulated load; untested fallback paths tend to fail exactly when you need them.
+Like scheduled load testing elsewhere, DoorDash's reliability practice includes deliberately causing failure and overload in **controlled settings**. That confirms load shedding, circuit breakers and fallbacks actually trigger, and behave as designed.
+
+**Untested resilience code** is one of the most common ways a system fails exactly when it's needed most.
+
+## What broke as they scaled
+
+**A three-sided marketplace fails asymmetrically.**
+
+- If Dasher tracking dies, consumers still order and restaurants still cook, and then the food just sits.
+- If the order-placement API dies, nobody cooks at all.
+
+**Random shedding protects the wrong things.** Load shedding that drops a random 10% of *all* traffic can drop checkout while keeping a recommendation carousel healthy. That's exactly the wrong survival function.
+
+DoorDash's reliability writing emphasizes:
+
+- shedding the cheapest, least revenue-critical work first (extra personalization, non-essential banners),
+- protecting the checkout, dispatch and payment paths.
+
+**Cascades are the other way it breaks.** A slow downstream service (maps, notifications, fraud checks) with no deadline turns every thread into a wait.
+
+Circuit breakers and **bulkheads** are how you stop "the ratings service is sad" from becoming "nobody can place an order".
+
+**Graceful degradation is a product spec.** Show the last-known ETA, hide the live map, queue the SMS. That spec has to be tested with game days. It won't show up in unit tests.
+
+**Meal peaks are a predictable DDoS from your own customers.** An autoscaler that lags by 10 minutes is an outage. Shed and degrade while capacity catches up.
+
+## The same idea for a smaller team
+
+- List your endpoints in priority order.
+- Put a timeout on every remote call, shorter than the user-facing service level.
+- When concurrency hits a limit, fail the lowest-priority handler with a canned response.
+- Practise switching off one non-critical feature.
+
+You don't need a service mesh for this. A semaphore and a feature flag will get you started.
+
+## What to take away
+
+- Rank your requests and features by how critical they are, ahead of time, so load shedding under real pressure has a clear order to follow, instead of being improvised.
+- Add circuit breakers around dependencies that can fail *slowly*, not just ones that fail outright. A hanging dependency often does more damage than one that errors immediately.
+- Decide in advance what "degraded but working" looks like for your core flows, as a deliberate design decision, not something improvised during an incident.
+- Regularly test your failure-handling code under simulated load. Untested fallback paths tend to fail exactly when you need them.
