@@ -16,40 +16,59 @@ sources:
     url: "https://arxiv.org/abs/2201.11903"
 ---
 
-Few-shot prompting with direct answers hits a wall on multi-step arithmetic and symbolic puzzles. Wei and colleagues put the *work* in the demonstrations: not only the final number, but a natural-language trace of the steps. On large enough models, that prompt style jumped accuracy on GSM8K-style math and similar tasks compared with answer-only exemplars. Smaller models often did not get the same lift. The paper is a scaling-plus-prompt result, not a guarantee that "let's think step by step" saves a 1B parameter chatbot.
+**Few-shot prompting** means showing a model a few worked examples in the prompt before your real question. When those examples only show the final answers, models hit a wall on multi-step arithmetic and symbolic puzzles.
 
-The engineering reading is unromantic. You were going to need those intermediate checks in the product anyway (units, intermediate totals, tool results). CoT is a way to get the model to emit them in the same string you already send to a parser. It is not a proof system.
+Wei and colleagues put the **working** into the examples: not just the final number, but a step-by-step explanation in plain language. On large enough models, this **chain-of-thought (CoT)** prompting made accuracy jump on GSM8K-style maths and similar tasks, compared with examples showing answers only.
 
-## Why size showed up in the plots
+Smaller models often didn't get the same lift. The paper is a result about *scale plus prompting*. It doesn't guarantee that "let's think step by step" will rescue a 1-billion-parameter chatbot.
 
-The authors emphasize that CoT becomes useful when the model is already competent enough to imitate a reasoning *format* and to do local steps correctly. A small model will emit a convincing trace that ends in the wrong number. If your eval only reads the last integer, you will ship fluent wrongness. If your eval reads the trace, you will see the local arithmetic is already garbage and prompting will not save you.
+The engineering reading is unromantic. You were going to need those intermediate checks in your product anyway: units, subtotals, tool results. CoT is a way to get the model to write them out, in the same string you already send to a parser. It isn't a proof system.
 
-The traces in the paper are human-written few-shot examples. Later "zero-shot CoT" ("think step by step") is a cousin, not the same experiment. Few-shot CoT also consumes a lot of context. Four long solutions can crowd out the test question. Compress the traces to the steps that actually branch.
+## Why model size shows up in the plots
 
-## Faithfulness is not included
+The authors stress that CoT becomes useful once a model is already capable enough to copy a reasoning *format*, and to do each small step correctly.
 
-A correct final answer can sit under an inconsistent trace, and a pretty trace can hide a guess. Do not use CoT text as an audit log for regulators unless you have a verifier (code interpreter, unit checks, retrieval citations) that does not trust the prose. The paper's claim is empirical accuracy on benchmarks, not interpretability.
+A small model will write a convincing explanation that ends in the wrong number.
 
-Self-consistency (sample multiple traces, vote) is a later add-on that often helps and multiplies cost. Treat it as a product knob with a latency budget, not as part of the 2022 method.
+- If your evaluation only reads the final number, you'll ship fluent wrongness.
+- If your evaluation reads the steps, you'll see that the small model's local arithmetic is already garbage, and no prompt will save it.
 
-## A worked GSM-style product
+**The traces in the paper were written by people**, as few-shot examples. The later "zero-shot CoT" trick ("think step by step") is a cousin, not the same experiment.
 
-Invoice line items, tax rules, a total. Direct prompting fails when there are five lines. CoT prompting with one worked invoice in the prompt, then a regex on "Total:". You still run a deterministic summer on the parsed lines and ignore the model's total when they disagree. The trace is for debugging and for the model's own intermediate scratchpad. The verifier is the system of record. That hybrid is how you borrow the paper without buying the hallucination.
+Few-shot CoT also eats context. Four long worked solutions can crowd out the actual question. Trim the examples down to the steps that really matter.
 
-## Failure modes
+## The explanation isn't guaranteed to be faithful
 
-**CoT on classification tasks that do not need it**, paying tokens for a paragraph that does not change the label.
+A correct final answer can sit under an inconsistent explanation, and a tidy explanation can hide a guess.
 
-**Leaking the answer format** so the model copies "the answer is 42" from a demo with a different question.
+Don't use CoT text as an audit log for regulators, unless you also have a **verifier** that doesn't trust the prose: a code interpreter, unit checks, or retrieval citations. The paper claims better accuracy on benchmarks, not interpretability.
 
-**Evaluating only exact match on the final number** while traces are nonsense.
+**Self-consistency** (sampling several explanations and taking a vote) is a later add-on. It often helps, and multiplies the cost. Treat it as a product setting with a latency budget, not as part of the 2022 method.
 
-**Assuming CoT reduces jailbreaks.** Extra reasoning tokens can also help the model talk itself into a bad action.
+## An example: invoice totals
 
-## What you can borrow
+Say you need totals for invoices with several line items and tax rules. Prompting for the total directly fails once there are five lines.
 
-- Put worked traces in the prompt when the task is genuinely multi-step and the model is large enough to imitate the format.
-- Parse and verify intermediates; do not treat the chain as an audit log.
-- Budget tokens: short traces that match the real branching, not essays.
-- Measure small models separately; CoT is not a substitute for capacity.
-- Skip CoT when a tool or a spreadsheet can do the steps exactly.
+So you use CoT, with one worked invoice in the prompt, and extract the answer with a regex on "Total:".
+
+But you *also* run deterministic code that adds up the parsed line items, and if the two disagree, you ignore the model's total.
+
+- The explanation is for debugging, and acts as the model's own scratchpad.
+- The verifier is the system of record.
+
+That hybrid is how you borrow from the paper without also buying the hallucinations.
+
+## Common mistakes
+
+- **Using CoT for classification tasks that don't need it**, paying tokens for a paragraph that doesn't change the label.
+- **Leaking the answer format**, so the model copies "the answer is 42" from an example with a different question.
+- **Only checking the final number for an exact match**, while the explanations are nonsense.
+- **Assuming CoT reduces jailbreaks.** Extra reasoning tokens can also help the model talk itself into a bad action.
+
+## What to take away
+
+- Put worked explanations in the prompt when the task is genuinely multi-step, and the model is large enough to copy the format.
+- Parse and check the intermediate results. Don't treat the chain as an audit log.
+- Budget your tokens: short explanations that match the real decision points, not essays.
+- Measure small models separately. CoT doesn't substitute for model capacity.
+- Skip CoT entirely when a tool or a spreadsheet can do the steps exactly.

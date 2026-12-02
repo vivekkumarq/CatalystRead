@@ -12,7 +12,9 @@ tags:
   - Performance
 ---
 
-Serving an LLM efficiently is a different engineering problem than training one, and it's dominated by a fact that surprises people coming from traditional web services: generation is memory-bandwidth bound, not compute bound, for most of the time it spends producing a response. Understanding why changes what you optimize.
+Serving an LLM efficiently is a different engineering problem from training one. It's dominated by a fact that surprises people coming from ordinary web services: **for most of the time it spends writing a response, generation is limited by memory bandwidth, not by compute.**
+
+Understanding why changes what you optimize.
 
 ```flow
 {
@@ -82,24 +84,34 @@ Serving an LLM efficiently is a different engineering problem than training one,
 }
 ```
 
-## Why generation is memory-bound
+## Why generation is limited by memory
 
-Producing each output token requires reading the entire model's weights (and the growing key-value cache) from GPU memory, but doing relatively little compute per token compared to that memory movement. This is why batching (processing many requests' token generation together) gives such large throughput gains: the weights get read from memory once and reused across every request in the batch, amortizing the expensive part over more useful work. A single request without batching leaves most of the GPU's compute capacity idle while it waits on memory bandwidth.
+To produce each output token, the GPU has to read the model's **entire set of weights** (plus the growing key-value cache) from memory. But it does relatively little computation per token, compared with all that data movement.
 
-## Continuous batching solves the naive batching problem
+That's why **batching**, generating tokens for many requests together, gives such huge throughput gains. The weights are read from memory once, and reused for every request in the batch, spreading the expensive part over more useful work.
 
-Naive batching groups requests that arrive together and waits for the whole batch to finish before starting the next one, but requests in a batch finish generating at different lengths, so short requests sit idle waiting for the longest one to complete, wasting the GPU slots they'd otherwise free up. Continuous (or "in-flight") batching solves this by adding new requests into a running batch as soon as a slot frees up from a finished request, rather than batching at fixed intervals.
+A single request with no batching leaves most of the GPU's compute sitting idle, waiting on memory.
+
+## Continuous batching fixes the naive kind
+
+**Naive batching** groups requests that arrive together, then waits for the whole batch to finish before starting the next.
+
+But requests finish at different lengths. Short ones sit idle, waiting for the longest, wasting GPU slots they could have freed.
+
+**Continuous** (or "in-flight") batching adds a new request into the running batch as soon as any slot frees up, instead of batching at fixed intervals.
 
 ```text
 Naive batching:     [A B C D] wait-for-slowest [E F G H] wait-for-slowest ...
 Continuous batching: [A B C D] -> C finishes -> [A B E D] -> B finishes -> [A F E D] -> ...
 ```
 
-This is the single biggest lever most inference-serving frameworks (vLLM, TensorRT-LLM, and similar) apply, and it's largely why self-hosted serving throughput improved so much once these frameworks matured. The underlying model didn't change, the scheduling did.
+This is the single biggest lever most inference-serving frameworks (vLLM, TensorRT-LLM and similar) apply. It's largely why self-hosted serving throughput improved so much once those frameworks matured. The model didn't change. The scheduling did.
 
-## KV cache: the memory cost of not recomputing attention
+## The KV cache: the memory cost of not recomputing attention
 
-The key-value cache stores the attention keys and values for every token already generated, so the model doesn't have to recompute attention over the full sequence from scratch for each new token. This is essential for speed but expensive in memory. It grows linearly with sequence length and batch size, and it's frequently the actual constraint on how many concurrent requests a GPU can serve, more than the model weights themselves for long-context workloads.
+The **key-value (KV) cache** stores the attention keys and values for every token already generated. That way, the model doesn't recompute attention over the whole sequence from scratch for each new token.
+
+It's essential for speed, but expensive in memory. It grows linearly with sequence length and batch size. For long-context workloads, it's often the real limit on how many requests a GPU can serve at once, more than the model weights themselves.
 
 ```python
 # Rough KV cache size per request (conceptual)
@@ -113,13 +125,18 @@ kv_cache_bytes = (
 )
 ```
 
-Techniques like paged attention (managing the KV cache in fixed-size blocks rather than contiguous memory, the way an OS manages virtual memory) reduce fragmentation and let a server pack more concurrent requests into the same GPU memory. Grouped-query attention, a model architecture choice made at training time, reduces KV cache size directly by having multiple query heads share key/value heads.
+Two techniques help:
 
-## Speculative decoding: trading extra compute for lower latency
+- **Paged attention** manages the KV cache in fixed-size blocks, instead of one contiguous chunk, much like an operating system manages virtual memory. It reduces fragmentation, so a server can fit more requests into the same GPU memory.
+- **Grouped-query attention** is an architecture choice made at training time. Several query heads share each key/value head, which directly shrinks the KV cache.
 
-Speculative decoding uses a small, fast "draft" model to propose several tokens ahead, then has the full model verify them all in a single forward pass: accepting the ones that match what the full model would have generated and only falling back to normal generation where they diverge. Because verifying several tokens in parallel is cheap relative to generating them one at a time, this can meaningfully cut latency when the draft model's guesses are frequently correct, which tends to happen on more predictable text (code, structured output) more than on highly creative or unpredictable generation.
+## Speculative decoding: extra compute for lower latency
 
-## What to actually tune, roughly in priority order
+**Speculative decoding** uses a small, fast "draft" model to propose several tokens ahead. The full model then checks them all in a single forward pass, accepting the ones that match what it would have produced, and falling back to normal generation where they differ.
+
+Checking several tokens at once is cheap compared with generating them one by one. So this can noticeably cut latency when the draft model's guesses are often right, which happens more with predictable text (code, structured output) than with creative writing.
+
+## What to tune, roughly in priority order
 
 | Lever | Effect |
 |---|---|
@@ -128,12 +145,21 @@ Speculative decoding uses a small, fast "draft" model to propose several tokens 
 | Quantization | Smaller memory footprint, some quality trade-off: see quantization specifically |
 | Speculative decoding | Lower latency on predictable content, extra engineering complexity |
 
-For most teams not building their own inference stack from scratch, the practical takeaway is choosing a serving framework that already implements continuous batching and efficient KV cache management well, rather than trying to hand-roll these optimizations.
+For most teams that aren't building their own inference stack from scratch, the practical takeaway is: choose a serving framework that already does continuous batching and KV cache management well, rather than hand-rolling these optimizations.
 
-## A worked failure mode
+## A real way this goes wrong
 
-A chat service enables continuous batching and a large KV cache on one GPU. Latency p50 looks great until a few users paste novels: their sequences pin cache memory, batch size collapses, and everyone else's p99 explodes. Speculative decoding is turned on with a draft model trained on a different domain; reject rates are high, so you pay draft cost without throughput. Another team quantizes weights to 4-bit and keeps fp16 KV, then OOMs on context they used to fit. The failure is optimizing a single kernel metric in isolation. Bound max sequence length per request, isolate heavy jobs, measure tokens per second at a realistic mix of short and long prompts, and treat KV cache as a first-class capacity budget.
+- A chat service turns on continuous batching and a large KV cache on one GPU. Median latency looks great, until a few users paste in novels. Their long sequences pin cache memory, the batch size collapses, and everyone else's slowest requests explode.
+- Speculative decoding is switched on with a draft model trained on a different domain. Most guesses get rejected, so you pay for the draft without any speed-up.
+- Another team quantizes the weights to 4-bit but keeps the KV cache in fp16, then runs out of memory on context lengths that used to fit.
 
-## When this is the wrong tool
+The root mistake is optimizing one kernel metric in isolation. Cap the maximum sequence length per request, isolate heavy jobs, measure tokens per second on a realistic mix of short and long prompts, and treat the KV cache as a first-class capacity budget.
 
-If traffic is a few requests per minute, buy a bigger instance or an API; custom batching kernels will not pay back. Speculative decoding is the wrong tool when the draft is inaccurate or the sequence is tiny. Quantization is the wrong tool if evals show task failure on numbers or code and you have no quality gate. Do not chase FlashAttention versions while the prompt still includes a 200k-token dump. Inference optimization is for a hot path with a cost or latency SLO, not a weekend refactor of a prototype that still has no evals.
+## When inference optimization is the wrong focus
+
+- If you get a few requests a minute, buy a bigger instance or use an API. Custom batching kernels won't pay back.
+- Speculative decoding doesn't help when the draft is inaccurate, or the sequences are tiny.
+- Quantization is wrong if evaluations show failures on numbers or code, and you have no quality gate.
+- Don't chase FlashAttention versions while your prompt still includes a 200,000-token dump.
+
+Inference optimization is for a hot path with a cost or latency target, not a weekend refactor of a prototype that doesn't even have evaluations yet.

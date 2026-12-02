@@ -16,40 +16,68 @@ sources:
     url: "https://arxiv.org/abs/2103.00020"
 ---
 
-Supervised ImageNet classifiers learn a fixed label set. CLIP learns to score whether an image and a string belong together. Radford and colleagues trained a vision encoder and a text encoder so that matched pairs from 400 million web (image, caption) examples have high cosine similarity and mismatched pairs do not. At test time, you turn class names into captions ("a photo of a {label}"), embed them once, and pick the class whose text embedding is closest to the image. That is a zero-shot classifier whose vocabulary is a prompt, not a trained head.
+A supervised ImageNet classifier learns a **fixed** set of labels. **CLIP**, from Radford and colleagues, learns something more flexible: how well an image and a piece of text belong together.
 
-The product inheritance is everywhere: image search by query string, moderation that scores "this image matches this policy phrase," and multimodal RAG that retrieves on a joint space. If you only remember "CLIP is for zero-shot ImageNet," you missed the interface. The interface is a shared embedding space with a contrastive loss.
+It trains two encoders:
 
-## InfoNCE at web batch sizes
+- a **vision encoder** for images,
+- a **text encoder** for captions.
 
-The training loss is a symmetric cross-entropy over the batch's similarity matrix: each image should pick its caption and each caption its image. Temperature is a learned or tuned scalar. Batch size is not a detail. Contrastive learning needs hard negatives, and a small batch is a weak negative set. CLIP's compute story is as much "huge batches on the similarity matrix" as it is "ResNet versus ViT."
+They're trained on 400 million (image, caption) pairs from the web, so that matching pairs get high cosine similarity, and mismatched pairs don't.
 
-The paper compares vision backbones and scaling. ViT variants became the default descendant. The text tower is a transformer over BPE. If you replace the text tower with a bag of words, you lose composition ("red car" versus "car"). If you replace the image tower with a tiny CNN, you lose the zero-shot numbers people cite.
+At test time, you can turn class names into captions, like "a photo of a {label}", embed them once, then pick the class whose text embedding is closest to the image. That gives you a **zero-shot** classifier, whose vocabulary is a prompt rather than a trained classification head.
 
-## Prompts are weights you can edit without training
+This pattern is everywhere in products:
 
-Zero-shot accuracy moved with prompt engineering: ensembles of templates, more descriptive class names, and later work on learned prompts. That is a feature and a footgun. A product that hard-codes `a photo of a {x}` will silently fail on diagrams, screenshots, and medical scans. The model did not "not work." Your text distribution did not match the caption distribution.
+- image search by typed query,
+- moderation that scores "does this image match this policy phrase?",
+- multimodal RAG that retrieves in a shared space.
 
-CLIP is also not a detector. A high similarity to "a photo of a person" does not give you a box. It is not a captioner; the text encoder scores strings you propose, it does not decode an open-ended caption unless you add a generator. Teams that ask CLIP to "describe the image" are using the wrong paper.
+If you only remember "CLIP is for zero-shot ImageNet", you've missed the point. The point is the interface: **a shared embedding space, trained with a contrastive loss**.
 
-## A worked zero-shot head
+## The contrastive loss at web-scale batch sizes
 
-You have 40 product categories. You embed 40 templates per category, L2-normalize, average, and store a 40 × d matrix. At inference you embed the image once and take argmax cosine. You then log the top-3 scores. When the top two are close, you fall back to a supervised head or a human. That hybrid is more honest than claiming CLIP replaced labeling. CLIP replaced labeling for the easy head of the distribution and for new categories you can name in English.
+The training loss looks at the similarity matrix for a whole batch. Each image should pick out its own caption, and each caption its own image, using a symmetric cross-entropy. A **temperature** value, learned or tuned, sharpens the comparisons.
 
-## Failure modes
+**Batch size isn't a detail.** Contrastive learning needs hard negatives, and a small batch gives a weak set of negatives. CLIP's compute story is as much about "huge batches over the similarity matrix" as about ResNet versus ViT.
 
-**Spurious text correlations.** Captions that mention watermarks, stock-photo credit, or "screenshot" leak into the space.
+The paper compares vision backbones and scaling. ViT variants became the default descendant. The text encoder is a transformer over BPE tokens.
 
-**Social stereotypes in web alt-text.** Zero-shot is not a fairness story.
+- Replace the text encoder with a bag of words, and you lose composition: "red car" versus "car".
+- Replace the image encoder with a tiny CNN, and you lose the zero-shot results people quote.
 
-**Using CLIP embeddings as dense classifiers on a tiny in-domain set** without calibration. Cosine is not a probability.
+## Prompts are weights you can change without training
 
-**Image-image retrieval with a text-tuned space** without checking whether that geometry matches your metric.
+Zero-shot accuracy moved with prompt engineering: using an ensemble of templates, more descriptive class names, and later, learned prompts. That's both a feature and a trap.
 
-## What you can borrow
+A product that hard-codes `a photo of a {x}` will quietly fail on diagrams, screenshots and medical scans. The model didn't "not work". Your text just didn't match the kind of captions it was trained on.
 
-- Train (or reuse) a joint space when your interface is "score this image against this language," not a closed label set.
-- Treat prompt templates as part of the shipped model; version them.
-- Keep batch size and normalization (L2) explicit in any reimplementation.
-- Pair CLIP-style retrieval with a fallback when scores are close or the domain is far from web photos.
-- Do not use CLIP as an object detector or an open-ended captioner.
+**CLIP is not a detector.** A high similarity to "a photo of a person" doesn't give you a bounding box.
+
+**CLIP is not a captioner.** Its text encoder scores strings that *you* propose. It can't write an open-ended caption unless you add a generator. Teams that ask CLIP to "describe the image" are using the wrong paper.
+
+## An example: a zero-shot classifier head
+
+You have 40 product categories.
+
+1. Write 40 prompt templates for each category, embed them, L2-normalize them and average them. Store the result as a 40 × d matrix.
+2. At inference, embed the image once, and take the category with the highest cosine similarity.
+3. Log the top 3 scores.
+4. When the top two scores are close, fall back to a supervised classifier or a person.
+
+That hybrid is more honest than claiming CLIP replaced labelling. CLIP replaced labelling for the *easy* part of the distribution, and for new categories you can name in English.
+
+## Common mistakes
+
+- **Spurious text correlations.** Captions that mention watermarks, stock-photo credits or "screenshot" leak into the space.
+- **Social stereotypes** carried over from web alt-text. Zero-shot isn't a fairness story.
+- **Treating cosine similarity as a probability.** Using CLIP embeddings as classifiers on a small in-domain set without calibration is risky.
+- **Using a text-tuned space for image-to-image retrieval**, without checking that its geometry suits your metric.
+
+## What to take away
+
+- Train, or reuse, a joint space when your interface is "score this image against this text", not a fixed label set.
+- Treat prompt templates as part of the shipped model, and version them.
+- In any reimplementation, keep batch size and L2 normalization explicit.
+- Pair CLIP-style retrieval with a fallback for close scores, or for domains far from web photos.
+- Don't use CLIP as an object detector or an open-ended captioner.

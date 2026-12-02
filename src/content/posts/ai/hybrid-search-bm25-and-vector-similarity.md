@@ -12,7 +12,17 @@ tags:
   - Embeddings
 ---
 
-Pure vector search is worse than keyword search at exactly the queries that matter most in technical and enterprise settings: exact identifiers, error codes, product SKUs, acronyms, and rare proper nouns. Embedding models are trained to capture semantic meaning, and a string like "ERR_429_RATE_LIMIT" doesn't have much semantic meaning to compress. It's an identifier, and identifiers are what keyword search was built for. Hybrid search exists because these two methods fail on complementary query types.
+Pure vector search does *worse* than keyword search on exactly the queries that matter most in technical and enterprise settings:
+
+- exact identifiers,
+- error codes,
+- product SKUs,
+- acronyms,
+- rare proper nouns.
+
+Embedding models are trained to capture **meaning**. A string like "ERR_429_RATE_LIMIT" doesn't have much meaning to capture. It's an identifier, and identifiers are what keyword search was built for.
+
+**Hybrid search** exists because the two methods fail on *opposite* kinds of query.
 
 ```flow
 {
@@ -68,7 +78,14 @@ Pure vector search is worse than keyword search at exactly the queries that matt
 
 ## Why embeddings struggle with exact terms
 
-An embedding model maps "how do I fix a rate limit error" and "ERR_429_RATE_LIMIT troubleshooting" close together in vector space if it's a good model, but it can also map that specific error code close to semantically related but wrong content, because the model is reasoning about meaning, not matching the literal string. BM25, a classic term-frequency ranking algorithm, does the opposite well: it rewards exact and near-exact term matches, weighted by how rare and how discriminative the term is across the corpus. A rare error code appearing in a document is a strong signal under BM25 and a weak, unreliable one under pure embedding similarity.
+A good embedding model will put "how do I fix a rate limit error" and "ERR_429_RATE_LIMIT troubleshooting" close together. But it may also put that specific error code close to content that's *related but wrong*, because the model is reasoning about meaning, not matching the literal string.
+
+**BM25**, a classic ranking algorithm based on term frequency, is good at exactly the opposite. It rewards exact and near-exact term matches, weighted by how rare and distinctive each term is across the corpus.
+
+A rare error code appearing in a document is:
+
+- a **strong** signal under BM25,
+- a **weak, unreliable** signal under pure embedding similarity.
 
 ```python
 # BM25 rewards rare, exact matches — no semantic understanding needed
@@ -78,11 +95,13 @@ bm25_scores = bm25_index.search("ERR_429_RATE_LIMIT", top_k=20)
 vector_scores = vector_index.search(embed("ERR_429_RATE_LIMIT"), top_k=20)
 ```
 
-Neither ranking alone is reliable across a typical query mix that includes both natural-language questions and exact-term lookups.
+Neither ranking on its own is reliable for a typical mix of queries, which includes both natural-language questions and exact-term lookups.
 
-## Score fusion: don't just average raw scores
+## Combining scores: don't just average them
 
-BM25 scores and cosine similarity scores live on entirely different scales and distributions, so naively averaging them is meaningless. A BM25 score of 8.2 and a cosine similarity of 0.82 aren't comparable numbers. Reciprocal Rank Fusion (RRF) sidesteps this by combining rank position instead of raw score, which makes it robust to the scale mismatch without needing to calibrate anything.
+BM25 scores and cosine similarity scores live on completely different scales. A BM25 score of 8.2 and a cosine similarity of 0.82 aren't comparable numbers, so naively averaging them is meaningless.
+
+**Reciprocal Rank Fusion (RRF)** avoids the problem by combining **rank positions** instead of raw scores. That makes it robust to the scale mismatch, with no calibration needed.
 
 ```python
 def reciprocal_rank_fusion(bm25_results, vector_results, k=60):
@@ -94,11 +113,16 @@ def reciprocal_rank_fusion(bm25_results, vector_results, k=60):
     return sorted(scores.items(), key=lambda x: x[1], reverse=True)
 ```
 
-The constant `k` (commonly 60) dampens the influence of any single ranking's top result dominating the fused score. It's a reasonable default, but worth sanity-checking against your own query set rather than assuming it transfers.
+The constant `k` (commonly 60) stops any single ranking's top result from dominating the combined score. It's a reasonable default, but check it against your own query set rather than assuming it transfers.
 
-## When to weight one signal higher than the other
+## When to weight one signal more
 
-Straight RRF treats both signals equally, but query intent often tells you which should dominate. A query that's mostly an exact identifier or short technical term benefits from weighting BM25 higher; a long natural-language question benefits from weighting vector similarity higher. Some systems detect this heuristically (query length, presence of identifiers matching known patterns) and adjust fusion weights per query rather than using one fixed formula for everything.
+Plain RRF treats both signals equally. But a query's intent often tells you which should win:
+
+- A query that's mostly an exact identifier, or a short technical term, benefits from weighting **BM25** higher.
+- A long natural-language question benefits from weighting **vector similarity** higher.
+
+Some systems detect this with simple rules (query length, or whether it contains identifiers matching known patterns) and adjust the weights per query, rather than using one fixed formula for everything.
 
 | Query characteristic | Favor |
 |---|---|
@@ -107,14 +131,34 @@ Straight RRF treats both signals equally, but query intent often tells you which
 | Acronyms and domain jargon | BM25 |
 | Paraphrased or conceptual question | Vector similarity |
 
-## It's not free: index and maintain both
+## It isn't free: you run and maintain both
 
-Hybrid search means running and maintaining two indexes, keeping them in sync on every document update, and adding the fusion step to your query latency budget. For corpora that are almost entirely natural-language prose with no meaningful identifiers, the lift from adding BM25 may not be worth the operational overhead. For anything with technical content, product catalogs, or exact-match-sensitive queries, the recall improvement is usually large enough to justify it: measure it directly on your own golden query set rather than assuming either way.
+Hybrid search means:
 
-## A worked failure mode
+- running two indexes,
+- keeping them in sync on every document update,
+- adding the fusion step to your query latency budget.
 
-A docs search replaces BM25 with embeddings only. Queries like `error 0x80070005` and SKU `NX-14b` fall to nearest neighbors of unrelated "permission" prose. Recall looks fine on a paraphrase-heavy eval set and terrible on production query logs. The team then adds hybrid but concatenates scores without calibration: a long BM25 document always wins because raw BM25 and cosine live on different scales. Users see the same three pages. Reciprocal rank fusion, or z-scored weighted sums on a held-out log sample, would have surfaced the error-code hit from lexical search while keeping semantic matches for "how do I fix access denied on install."
+For a corpus that's almost entirely natural-language prose, with no meaningful identifiers, adding BM25 may not be worth the operational overhead.
 
-## When this is the wrong tool
+For anything with technical content, product catalogues, or queries that depend on exact matches, the improvement in recall is usually big enough to justify it. Measure it directly on your own golden query set, rather than assuming either way.
 
-If every query is an identifier, BM25 or an exact index is enough; vectors add cost and confusion. If queries are only natural-language paraphrases of marketing copy, dense retrieval may dominate and hybrid is extra moving parts. Do not hybrid-search a 2,000-row table you can filter in SQL. Do not tune fusion weights on anecdotes. Hybrid is the wrong first step when chunking is broken: no fusion recovers a policy split across two 512-token windows with the negation in the discarded half. Fix document preparation, then fuse.
+## A real way this goes wrong
+
+A docs search replaces BM25 with embeddings only. Queries like `error 0x80070005` and the SKU `NX-14b` now return the nearest neighbours: unrelated prose about "permissions".
+
+Recall looks fine on a paraphrase-heavy evaluation set, and terrible on real production query logs.
+
+The team then adds hybrid search, but adds the scores together without calibrating them. A long BM25 document always wins, because raw BM25 scores and cosine similarities live on different scales. Users see the same three pages every time.
+
+Reciprocal rank fusion, or weighted sums of z-scores tuned on a held-out sample of logs, would have surfaced the error-code match from keyword search, while keeping semantic matches for questions like "how do I fix access denied on install".
+
+## When hybrid search is the wrong tool
+
+- If every query is an identifier, BM25 or an exact index is enough. Vectors just add cost and confusion.
+- If queries are only natural-language paraphrases of marketing copy, dense retrieval may dominate, and hybrid is extra moving parts.
+- Don't use hybrid search on a 2,000-row table you can filter in SQL.
+- Don't tune fusion weights on anecdotes.
+- Hybrid is the wrong first step when chunking is broken. No fusion can recover a policy split across two 512-token windows, with the negation in the half that got dropped.
+
+Fix how documents are prepared first, then fuse.

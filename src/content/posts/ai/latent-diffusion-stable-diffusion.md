@@ -16,40 +16,64 @@ sources:
     url: "https://arxiv.org/abs/2112.10752"
 ---
 
-Pixel-space diffusion on 512×512 RGB is expensive: the U-Net spends capacity on imperceptible high-frequency noise. Rombach and colleagues first train an autoencoder that packs an image into a lower-dimensional latent with a downsampling factor (4, 8, …), then run the diffusion process in that latent. Decoding once at the end recovers pixels. Cross-attention lets the denoiser consume token sequences from a text encoder, which is the path that became Stable Diffusion.
+Running diffusion directly on 512×512 RGB pixels is expensive. The U-Net spends much of its capacity on high-frequency noise that people can't even see.
 
-The systems claim is simple. Compress, then denoise, then decode. You pay autoencoder artifacts (faces, small text, fine geometry) to buy resolution and batch size. If your product is "readable letters on a sign," this trade is the first thing to measure, not the last.
+Rombach and colleagues split the job in two:
 
-## Two models, two failure domains
+1. First, train an **autoencoder** that compresses an image into a smaller **latent** representation, shrinking it by a factor of 4, 8 or more.
+2. Then run the **diffusion process in that latent space**, and decode back to pixels just once at the end.
 
-The autoencoder is trained with a combination of reconstruction, adversarial, and sometimes perceptual losses so latents stay well-behaved for generation. If the VAE blurs text, no amount of prompt engineering in latent space will restore true glyphs. People blame the diffusion U-Net for "bad hands" that started in the codec. Split evals: reconstruction-only versus full generation.
+**Cross-attention** lets the denoiser take in sequences of tokens from a text encoder. That's the path that became **Stable Diffusion**.
 
-The diffusion U-Net is a DDPM-style denoiser with extra cross-attention blocks. Text conditioning is an input, not a promise of world knowledge. Classifier-free guidance (later practice around these models) scales the difference between conditional and unconditional predictions and is a sampling-time knob with a quality/diversity curve. Crank it and you get saturated, overconfident images.
+The systems idea is simple: compress, denoise, then decode. You accept some autoencoder artifacts (faces, small text, fine geometry) in exchange for higher resolution and bigger batches.
+
+If your product is "readable letters on a sign", measure that trade-off *first*, not last.
+
+## Two models, two places to fail
+
+**The autoencoder** is trained with a mix of reconstruction, adversarial and sometimes perceptual losses, so its latents stay well-behaved for generation.
+
+If the autoencoder (a VAE) blurs text, no amount of prompt engineering in latent space will bring back the real letters. People blame the diffusion U-Net for "bad hands" that actually started in the codec.
+
+Evaluate the two separately: reconstruction alone, versus full generation.
+
+**The diffusion U-Net** is a DDPM-style denoiser with extra cross-attention blocks. Text conditioning is an *input*, not a promise of world knowledge.
+
+**Classifier-free guidance** (a later practice around these models) scales up the difference between the conditional and unconditional predictions. It's a sampling-time setting with a quality-versus-diversity curve. Push it too high, and you get saturated, overconfident images.
 
 ## Conditioning as an engineering API
 
-The paper is broader than text-to-image: layout, class labels, and other conditioners plug into the same backbone. That is the reusable idea. A product that only ever wanted class-conditional ImageNet still benefits from latent-space compute. A product that wants inpainting adds a masked latent and a mask channel rather than retraining from pixels.
+The paper goes beyond text-to-image. Layouts, class labels and other conditioners plug into the same backbone. That's the reusable idea:
 
-Fine-tuning (DreamBooth, LoRA on the U-Net) inherited this stack because the frozen VAE is a shared codec. If you swap VAEs, you invalidate U-Net weights. Treat the autoencoder identifier as part of the model card.
+- A product that only wanted class-conditional ImageNet still benefits from computing in latent space.
+- A product that wants **inpainting** (filling in a region) adds a masked latent and a mask channel, instead of retraining from pixels.
 
-## A worked inpaint path
+Fine-tuning methods like DreamBooth, and LoRA on the U-Net, inherited this stack, because the frozen VAE acts as a shared codec.
 
-Encode the image, mask a region in latent space, denoise with text "replace the sky," decode. Boundary seams come from mask dilation and from the VAE's spatial downsampling, not from "diffusion being random." Align the mask to the latent grid. If you mask in pixel space and then encode, you smeared the hole. That class of bug is latent-diffusion-specific.
+**If you swap the VAE, the U-Net's weights become invalid.** Treat the autoencoder's identifier as part of the model card.
 
-## Failure modes
+## An example: inpainting
 
-**Evaluating only FID** while users care about text and faces.
+1. Encode the image.
+2. Mask a region in latent space.
+3. Denoise with the text "replace the sky".
+4. Decode.
 
-**Guidance too high**, prompt too long, no negative prompt policy, and a team arguing about data.
+Visible seams at the edges come from how the mask was dilated, and from the VAE's spatial downsampling, not from "diffusion being random".
 
-**Training the U-Net in latent space with a VAE that was not frozen** and watching the latent distribution drift.
+Align the mask to the latent grid. If you mask in pixel space and then encode, you've smeared the hole. That kind of bug is specific to latent diffusion.
 
-**Assuming open U-Net weights imply you can change the text encoder** without a joint eval.
+## Common mistakes
 
-## What you can borrow
+- **Evaluating only FID**, while users care about text and faces.
+- **Guidance too high, prompts too long and no policy for negative prompts**, while the team argues about the data.
+- **Training the U-Net in latent space with a VAE that isn't frozen**, so the latent distribution drifts.
+- **Assuming that open U-Net weights mean you can change the text encoder** without testing them together.
 
-- Run generative denoising in a compressed latent when pixel-space U-Nets are the budget killer.
-- Version the autoencoder with the denoiser; they are one system.
-- Measure reconstruction of the details your product cares about (type, faces, edges) before you tune prompts.
-- Treat conditioners as cross-attention inputs you can swap (text, layout, edges).
-- Do not latent-diffuse if you need pixel-perfect document rendering; use a graphics stack or a specialized super-res path.
+## What to take away
+
+- When pixel-space U-Nets are blowing your budget, run the denoising in a compressed latent space.
+- Version the autoencoder together with the denoiser. They're one system.
+- Measure how well the autoencoder reconstructs the details your product cares about (text, faces, edges) before tuning prompts.
+- Treat conditioners as cross-attention inputs you can swap: text, layouts, edges.
+- Don't use latent diffusion if you need pixel-perfect document rendering. Use a graphics stack, or a specialized super-resolution path.

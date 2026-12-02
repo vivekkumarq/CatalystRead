@@ -13,11 +13,16 @@ tags:
 trending: true
 ---
 
-Every embedding model vendor ships an MTEB leaderboard screenshot, and almost none of that ranking predicts how the model performs on your documents. MTEB averages across dozens of unrelated tasks and domains; a model that's great at clustering news articles can be mediocre at retrieving your internal API docs. The only benchmark that matters is one built from your own queries and your own corpus.
+Every embedding model vendor shows an **MTEB leaderboard** screenshot, and almost none of those rankings predict how a model will do on *your* documents.
 
-## Build a golden set before you compare anything
+MTEB averages across dozens of unrelated tasks and domains. A model that's great at clustering news articles can be mediocre at retrieving your internal API docs. The only benchmark that really matters is one built from **your own queries and your own corpus**.
 
-Pull 100-300 real user queries (from support tickets, search logs, or a domain expert writing plausible ones) and manually label which document(s) should be retrieved for each. This is tedious and nobody wants to do it, which is exactly why skipping it is the most common mistake in embedding selection. Without it, you're choosing based on vibes and marketing copy.
+## Build a golden set before comparing anything
+
+1. Collect 100 to 300 real user queries, from support tickets or search logs, or have a domain expert write realistic ones.
+2. Label by hand which document (or documents) should be retrieved for each.
+
+It's tedious and nobody wants to do it. That's exactly why skipping it is the most common mistake in choosing an embedding model. Without it, you're choosing on vibes and marketing copy.
 
 ```python
 golden_set = [
@@ -34,14 +39,16 @@ def recall_at_k(model, golden_set, k=5):
     return hits / len(golden_set)
 ```
 
-## Dimensions that actually differentiate models
+**Recall@k** here means: for what share of queries does a correct document appear in the top k results?
 
-- **Domain fit**: general-purpose embeddings underperform on code, legal, or medical text compared to domain-tuned variants. If your corpus is specialized, test at least one domain model even if its general benchmark scores look worse.
-- **Context length**: some embedding models truncate silently past a token limit, which means long chunks get scored on their first paragraph only. Check the truncation behavior, not just the advertised max length.
-- **Dimensionality vs. storage cost**: a 3072-dim embedding isn't automatically better than a 768-dim one for your task, and it triples your vector storage and index build time. Many newer models support Matryoshka-style truncation. You can cut the vector to 256 dims and lose surprisingly little recall, which is worth testing before committing to the full size.
-- **Asymmetric vs. symmetric retrieval**: search queries and documents are different in structure (short question vs. long passage). Models trained for asymmetric retrieval (separate query/passage encoders or instruction prefixes) usually beat symmetric ones for search use cases.
+## What actually separates models
 
-## Hosted API vs. self-hosted
+- **Domain fit.** General-purpose embeddings do worse on code, legal or medical text than domain-tuned versions. If your corpus is specialized, test at least one domain model, even if its general benchmark scores look worse.
+- **Context length.** Some embedding models silently truncate past a token limit, so long chunks get scored on their first paragraph only. Check how truncation actually behaves, not just the advertised maximum.
+- **Dimensions versus storage cost.** A 3,072-dimension embedding isn't automatically better than a 768-dimension one for your task, and it triples your vector storage and index build time. Many newer models support **Matryoshka**-style truncation: you can cut the vector to 256 dimensions and lose surprisingly little recall. Test that before committing to the full size.
+- **Asymmetric versus symmetric retrieval.** Search queries and documents look different: a short question versus a long passage. Models trained for *asymmetric* retrieval (separate query and passage encoders, or instruction prefixes) usually beat symmetric ones for search.
+
+## Hosted API or self-hosted?
 
 | Factor | Hosted API | Self-hosted |
 |---|---|---|
@@ -50,30 +57,59 @@ def recall_at_k(model, golden_set, k=5):
 | Model control | Vendor decides updates/deprecation | You pin the exact checkpoint |
 | Ops burden | None | GPU capacity planning, batching, monitoring |
 
-If you re-embed your corpus frequently (because documents update often or you're iterating on chunking) the API cost compounds fast. Teams doing more than a few million embeddings a month usually find self-hosting a mid-sized open model pays for itself within a quarter.
+If you re-embed your corpus often, because documents change frequently or you're iterating on chunking, API costs add up fast. Teams doing more than a few million embeddings a month usually find that self-hosting a mid-sized open model pays for itself within a quarter.
 
-## Re-run the eval on every model swap
+## Re-run the evaluation every time you swap models
 
-Embedding models are not drop-in replacements for each other, even within the same vendor's lineup. A new version can shift the vector space enough that your reranker's calibration or your similarity thresholds stop making sense. Treat swapping the embedding model as a migration: re-embed the full corpus, re-run the golden-set eval, and compare recall@k side by side before cutting traffic over. Never run two embedding models against the same index: cosine similarity across incompatible vector spaces is meaningless, and you'll get retrieval results that look plausible but are actually noise.
+Embedding models aren't drop-in replacements for each other, even within one vendor's lineup. A new version can shift the vector space enough that your reranker's calibration, or your similarity thresholds, stop making sense.
 
-## A worked example
+Treat swapping the embedding model as a **migration**:
 
-You pick a candidate list (open vs API). Evaluate on *your* queries: recall@10 of a labeled set of 200 query-doc pairs. Measure dimensions, latency, cost, multilingual. Same chunking for all. A small fine-tune / adapter only after the baseline. You record that a 3% recall gain cost 4× latency.
+1. Re-embed the full corpus.
+2. Re-run the golden-set evaluation.
+3. Compare recall@k side by side before switching traffic over.
 
-Normalize vectors if using cosine and the model expects it.
+**Never run two embedding models against the same index.** Cosine similarity between incompatible vector spaces is meaningless. You'll get results that look plausible but are really noise.
 
-## Failure modes
+## A good process
 
-Leaderboard-only selection. Mixing embedding spaces in one index. Changing chunk size when swapping models without re-embedding. Asymmetric query vs doc models used symmetrically. PII sent to a third-party embed API against policy.
+- Pick a list of candidates, both open models and APIs.
+- Evaluate on *your* queries: recall@10, on a labelled set of 200 query-document pairs.
+- Measure dimensions, latency, cost and multilingual support.
+- Use the same chunking for every candidate.
+- Only try a small fine-tune or adapter after you have a baseline.
+- Write down the trade-offs, for example "a 3% recall gain cost 4× the latency".
 
-Assuming MTEB English equals your tickets.
+If you use cosine similarity, normalize the vectors when the model expects it.
 
-## When this is the wrong tool
+## Common mistakes
 
-Keyword-only corpora with exact SKUs: lexical search. If documents are 20 tokens of structured IDs, a hash index wins. Do not embed every keystroke for autocomplete of known titles. A single giant LLM as "embeddings" via hidden states without a retrieval eval is guesswork. Skip weekly model shopping if the bottleneck is chunking and metadata filters.
+- Choosing from the leaderboard alone.
+- Mixing embedding spaces in one index.
+- Changing chunk size when swapping models, without re-embedding.
+- Using asymmetric query and document models as if they were symmetric.
+- Sending personal data to a third-party embedding API against policy.
+- Assuming English MTEB results apply to your support tickets.
 
-## A worked failure mode
+## A real way this goes wrong
 
-A search team downloads the leaderboard's top embedding, indexes 4M chunks, and ships. Queries in German and queries that are error codes both degrade. The leaderboard was English MTEB-style paraphrase. A domain model 5% lower on the public board would have kept SKUs together. They also mix cosine in the database with dot-product vectors that were never normalized, so scores are not comparable across batches. Rebuild cost is a week of silent bad search. The failure is picking embeddings as a brand instead of a retrieval metric on your query log: recall@k, MRR, and a slice for identifiers. Freeze the model version in the index metadata so you cannot half-upgrade.
+A search team downloads the top embedding model from the leaderboard, indexes 4 million chunks and ships. Queries in German, and queries that are error codes, both get worse.
 
-A giant multilingual embedding is the wrong tool for an English-only catalog of part numbers. Do not re-embed nightly without a recall regression set. Do not assume OpenAI-vs-open-source rankings transfer to legal or medical text. Choose a model with a measured lift on your labels; stay with a slightly worse model if the index rebuild and dimension cost dominate the quality gain.
+The leaderboard measured English paraphrase-style tasks. A domain model scoring 5% lower on the public board would have kept SKUs together.
+
+They also store vectors that were never normalized in a database that compares with cosine, so scores aren't comparable across batches. The rebuild costs a week of silently bad search.
+
+The root mistake is choosing embeddings like a brand, instead of by a retrieval metric on your own query log: recall@k, MRR, and a separate slice for identifiers. Store the model version in the index metadata, so you can never half-upgrade.
+
+## When embeddings are the wrong tool
+
+- Keyword-heavy corpora with exact SKUs need lexical search.
+- If documents are 20 tokens of structured IDs, a hash index wins.
+- Don't embed every keystroke for autocomplete over known titles.
+- Using a giant LLM's hidden states as "embeddings", without a retrieval evaluation, is guesswork.
+- Skip weekly model shopping if the real bottleneck is chunking and metadata filters.
+- A giant multilingual model is overkill for an English-only catalogue of part numbers.
+- Don't re-embed nightly without a recall regression set.
+- Don't assume rankings of OpenAI versus open-source models transfer to legal or medical text.
+
+Choose a model that shows a *measured* improvement on your labels. Stay with a slightly worse model if the cost of rebuilding the index and storing bigger vectors outweighs the quality gain.

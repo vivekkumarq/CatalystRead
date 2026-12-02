@@ -16,43 +16,66 @@ sources:
     url: "https://arxiv.org/abs/2312.00752"
 ---
 
-Self-attention mixes every pair of tokens and costs quadratic compute and memory in sequence length. Structured state-space models offered linear-time mixing but often lagged on discrete, information-dense language. Mamba's move is *selectivity*: the SSM parameters that decide what to remember or forget become functions of the current input, so the model can ignore noise tokens and keep a token that matters 20,000 steps later. Gu and Dao pair that with a hardware-aware parallel scan so training is not a naive sequential RNN.
+Self-attention compares every pair of tokens. Its compute and memory grow **quadratically** with sequence length.
 
-The pitch to engineers is long context at linear cost, with language and genomics numbers that made people take SSMs seriously again. The pitch is not "attention is dead." Hybrid stacks (attention every N layers, Mamba elsewhere) showed up quickly because some retrieval-in-context tasks like a few global lookups.
+**Structured state-space models (SSMs)** offered mixing that grows only **linearly**. But they often lagged behind on language, which is discrete and packed with information.
 
-## Selectivity is the modeling claim
+**Mamba**, from Gu and Dao, adds **selectivity**. The SSM settings that decide what to remember and what to forget become functions of the *current input*. So the model can ignore noise tokens, and hold on to a token that matters 20,000 steps later.
 
-Prior LTI SSMs used the same dynamics for every token. Language is not linear time-invariant in that sense: a delimiter should reset, a rare entity should persist. Making B, C, or the step-size input-dependent is how Mamba implements that. If you implement an SSM without selectivity and quote Mamba numbers, you implemented S4-class mixing. Read the ablation.
+They pair that with a **hardware-aware parallel scan**, so training doesn't run as a slow, step-by-step RNN.
 
-The scan kernel is the systems claim. A theoretically linear model that runs as a slow Python loop loses to FlashAttention. Mamba is a fused-kernel paper as much as an architecture paper. Porting it to a new accelerator is a project.
+The pitch to engineers: long context at linear cost, with results on language and genomics that made people take SSMs seriously again.
+
+The pitch is *not* "attention is dead". Hybrid stacks (attention every N layers, Mamba elsewhere) appeared quickly, because some tasks that look things up within the context benefit from a few global lookups.
+
+## Selectivity is the modelling claim
+
+Earlier SSMs were **linear time-invariant (LTI)**: they used the same dynamics for every token. Language isn't like that. A delimiter should reset things. A rare name should persist.
+
+Making certain parameters (B, C, or the step size) depend on the input is how Mamba gets that behaviour. If you implement an SSM *without* selectivity and quote Mamba's numbers, you've actually implemented S4-style mixing. Read the ablation.
+
+**The scan kernel is the systems claim.** A model that's linear in theory, but runs as a slow Python loop, loses to FlashAttention. Mamba is as much a fused-kernel paper as an architecture paper. Porting it to a new accelerator is a project.
 
 ## Where transformers still win easily
 
-In-context copying of a needle, some associative recall, and the entire ecosystem of serving optimizations (PagedAttention, GQA, speculative decode) are mature for transformers. Mamba's decode is recurrent and cache-friendly in a different way (state size vs KV cache). You must re-benchmark *your* length and *your* hardware. A 2k-token chatbot may not care. A 1M-token log model might.
+- Copying a "needle" from the middle of the context.
+- Some kinds of associative recall.
+- The whole mature ecosystem of serving optimizations: PagedAttention, GQA, speculative decoding.
 
-## A worked length curve
+Mamba's decoding is recurrent, and cache-friendly in a different way: a fixed **state size**, instead of a growing **KV cache**.
 
-Task: classify a 64k-token trace. Transformer attention OOMs or crawls. Mamba trains. You then add a "find the config flag in the middle" probe and Mamba lags a small-window attention hybrid. You ship the hybrid. That is a successful use of the paper: linear mixing as a default, attention as a spice.
+Re-benchmark at *your* length, on *your* hardware. A 2,000-token chatbot may not care. A model over a million tokens of logs might.
 
-## Failure modes
+## An example: a long-trace task
 
-**Numerical issues in the scan** on mixed precision without the authors' kernel.
+You need to classify a 64,000-token trace.
 
-**Comparing Mamba trained for fewer tokens** to a Chinchilla-complete transformer.
+- A transformer's attention runs out of memory, or crawls.
+- Mamba trains.
 
-**Assuming linear time means constant time.** Linear in 1M is still huge.
+Then you add a probe: "find the config flag in the middle". Mamba falls behind a hybrid with a small window of attention.
 
-**Drop-in replacing every attention layer** in a pretrained transformer without retraining.
+So you ship the hybrid. That's a successful use of the paper: linear mixing by default, with attention as a spice.
 
+## Common mistakes
 
-## State size versus context
+- **Numerical problems in the scan** with mixed precision, without the authors' kernel.
+- **Comparing a Mamba trained on fewer tokens** against a transformer trained to Chinchilla-optimal length.
+- **Assuming linear time means constant time.** Linear in a million tokens is still huge.
+- **Drop-in replacing every attention layer** in a pretrained transformer, without retraining.
 
-An SSM carries a fixed-size state per channel, independent of sequence length, which is the decode-time contrast with a KV cache that grows forever. That state must be wide enough to hold what your task remembers. If you shrink the state to look cheap and then fail a copying probe, you did not prove linear models cannot copy; you proved the state is a bandwidth bottleneck. Log state bytes per token against KV bytes per token at your target length. The crossover point is where Mamba-style mixing starts to win on memory even before kernels shine.
+## State size versus context length
 
-## What you can borrow
+An SSM carries a **fixed-size state** per channel, whatever the sequence length. That's the key contrast with a KV cache, which grows forever during decoding.
 
-- Use input-dependent SSM dynamics when you need linear mixing that can still ignore or keep tokens.
-- Budget for a real scan kernel; the math without the kernel is a prototype.
-- Hybridize with attention if your eval is associative recall at long range.
-- Re-measure serving: SSM state vs KV cache is a different ops profile.
-- Keep transformers when 8k context and a mature engine already hit the SLA.
+That state has to be wide enough to hold whatever your task needs to remember. If you shrink it to look cheap, and then fail a copying probe, you haven't proven linear models can't copy. You've proven the state is a bandwidth bottleneck.
+
+Log the state bytes per token against the KV bytes per token, at your target length. The crossover is where Mamba-style mixing starts to win on memory, even before the kernels shine.
+
+## What to take away
+
+- Use input-dependent SSM dynamics when you need linear-time mixing that can still choose to ignore or keep tokens.
+- Budget for a real scan kernel. The maths without the kernel is a prototype.
+- Mix in attention if your evaluation includes associative recall over long ranges.
+- Re-measure serving costs. SSM state and KV cache have different operational profiles.
+- Keep transformers when an 8k context and a mature serving engine already meet your service level.

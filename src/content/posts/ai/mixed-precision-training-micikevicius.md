@@ -16,43 +16,74 @@ sources:
     url: "https://arxiv.org/abs/1710.03740"
 ---
 
-FP32 was the default tensor type because it felt safe. Micikevicius and colleagues showed that you can run the heavy matmuls in FP16 (or later, bfloat16) if you keep a few pieces in higher precision: a master copy of weights for the update, accumulations that would underflow, and a *loss scale* so tiny gradients do not vanish in half precision. Tensor Cores made this a throughput story, not only a memory story. Almost every modern training stack's Automatic Mixed Precision is this paper plus better defaults.
+FP32 (32-bit floating point) used to be the default number format for tensors, because it felt safe.
 
-If you "just cast the model to half" and training diverges, you did not falsify mixed precision. You skipped the recipe.
+Micikevicius and colleagues showed that you can run the heavy matrix multiplications in **FP16** (and later, **bfloat16**), as long as you keep a few pieces in higher precision:
+
+- a **master copy of the weights**, for the update,
+- **accumulations** that would otherwise underflow,
+- a **loss scale**, so tiny gradients don't vanish in half precision.
+
+Tensor Cores turned this into a speed story, not just a memory story. Almost every modern training stack's Automatic Mixed Precision (AMP) is this paper, plus better defaults.
+
+If you "just cast the model to half precision" and training diverges, you haven't disproved mixed precision. You skipped the recipe.
 
 ## Loss scaling is a numerical control loop
 
-FP16's exponent range is narrow. Gradients in deep nets can sit below the smallest normal. Multiply the loss by a scale `S`, backprop, then unscale before the optimizer. If you see inf/nan, drop `S`; if you stay finite for a while, raise it. Dynamic loss scaling is that policy. Bfloat16's wider exponent made this less delicate on TPU/GPU generations that support it, which is why many LLM trains prefer bf16 and keep fp32 accumulation in the optimizer. The 2018 paper is still the right mental model: precision is not one knob, it is per-tensor roles.
+FP16 has a narrow exponent range. Gradients in deep networks can be smaller than the smallest number it can represent normally, so they round to zero.
 
-Master weights in FP32 prevent the optimizer from rounding away small updates. Adam's moments also want more than 16 bits in many setups (fp32 states, or the later 8-bit Adam work). If you store everything in FP16, you can appear to train while the weights freeze.
+The fix:
+
+1. Multiply the loss by a scale `S`.
+2. Backpropagate.
+3. Divide the gradients by `S` again ("unscale") before the optimizer step.
+
+**Dynamic loss scaling** adjusts `S` automatically. If you see `inf` or `nan`, lower `S`. If things stay finite for a while, raise it.
+
+**bfloat16** has a much wider exponent range, which makes this far less delicate on GPUs and TPUs that support it. That's why many LLM training runs prefer bf16, while keeping fp32 accumulation in the optimizer.
+
+The 2018 paper is still the right mental model: **precision isn't one knob. Each tensor has a role.**
+
+**Master weights in FP32** stop the optimizer from rounding away small updates. Adam's moment estimates also need more than 16 bits in many setups (fp32 states, or later 8-bit Adam work). If you store everything in FP16, training can *look* like it's working while the weights are actually frozen.
 
 ## What changed after 2018
 
-Layer-norm and softmax still often stay in fp32. FlashAttention and fused kernels have their own accumulation rules. FP8 training (later NVIDIA/Transformer Engine recipes) is mixed precision with yet another format and yet more scaling. Read the 2018 paper so you know *why* those scalers exist, not so you copy FP16 Tensor Core constraints onto an FP8 run.
+- LayerNorm and softmax still often stay in fp32.
+- FlashAttention and fused kernels have their own accumulation rules.
+- **FP8 training** (later NVIDIA and Transformer Engine recipes) is mixed precision with yet another format, and yet more scaling.
 
-## A worked divergence
+Read the 2018 paper so you understand *why* those scalers exist, not so you copy FP16 Tensor Core constraints onto an FP8 run.
 
-A ResNet or a transformer, AMP on, static scale 2^16. First inf in backward on a rare batch. Dynamic scaling would have backed off; static scaling blows the run. You enable inf checks, skip the step, reduce scale. A second failure: you used FP16 master weights, loss looks finite, accuracy never moves. `W += lr * g` rounds to `W`. Restore fp32 masters.
+## An example: training diverges
 
-## Failure modes
+A ResNet or transformer, with AMP on, and a fixed loss scale of 2^16. On one unusual batch, the backward pass produces the first `inf`.
 
-**Comparing AMP speedup on a tiny GPU** where you are not Tensor-Core bound.
+- Dynamic scaling would have backed off.
+- Static scaling blows up the run.
 
-**Loss scaled but metrics computed on scaled loss** (you log nonsense).
+So you enable `inf` checks, skip that step, and reduce the scale.
 
-**Forgetting to unscale before gradient clipping.** Clip fights the scale.
+A second failure: the master weights are in FP16. The loss looks fine, but accuracy never moves. The update `W += lr * g` rounds straight back to `W`. Restore fp32 master weights.
 
-**Mixing bf16 tensors with an fp16-only fused kernel.**
+## Common mistakes
 
+- **Measuring AMP speedup on a small GPU**, where you aren't limited by Tensor Core throughput.
+- **Logging metrics computed on the scaled loss**, which produces nonsense.
+- **Clipping gradients before unscaling them.** The clipping fights the scale.
+- **Feeding bf16 tensors into a fused kernel that only supports fp16.**
 
-## Gradients, clipping, and logging
+## Gradients, clipping and logging
 
-Unscale before you clip, and log the unscaled global norm. A dashboard that plots scaled norms will look like the model is exploding when you only raised the loss scale. Persist the current scale in checkpoints so resume does not start from 2^16 on a run that had backed off to 2^10. When a step skips due to inf, count skip rate; if it is more than a rare blip, your LR or init is wrong and scaling is hiding it. Mixed precision is a numerical control loop. Operate it like one.
+- **Unscale before you clip**, and log the *unscaled* global gradient norm. A dashboard of scaled norms will look like the model is exploding, when you've only raised the loss scale.
+- **Save the current scale in checkpoints**, so resuming doesn't restart at 2^16 on a run that had backed off to 2^10.
+- **Count skipped steps.** When a step skips because of `inf`, track the skip rate. If it's more than a rare blip, your learning rate or initialization is wrong, and the scaling is hiding it.
 
-## What you can borrow
+Mixed precision is a numerical control loop. Operate it like one.
 
-- Assign dtypes by role: matmul in reduced precision, masters and sensitive reductions in fp32.
-- Use (dynamic) loss scaling for fp16; do not treat inf as a random CUDA bug.
-- Keep optimizer math wide enough that updates are representable.
-- Re-validate AMP when you change kernels, batch size, or model depth.
-- Do not cast everything to half as a memory hack without the rest of the method.
+## What to take away
+
+- Choose data types by role: matrix multiplications in reduced precision, master weights and sensitive reductions in fp32.
+- Use (dynamic) loss scaling for fp16. Don't treat `inf` as a random CUDA bug.
+- Keep the optimizer's maths wide enough that updates can actually be represented.
+- Re-validate AMP whenever you change kernels, batch size or model depth.
+- Don't cast everything to half precision as a memory hack, without the rest of the method.

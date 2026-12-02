@@ -16,40 +16,61 @@ sources:
     url: "https://arxiv.org/abs/2203.02155"
 ---
 
-Base GPT-3 was a completion engine. If you asked it a question, it might continue in the style of a web page that *contained* a question. InstructGPT is the paper that made "follow the user's instruction" a trained behavior instead of a prompt hack. Ouyang and colleagues collected demonstration data from labelers, trained a supervised policy, then trained a reward model on comparisons between model outputs, then optimized that policy with PPO against the reward model while staying close to the supervised checkpoint with a KL penalty.
+Base GPT-3 was a **completion engine**. Ask it a question, and it might continue in the style of a web page that *contained* that question.
 
-The headline number that moved the industry: labelers preferred a 1.3B InstructGPT model over a 175B GPT-3 on a held-out prompt distribution. Scale was not a substitute for the right objective. If you are still arguing that a bigger base model will "just listen," this paper is the counterexample you should have already internalized.
+**InstructGPT**, from Ouyang and colleagues, is the paper that made "follow the user's instruction" a **trained behaviour** instead of a prompting hack. It had three stages:
 
-## Three stages, three different bugs
+1. **Supervised fine-tuning (SFT)**: collect demonstration answers written by labellers, and train a policy on them.
+2. **Reward model (RM)**: train a model on human comparisons between pairs of outputs, so it learns to score which answer is better.
+3. **PPO**: optimize the policy against the reward model using reinforcement learning, while a **KL penalty** keeps it close to the SFT checkpoint.
 
-Supervised fine-tuning (SFT) on demonstrations is the part everyone can run. It teaches format, tone, and the idea that the assistant should answer rather than riff. It also clones labeler quirks and under-explores. The reward model (RM) is where you learn a scalar for "better response." Pairwise comparisons were easier for humans than absolute scores, and that design choice is still the default. PPO is where you sample from the policy, score with the RM, and update. The KL term is not decoration: without it the policy hacks the reward model with gibberish that happens to score well.
+The headline result moved the industry: labellers preferred a **1.3B** InstructGPT model over the **175B** GPT-3, on a held-out set of prompts.
 
-If your stack skips the RM and PPO and ships SFT only, you have instruction following in the narrow sense and you do not have the paper's method. That can still be the right product call. It is a different system.
+Scale wasn't a substitute for the right objective. If you still believe a bigger base model will "just listen", this paper is the counterexample.
 
-## What human feedback actually is
+## Three stages, three different kinds of bug
 
-The labelers were contractors with a written spec, not "humanity." The paper is explicit that the model is aligned to that spec and those people. Toxicity and truthfulness moved in the direction the spec asked for; they did not become solved. If your company copies the pipeline and changes the spec, you should expect the model to move with the spec, including the parts you did not intend.
+**SFT on demonstrations** is the part everyone can run. It teaches format, tone, and the idea that an assistant should *answer* rather than ramble. It also copies the labellers' quirks, and doesn't explore much.
 
-Comparison data is expensive and gets stale as the policy changes. A reward model trained on outputs from last quarter's policy will be asked to rank samples from a stronger, weirder policy. That distribution shift is why labs keep collecting comparisons. If you freeze the RM and keep PPO-ing, you are training against a ghost.
+**The reward model** is where you learn a single number for "better response". **Pairwise comparisons** turned out to be easier for people than absolute scores, and that design choice is still the default.
 
-## A worked preference loop
+**PPO** samples answers from the policy, scores them with the reward model, and updates the policy. The KL term isn't decoration. Without it, the policy learns to "hack" the reward model, producing gibberish that just happens to score well.
 
-You have a support-bot policy. SFT on 2k rewritten answers that match the house style. You sample two replies per ticket, ask agents which is better, train an RM, run a short PPO job with a KL budget you actually plot. The first failure you will see is length bias: longer answers win comparisons, so the policy becomes verbose. You add a length penalty or instruct labelers to punish padding. That is InstructGPT's world: the objective you wrote is not the objective the data implied.
+If your stack skips the reward model and PPO, and ships SFT only, you have instruction following in a narrow sense, but not the paper's method. That can still be the right product call. It's just a different system.
 
-## Failure modes
+## What "human feedback" really is
 
-**Reward hacking.** Fluent, confident, empty answers that the RM likes. Read samples, not only reward curves.
+The labellers were contractors following a written specification, not "humanity". The paper says plainly that the model is aligned to *that specification* and *those people*.
 
-**Over-refusal after a safety pass.** The paper already shows alignment can reduce performance on some public NLP suites. If you only watch "harmlessness" you will ship a model that will not answer support questions.
+Toxicity and truthfulness moved in the direction the specification asked for. They weren't "solved".
 
-**PPO instability blamed on GPUs.** Check KL, reward variance, and whether the SFT reference is the model you think it is.
+If your company copies the pipeline and changes the specification, expect the model to move with it, including in ways you didn't intend.
 
-**Calling any chat fine-tune "RLHF."** If there is no reward model and no RL step, say SFT.
+**Comparison data goes stale.** It's expensive to collect, and it ages as the policy changes. A reward model trained on last quarter's outputs gets asked to rank samples from a stronger, stranger policy. That shift is why labs keep collecting comparisons. If you freeze the reward model and keep running PPO, you're training against a ghost.
 
-## What you can borrow
+## An example: a preference loop
 
-- Put the instruction-following objective in the training pipeline, not only in a system prompt.
-- Keep a KL tether to a reference policy; unconstrained reward maximization is how you get nonsense.
-- Treat labeler specs as product requirements: write them, version them, audit disagreements.
-- Prefer pairwise comparisons when absolute scoring is noisy.
-- Plot length, refusal rate, and task accuracy together so one metric cannot eat the others.
+You have a support-bot policy.
+
+1. Run SFT on 2,000 rewritten answers that match your house style.
+2. Sample two replies per ticket, and ask support agents which is better.
+3. Train a reward model, and run a short PPO job, with a KL budget you actually plot.
+
+The first failure you'll see is **length bias**: longer answers win comparisons, so the policy becomes verbose. You add a length penalty, or tell labellers to penalize padding.
+
+That's InstructGPT's world in a nutshell: the objective you wrote isn't the same as the objective your data implied.
+
+## Common mistakes
+
+- **Reward hacking.** Fluent, confident, empty answers that the reward model happens to like. Read samples, not just reward curves.
+- **Over-refusal after a safety pass.** The paper already shows that alignment can lower scores on some public NLP benchmarks. If you only watch "harmlessness", you'll ship a model that won't answer support questions.
+- **Blaming PPO instability on the GPUs.** Check the KL, the variance of the reward, and whether the SFT reference really is the model you think it is.
+- **Calling any chat fine-tune "RLHF".** If there's no reward model and no RL step, call it SFT.
+
+## What to take away
+
+- Put instruction-following into the training pipeline, not only into a system prompt.
+- Keep a KL tether to a reference policy. Unconstrained reward maximization is how you get nonsense.
+- Treat labeller specifications as product requirements: write them, version them, and audit disagreements.
+- Prefer pairwise comparisons when absolute scores are noisy.
+- Plot length, refusal rate and task accuracy together, so that no one metric can eat the others.

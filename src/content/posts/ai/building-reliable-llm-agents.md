@@ -13,11 +13,24 @@ tags:
 trending: true
 ---
 
-An agent that works in a demo and an agent that survives a week of production traffic are built differently. The demo optimizes for the happy path. The model plans correctly, tools return clean data, nothing times out. Production agents spend most of their engineering budget on the unhappy path: what happens when a tool call fails, when the plan was wrong, when the model gets stuck in a loop calling the same tool with slightly different arguments hoping for a different result.
+An **agent** is an LLM that plans and calls tools in a loop until a task is done. An agent that works in a demo and one that survives a week of production traffic are built differently.
 
-## Plans should be explicit and inspectable
+The demo optimizes for the happy path: the model plans correctly, tools return clean data, nothing times out.
 
-The biggest reliability win in agent design isn't a smarter model, it's making the plan a first-class artifact instead of something implicit in the model's token stream. Have the agent emit a structured plan before executing anything (a list of steps with the tool it intends to call and why) and log it separately from execution. This does two things: it lets you catch bad plans before they cause side effects, and it gives you a debugging trail when something goes wrong three tool calls later.
+Production agents spend most of their engineering budget on the unhappy path:
+
+- a tool call fails,
+- the plan was wrong,
+- the model gets stuck in a loop, calling the same tool with slightly different arguments and hoping for a different result.
+
+## Make the plan explicit and inspectable
+
+The biggest reliability win in agent design isn't a smarter model. It's making the **plan a real artifact**, instead of something hidden in the model's stream of tokens.
+
+Have the agent output a structured plan *before* it does anything: a list of steps, the tool it means to call for each, and why. Log that plan separately from the execution. This does two things:
+
+- you can catch bad plans before they cause side effects,
+- you get a debugging trail when something goes wrong three tool calls later.
 
 ```json
 {
@@ -32,7 +45,9 @@ The biggest reliability win in agent design isn't a smarter model, it's making t
 
 ## Tools should fail loudly and specifically
 
-A tool that returns a generic error string ("something went wrong") gives the model nothing to reason about, so it either gives up or hallucinates a retry strategy. Design tool responses so failures are structured and informative: what failed, why, and whether retrying makes sense.
+A tool that returns a vague error ("something went wrong") gives the model nothing to reason with. So it either gives up, or invents a retry strategy.
+
+Design tool responses so failures are structured and informative: **what** failed, **why**, and **whether retrying makes sense**.
 
 ```python
 def issue_refund(order_id: str) -> dict:
@@ -46,28 +61,62 @@ def issue_refund(order_id: str) -> dict:
     return {"ok": True, "refund_id": process_refund(order)}
 ```
 
-The `retryable` flag alone eliminates a huge class of agent loops where the model keeps hammering a permanently failed call.
+The `retryable` flag alone removes a huge class of agent loops, where the model keeps hammering a call that has permanently failed.
 
-## Bound the loop, don't just hope it converges
+## Put a hard limit on the loop
 
-Every agent needs a hard ceiling: max tool calls, max wall-clock time, max cost per task. Without one, a model that gets into an uncertain state will happily spend an unbounded number of turns "double-checking" itself. When the ceiling is hit, don't just kill the task silently: return partial progress and a clear reason, so the caller (human or upstream system) can decide whether to retry with a narrower goal.
+Don't just hope the agent finishes. Every agent needs hard ceilings:
 
-## Recovery is a design decision, not an afterthought
+- a maximum number of tool calls,
+- a maximum wall-clock time,
+- a maximum cost per task.
 
-Three recovery strategies cover most failure modes:
+Without them, a model that gets into an uncertain state will happily spend unlimited turns "double-checking" itself.
 
-- **Retry with backoff** for transient tool failures (network errors, rate limits): cheap and usually sufficient.
-- **Replan** when a step's result contradicts an assumption the plan was built on: feed the new information back and let the model regenerate remaining steps rather than forcing it to continue a plan built on stale facts.
-- **Escalate to a human** when the agent has exhausted retries and replans, or when the action is irreversible and confidence is low (refunds, deletions, external communications). Cheap actions can be fully autonomous; irreversible ones need a checkpoint.
+When a ceiling is hit, don't kill the task silently. Return the progress so far and a clear reason, so the caller (a person, or an upstream system) can decide whether to retry with a narrower goal.
+
+## Recovery is a design decision
+
+Three recovery strategies cover most failures:
+
+- **Retry with backoff**, for temporary tool failures like network errors or rate limits. Cheap, and usually enough.
+- **Replan**, when a step's result contradicts an assumption the plan was built on. Feed the new information back, and let the model regenerate the remaining steps, rather than forcing it to continue a plan based on stale facts.
+- **Escalate to a person**, when the agent has run out of retries and replans, or when the action can't be undone and confidence is low: refunds, deletions, messages to the outside world. Cheap actions can be fully automatic. Irreversible ones need a checkpoint.
 
 ## Separate what the agent decides from what it's allowed to do
 
-The model should never be the only thing standing between a bad decision and an irreversible side effect. Enforce hard policy outside the model (allowed tool arguments, spending limits, rate limits per user) in code the model can't talk its way around. Agents are reliable not because the model rarely makes mistakes, but because the system around it is built assuming it will.
+The model should never be the only thing standing between a bad decision and an irreversible side effect.
 
-## A worked failure mode
+Enforce hard rules **outside the model**, in code it can't talk its way around:
 
-A support agent is wired to `lookup_order`, `issue_refund`, and `send_email`. On a 504 from `lookup_order` it replans, treats a prior chat snippet as proof the order is refundable, and calls `issue_refund` twice because the first call timed out after the payment provider had already succeeded. Traces look healthy: the loop is under the 40-call ceiling, tokens are cheap, and the model is "trying." Money is not. The failure is missing correlation: refunds must be keyed by `order_id` with an idempotency store, and irreversible tools must require a fresh `lookup_order` result in the same turn with `refundable: true`. A human checkpoint on refunds above a small dollar threshold would have stopped the second send. The model did not invent a new class of bug; it automated a missing distributed-systems control.
+- which tool arguments are allowed,
+- spending limits,
+- rate limits per user.
 
-## When this is the wrong tool
+Reliable agents aren't reliable because the model rarely makes mistakes. They're reliable because the system around the model is built assuming it *will*.
 
-If the workflow is a known DAG of payment steps, a workflow engine with retries and a state machine is cheaper, auditable, and easier to test than an agent loop. If the job is one function with a JSON schema, use tool calling without a planner. Do not put an open-ended agent on a legally deterministic path (tax filing, medical dosing, court filings). Agents are the wrong first tool for "browse until you find a cheaper vendor" without a spend cap, and the wrong tool when the organization cannot staff on-call for tool outages. Start with retrieval plus a single tool; graduate to an agent only when the plan truly branches at runtime.
+## A real way this goes wrong
+
+A support agent has three tools: `lookup_order`, `issue_refund` and `send_email`.
+
+`lookup_order` returns a 504 error. The agent replans, treats an earlier chat message as proof the order is refundable, and calls `issue_refund` twice, because the first call timed out *after* the payment provider had already succeeded.
+
+The traces look healthy: the loop is under its 40-call ceiling, tokens are cheap, and the model is "trying". The money isn't fine.
+
+What was missing:
+
+- Refunds must be keyed by `order_id`, with an **idempotency store**, so a repeat does nothing.
+- Irreversible tools must require a fresh `lookup_order` result *in the same turn*, showing `refundable: true`.
+- A human checkpoint on refunds above a small amount would have stopped the second one.
+
+The model didn't invent a new kind of bug. It automated a missing distributed-systems control.
+
+## When an agent is the wrong tool
+
+- If the workflow is a known series of payment steps, a workflow engine with retries and a state machine is cheaper, auditable and easier to test.
+- If the job is one function with a JSON schema, use plain tool calling, without a planner.
+- Don't put an open-ended agent on a path that must be legally exact: tax filing, medical dosing, court filings.
+- Don't let an agent "browse until it finds a cheaper vendor" without a spending cap.
+- Don't run agents if your organization can't staff on-call for tool outages.
+
+Start with retrieval plus a single tool. Move to an agent only when the plan really does branch at runtime.

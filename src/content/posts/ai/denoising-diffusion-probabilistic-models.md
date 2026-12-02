@@ -16,38 +16,67 @@ sources:
     url: "https://arxiv.org/abs/2006.11239"
 ---
 
-GANs generate in one forward pass and fight a discriminator. Autoregressive image models generate pixel by pixel. Denoising diffusion probabilistic models (DDPMs) add Gaussian noise in a fixed forward Markov chain until the image is nearly isotropic noise, then train a neural net to predict the noise (or a related target) at each step so you can run the chain backwards. Ho, Jain, and Abbeel showed that a simplified mean-squared error objective on that noise prediction was enough to get image samples that competed with GANs on CIFAR and CelebA-HQ, with a likelihood story attached.
+There are three broad ways to generate images:
 
-The engineering takeaway is the split: a dumb, fixed corruption process and a learned denoiser. You do not train a discriminator. You do train many network evaluations at sample time. That trade (stable training, slow sampling) is the one later latent diffusion, distillation, and better solvers keep renegotiating.
+- **GANs** generate in one forward pass, and fight a discriminator.
+- **Autoregressive models** generate pixel by pixel.
+- **Denoising diffusion probabilistic models (DDPMs)** do something different.
 
-## The loss that people actually implement
+A DDPM takes a fixed process that adds Gaussian noise to an image, step by step, until it's almost pure noise. Then it trains a neural network to **predict the noise** (or something closely related) at each step, so you can run the process **backwards**, from noise to image.
 
-The variational bound on the reverse process is ugly. The paper's simplified training loss is not: pick a timestep `t` uniformly, add the corresponding noise to `x0`, predict that noise with a U-Net, and take MSE. The network is conditioned on `t` (embeddings, not a mystery). If you omit timestep conditioning, you are asking one set of weights to denoise every noise level, and it will fail in a boring way.
+Ho, Jain and Abbeel showed that a simple **mean-squared error** objective on that noise prediction was enough to produce images that competed with GANs on CIFAR and CelebA-HQ, with a likelihood story attached.
 
-The reverse step uses the noise prediction to estimate the previous latent. Small errors compound across hundreds of steps. That is why sampler choice (DDPM ancestral, DDIM, later higher-order ODE solvers) became its own literature. The trained denoiser and the sampler are coupled but not identical pieces of software. Swap the sampler without eval and you will "improve speed" into artifacts.
+The engineering takeaway is the split: a dumb, fixed corruption process, plus a learned denoiser.
 
-## Why U-Nets showed up here
+- You **don't** train a discriminator.
+- You **do** run the network many times when sampling.
 
-The backbone is a U-Net with residual blocks and self-attention at coarse resolutions. Skip connections help the network copy high-frequency structure that should survive a light noise level. If you drop the U-Net for a tiny MLP "to see the idea," you will see the idea and no images. Parameterize like an image-to-image model, because that is what denoising is.
+That trade (stable training, slow sampling) is the one that later work (latent diffusion, distillation, better solvers) keeps renegotiating.
 
-## A worked training loop (conceptual)
+## The loss people actually implement
 
-Image batch, sample `t`, sample epsilon, form `x_t`, predict epsilon, MSE, Adam. EMA of weights for sampling. At sample time, start from Gaussian noise and step `t` from T to 1. The first time you implement this, the bug is usually off-by-one in the noise schedule or forgetting to scale the image to the range the schedule assumes. The second bug is evaluating FID on 50 images and declaring a winner.
+The full variational bound on the reverse process is ugly. The paper's simplified training loss isn't:
 
-## Failure modes
+1. Pick a timestep `t` at random.
+2. Add the matching amount of noise to the clean image `x0`.
+3. Have a U-Net predict that noise.
+4. Take the mean-squared error.
 
-**Too few steps at sample time** with an ancestral sampler that was tuned for T=1000.
+The network is **conditioned on `t`**, through timestep embeddings. That isn't a mystery detail. Leave it out, and you're asking one set of weights to denoise every noise level at once, and it will fail in a boring way.
 
-**Learning-rate and EMA mistakes** that make training loss look healthy while samples are noise.
+Each reverse step uses the noise prediction to estimate the previous, slightly less noisy image. Small errors **compound** across hundreds of steps.
 
-**Mode coverage vs fidelity.** Diffusion is better-behaved than GANs on collapse, but a weak backbone still blurs.
+That's why the choice of **sampler** (DDPM's ancestral sampler, DDIM, later higher-order ODE solvers) became its own research area. The trained denoiser and the sampler are linked, but they're separate pieces of software. Swap the sampler without evaluating, and you'll "improve speed" straight into artifacts.
 
-**Treating the simplified loss as a likelihood.** If you need bits per dim, use the actual bound they also discuss.
+## Why U-Nets show up here
 
-## What you can borrow
+The backbone is a **U-Net**, with residual blocks and self-attention at the coarser resolutions. Its skip connections help the network carry over fine detail that should survive light noise.
 
-- Separate a fixed forward corruption from a learned reverse denoiser when GAN training is too unstable for your team.
-- Condition the network explicitly on noise level.
-- Treat the sampler as a product knob with its own eval, not as "the architecture."
-- Use EMA weights for samples; raw training weights often look worse.
-- Do not use hundreds of denoising steps in a user-facing loop without distillation or a faster solver.
+If you swap the U-Net for a tiny MLP "just to see the idea", you'll see the idea, and no images. Build it like an image-to-image model, because that's what denoising is.
+
+## A training loop, conceptually
+
+1. Take a batch of images.
+2. Sample a timestep `t`, and sample noise (epsilon).
+3. Form the noisy image `x_t`.
+4. Predict epsilon, take the MSE, and step with Adam.
+5. Keep an **EMA** (exponential moving average) of the weights to use for sampling.
+
+At sample time, start from Gaussian noise, and step `t` down from T to 1.
+
+The first bug you hit is usually an off-by-one in the noise schedule, or forgetting to scale the images to the range the schedule assumes. The second is measuring FID on 50 images and declaring a winner.
+
+## Common mistakes
+
+- **Too few steps at sample time**, with an ancestral sampler tuned for T=1000.
+- **Learning rate and EMA mistakes**, so the training loss looks healthy while samples are pure noise.
+- **Trading coverage for fidelity.** Diffusion collapses far less than GANs, but a weak backbone still produces blurry images.
+- **Treating the simplified loss as a likelihood.** If you need bits per dimension, use the actual bound they also discuss.
+
+## What to take away
+
+- When GAN training is too unstable for your team, separate a fixed forward corruption from a learned reverse denoiser.
+- Condition the network explicitly on the noise level.
+- Treat the sampler as a product setting with its own evaluation, not as "the architecture".
+- Sample with EMA weights. The raw training weights often look worse.
+- Don't run hundreds of denoising steps in a user-facing loop without distillation or a faster solver.

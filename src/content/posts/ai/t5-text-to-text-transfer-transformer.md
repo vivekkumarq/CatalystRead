@@ -16,43 +16,70 @@ sources:
     url: "https://arxiv.org/abs/1910.10683"
 ---
 
-BERT classifies. GPT generates left to right. T5's bet is that *both* should look like seq2seq: prefix the input with a task name, generate the target as text. Raffel and colleagues pretrained an encoder-decoder by corrupting spans of C4 and generating the dropped spans, then fine-tuned the same stack on GLUE, translation, summarization, and QA by changing only the strings. The paper is a giant controlled study (architectures, objectives, data sets, scaling) not a single "T5 layer."
+BERT classifies. GPT generates left to right. **T5**'s bet is that *both* kinds of task should look like sequence-to-sequence: put the task name in front of the input, and generate the answer as text.
 
-The engineering inheritance is the API. You do not add a classification head per task if you do not want to. You generate `"entailment"`. That is convenient and easy to mess up (the model emits `"entailment "` with a space, your exact-match eval fails). Normalization of outputs is part of the method in production.
+Raffel and colleagues:
 
-## The ablation catalog is the gift
+1. Pretrained an **encoder-decoder** model by hiding spans of text from the C4 dataset, and training it to generate the missing spans.
+2. Fine-tuned that same model on GLUE, translation, summarization and question answering, changing only the input and output strings.
 
-They compare causal LM, prefix LM, span corruption, model sizes, and more. If you only ship T5-base with default span corruption, you still benefit from the fact that someone already ran the expensive grid. When you invent a new objective in 2026, steal their discipline: one variable at a time, same compute where possible, C4 as a known mix.
+The paper is a giant **controlled study** of architectures, objectives, datasets and scaling, not a single "T5 layer".
 
-Encoder-decoder vs decoder-only is a real serving fork. T5 must run an encoder over the full input then decode. For short classification that is fine. For long-context chat, decoder-only won the ecosystem. T5-family models (including Flan-T5) remained strong teachers and strong at explicit input/output transduction (translate this, extract that). Pick the interface, then the topology.
+What engineers inherited is the **interface**. You don't have to add a classification head for each task. You just generate `"entailment"`.
 
-## C4 and "Colossal Clean"
+That's convenient, and easy to get wrong. If the model emits `"entailment "` with a trailing space, your exact-match evaluation fails. **Normalizing outputs** is part of the method in production.
 
-The dataset paper inside the paper matters. Cleaning Common Crawl into C4 is a political and technical act (what you filter as "bad" text). Replications that skip cleaning or that over-clean minority dialects will not match. Document the filter.
+## The ablation catalogue is the real gift
 
-## A worked text-to-text classifier
+They compared causal language modelling, prefix language modelling, span corruption, model sizes and more.
 
-Input: `cola sentence: They her.` Target: `not_acceptable`. You constrain decoding to a two-word allowlist. Accuracy matches a BERT head, ops are heavier. You keep T5 because tomorrow the same checkpoint must also summarize. If it must never summarize, BERT is cheaper. Unified architecture is a tax you pay for unified ops and transfer.
+Even if you only ever ship T5-base with the default span corruption, you benefit from someone having already run that expensive grid.
 
-## Failure modes
+When you invent a new objective in 2026, borrow their discipline: change one thing at a time, keep compute the same where possible, and use C4 as a known data mix.
 
-**Exact-match eval on un-normalized generations.**
+**Encoder-decoder versus decoder-only is a real fork in serving.** T5 has to run the encoder over the whole input, then decode.
 
-**Span-corruption pretrain then expecting GPT-style chat** without instruction data.
+- For short classification, that's fine.
+- For long-context chat, decoder-only models won the ecosystem.
 
-**Task prefixes colliding** (`translate` vs `translation`) so fine-tunes do not transfer.
+T5-family models (including Flan-T5) stayed strong as teachers, and at explicit input-to-output transformations ("translate this", "extract that"). Pick the interface first, then the topology.
 
-**Ignoring the encoder's max length** on documents you stuffed as text.
+## C4: "Colossal Clean"
 
+The dataset work inside the paper matters. Cleaning Common Crawl into C4 is a technical and political act: you decide what counts as "bad" text.
 
-## Prefix collisions and multilingual T5
+Replications that skip the cleaning, or that over-clean minority dialects, won't match. Document your filters.
 
-mT5 and later text-to-text models inherit the same API with a larger vocab and more languages. Prefix design still decides whether `summarize:` and `summarise:` are two tasks. Put prefixes in a registry. For classification, constrained decoding to the label set is cheaper than hoping the LM stays on vocabulary. T5's unified interface is an ops win only if you unified the evaluation too: exact match after normalization, not a different metric per internal team.
+## An example: classification as text
 
-## What you can borrow
+- **Input:** `cola sentence: They her.`
+- **Target:** `not_acceptable`
 
-- Represent mixed tasks as prefixed strings into one seq2seq model when you want one training and serving path.
-- Steal T5's ablation hygiene, not only the default objective.
-- Constrain decoding for classification-as-generation.
-- Use encoder-decoder when the input is a full document and the output is a transduction, not a long chat.
+You constrain decoding to a two-word allowlist. Accuracy matches a BERT classification head, but running it costs more.
+
+You keep T5 because tomorrow the same checkpoint also has to summarize. If it will never need to summarize, BERT is cheaper. A unified architecture is a tax you pay for unified operations and transfer.
+
+## Common mistakes
+
+- **Exact-match evaluation on un-normalized outputs.**
+- **Pretraining with span corruption, then expecting GPT-style chat**, without any instruction data.
+- **Task prefixes that collide** (`translate` versus `translation`), so fine-tunes don't transfer.
+- **Ignoring the encoder's maximum length** on documents you stuffed in as text.
+
+## Prefix collisions, and multilingual T5
+
+mT5 and later text-to-text models keep the same interface, with a bigger vocabulary and more languages.
+
+Prefix design still decides whether `summarize:` and `summarise:` are one task or two. Keep your prefixes in a registry.
+
+For classification, constraining decoding to the label set is cheaper than hoping the model stays on vocabulary.
+
+T5's unified interface is only an operational win if you unify evaluation too: exact match after normalization, not a different metric for every internal team.
+
+## What to take away
+
+- Represent mixed tasks as prefixed strings going into one seq2seq model, when you want a single training and serving path.
+- Copy T5's ablation discipline, not just its default objective.
+- Constrain decoding when you do classification as generation.
+- Use encoder-decoder when the input is a whole document and the output is a transformation of it, not a long chat.
 - Prefer an encoder-only or decoder-only specialist when you only have one of those jobs.

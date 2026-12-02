@@ -13,11 +13,23 @@ tags:
 trending: true
 ---
 
-Getting an LLM to produce valid JSON used to mean prompt-begging ("respond only with valid JSON, no other text") and a regex to strip markdown fences off the response. That approach still fails a meaningful percentage of the time in production â€” enough to need a fallback path. The better answer is a layered approach: constrain generation where you can, validate what comes out, and have a defined repair strategy for the rest.
+Getting an LLM to produce valid JSON used to mean begging in the prompt ("respond only with valid JSON, no other text"), plus a regex to strip markdown fences off the response.
+
+That approach still fails often enough in production to need a fallback path.
+
+The better answer has three layers:
+
+1. **Constrain** generation where you can.
+2. **Validate** whatever comes out.
+3. Have a defined **repair** strategy for the rest.
 
 ## Constrained decoding beats prompting alone
 
-Most current model providers support schema-constrained generation, where the model's output is restricted at the token level to only produce sequences matching a JSON schema â€” this isn't the model "trying harder" to follow instructions, it's the decoding process itself excluding invalid tokens. When available, use it; it eliminates the entire class of "almost valid JSON" failures that prompting-only approaches still produce.
+Most model providers now support **schema-constrained generation**. The model's output is restricted, token by token, so it can only produce sequences that match a JSON schema.
+
+This isn't the model "trying harder" to follow instructions. The decoding process itself rules out invalid tokens.
+
+When it's available, use it. It wipes out the whole class of "almost valid JSON" failures that prompt-only approaches still produce.
 
 ```python
 from pydantic import BaseModel
@@ -39,11 +51,15 @@ response = client.messages.create(
 )
 ```
 
-Routing structured extraction through a tool call rather than free-text generation is the most reliable pattern available today â€” the model is generating a function call, not prose it hopes looks like JSON.
+Routing structured extraction through a **tool call**, rather than free-text generation, is the most reliable pattern available today. The model is generating a function call, not prose it hopes looks like JSON.
 
 ## Schema design affects reliability, not just correctness
 
-A schema that's technically valid can still be hard for a model to fill in reliably. Enums are more reliable than free-text fields when the set of valid values is known â€” the model picks from a closed set instead of generating a string that has to match exactly. Keep required fields minimal; every required field is a chance for the model to have nothing sensible to put there and either fail generation or hallucinate a value. Nested structures should mirror how a person would naturally describe the data â€” a schema that fights the model's natural way of organizing an answer produces worse fill rates than one that goes with the grain.
+A schema can be technically valid, and still be hard for a model to fill in reliably.
+
+- **Prefer enums to free text** when the set of valid values is known. The model picks from a closed set, instead of generating a string that has to match exactly.
+- **Keep required fields to a minimum.** Every required field is a chance for the model to have nothing sensible to put there, and either fail or make up a value.
+- **Shape nested structures the way a person would naturally describe the data.** A schema that fights the model's natural way of organizing an answer gets filled in worse than one that goes with the grain.
 
 ```json
 {
@@ -59,22 +75,42 @@ A schema that's technically valid can still be hard for a model to fill in relia
 
 ## Validate even when generation is constrained
 
-Constrained decoding guarantees schema-shaped output, not semantically correct output. A `priority` field can be a valid integer between 1 and 5 and still be the wrong priority for the ticket. Run the output through your normal application-level validation â€” range checks, cross-field consistency, business logic â€” the same as you would for any external input, because that's what it is.
+Constrained decoding guarantees output with the right **shape**, not output with the right **meaning**.
+
+A `priority` field can be a valid integer between 1 and 5, and still be the wrong priority for the ticket.
+
+Run the output through your normal application-level validation (range checks, consistency between fields, business rules), just as you would for any external input. Because that's exactly what it is.
 
 ## Have a repair path, not just a retry
 
-When validation fails, three escalating strategies:
+When validation fails, escalate through three strategies:
 
-1. **Reprompt with the error**: send the invalid output and the specific validation error back to the model and ask it to fix just that field. Cheap and usually works for minor issues.
-2. **Retry with lower temperature or a stronger model**: if reprompting fails repeatedly, the task might be genuinely hard for the current configuration.
-3. **Fall back to a safe default and flag for review**: for cases where retries aren't worth the latency cost, degrade gracefully â€” a low-confidence default plus a human-review flag beats a hung request or a crash.
+1. **Reprompt with the error.** Send the invalid output and the specific validation error back to the model, and ask it to fix just that field. It's cheap, and usually works for minor issues.
+2. **Retry with a lower temperature, or a stronger model.** If reprompting keeps failing, the task may be genuinely hard for the current setup.
+3. **Fall back to a safe default, and flag it for review.** When retries aren't worth the latency, degrade gracefully. A low-confidence default plus a human-review flag beats a hung request or a crash.
 
-Log every validation failure with the input and the malformed output. These logs are the highest-signal source for improving your schema and prompt â€” a field that fails validation repeatedly usually means the schema is asking for something the model doesn't have enough information to reliably produce, which is a design problem, not a model problem.
+**Log every validation failure**, with the input and the malformed output. These logs are your best source for improving the schema and the prompt.
 
-## A worked failure mode
+A field that fails validation again and again usually means the schema is asking for something the model doesn't have enough information to produce reliably. That's a design problem, not a model problem.
 
-A pipeline asks for JSON in the prompt and `json.loads` the reply. One in 40 responses wraps the object in markdown fences or drops a comma after a long string. The job retries the entire 8k-token prompt, doubling cost, and a "repair" prompt sometimes invents a field that was never in the source. Schema-constrained decoding would have forbidden the fence. Validation should fail closed: missing required fields retry with the schema error only, not a free-form rewrite. The failure is treating JSON as a vibe. Constrain generation, validate with the same schema, and repair only by filling missing keys from the source text, not by letting the model invent values.
+## A real way this goes wrong
 
-## When this is the wrong tool
+A pipeline asks for JSON in the prompt, and runs `json.loads` on the reply.
 
-Constrained decoding is the wrong tool if you need unconstrained prose. A JSON schema will not make facts true; it only makes types parse. Do not schema-wrap a task that is a single enum classification. If the provider has no constrained API, a grammar-based parser with a small retry budget beats an unbounded chat. Avoid nested schemas so deep the model collapses into empty arrays. Structured output is for boundaries between models and code, not for replacing your database types with whatever keys the model felt like today.
+- About one response in 40 wraps the object in markdown fences, or drops a comma after a long string.
+- The job then retries the whole 8k-token prompt, doubling the cost.
+- A "repair" prompt sometimes invents a field that was never in the source.
+
+Schema-constrained decoding would have made the fence impossible. Validation should fail closed: when a required field is missing, retry with only the schema error, not a free-form rewrite.
+
+The root mistake is treating JSON as a vibe. Constrain generation, validate against the same schema, and repair only by filling missing keys from the source text, never by letting the model invent values.
+
+## When structured output is the wrong tool
+
+- When you need unconstrained prose.
+- A JSON schema won't make facts true. It only makes the types parse.
+- Don't wrap a single enum classification in an elaborate schema.
+- If the provider has no constrained API, a grammar-based parser with a small retry budget beats an unbounded chat.
+- Avoid schemas nested so deeply that the model collapses into empty arrays.
+
+Structured output is for the boundaries between models and code. It isn't for replacing your database types with whatever keys the model felt like today.

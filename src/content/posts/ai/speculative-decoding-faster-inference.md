@@ -16,45 +16,84 @@ sources:
     url: "https://arxiv.org/abs/2211.17192"
 ---
 
-Autoregressive decoding is serial: each large-model forward depends on the last token. Speculative decoding (also called speculative sampling) breaks that serial chain without changing the *distribution* of the large model. A cheaper drafter proposes several future tokens. The large model scores those positions in one parallel pass (a prefill-like chunk) and a rejection sampler keeps a prefix that is exactly as if you had sampled the large model alone.
+Autoregressive decoding is **serial**: each forward pass of the large model depends on the token it just produced.
 
-Leviathan et al. made this practical and spelled the acceptance rule. The product promise is latency, not a new style of English. If your draft model is a bad imitator, you accept one token at a time and pay extra overhead. If it is a good imitator, you skip several large-model serial steps per round.
+**Speculative decoding** (also called speculative sampling) breaks that serial chain, *without changing the large model's output distribution*:
 
-## Correctness is a sampling theorem, not a vibe
+1. A cheaper **draft** model proposes several future tokens.
+2. The large model scores all those positions in **one parallel pass** (like a small prefill).
+3. A **rejection sampler** keeps a prefix of the draft, in a way that's mathematically identical to sampling from the large model alone.
 
-The algorithm is designed so the output law equals the target model's. That is why labs like it more than "just train a smaller model." You keep the 70B (or the API-quality) policy. You do not keep it if you approximate the rejection step, clamp logits differently, or use a drafter with a different tokenizer. Then you have a faster, *different* model. Say so in the eval.
+Leviathan and colleagues made this practical, and spelled out the acceptance rule.
 
-Acceptance rate is the KPI. It depends on temperature, on how aligned the drafter is, and on the domain. Code with rigid syntax can accept long chunks. Open-ended poetry may not. Tune draft depth; longer drafts help only while they stay plausible.
+The product promise is **lower latency**, not a new style of English.
+
+- If your draft model is a poor imitator, you accept about one token at a time, and pay extra overhead.
+- If it's a good imitator, you skip several serial large-model steps per round.
+
+## Correctness comes from a sampling theorem, not a vibe
+
+The algorithm is designed so the output follows exactly the same distribution as the target model. That's why labs like it more than "just train a smaller model". You keep the 70B (or API-quality) behaviour.
+
+You *don't* keep it if you:
+
+- approximate the rejection step,
+- clamp logits differently, or
+- use a draft model with a different tokenizer.
+
+Then you have a faster, *different* model. Say so in your evaluation.
+
+**The acceptance rate is the key metric.** It depends on the temperature, how well the draft model is aligned with the target, and the domain.
+
+- Code, with its rigid syntax, can accept long chunks.
+- Open-ended poetry may not.
+
+Tune the draft depth. Longer drafts only help while they stay plausible.
 
 ## Systems constraints
 
-You need to run two models. Memory must hold both, or you swap and lose the win. Shared vocab and chat templates are mandatory. Medusa-style heads and self-speculative methods try to draft from the target model itself to avoid a second weight set. Those are descendants. The 2023 paper is the two-model template.
+- **You need to run two models.** Memory must hold both, or you swap them in and out and lose the win.
+- **A shared vocabulary and chat template are mandatory.**
+- **Descendants try to avoid the second model.** Medusa-style heads and self-speculative methods draft from the target model itself. The 2023 paper is the two-model template.
 
-Batching speculative requests is uglier than batching vanilla decode. If your server is already packed with large batches, speculative's win shrinks; it shines when you are latency-bound on small batches.
+**Batching is harder.** Batching speculative requests is uglier than batching normal decoding. If your server is already packed with large batches, the win shrinks. Speculative decoding shines when you're latency-bound on small batches.
 
-## A worked pair
+## An example: choosing a pair
 
-Target: 70B instruct. Draft: 7B trained on the same mix and SFT. Draft K=5 tokens. You log mean accepted length. If it is 1.2, you are losing. Distill the 7B on 70B traces in-domain, retry. If it is 3.5, you ship and watch temperature: at T=0 greedy, acceptance often rises; at T=1.0 it falls. Do not quote a speedup from a greedy internal bench if production is sampled.
+- **Target:** a 70B instruct model.
+- **Draft:** a 7B model trained on the same mix, with SFT.
+- **Draft length:** K=5 tokens.
 
-## Failure modes
+Log the mean accepted length.
 
-**Tokenizer mismatch** silently ruining the rejection test.
+- If it's 1.2, you're losing. Distill the 7B on 70B outputs from your domain, and try again.
+- If it's 3.5, ship it, and watch the temperature. At T=0 (greedy), acceptance often rises. At T=1.0, it falls.
 
-**Measuring wall clock on an unloaded GPU** and then serving under a batch of 32.
+Don't quote a speed-up from a greedy internal benchmark if production samples.
 
-**Drafter that was instruction-tuned differently**, so it proposes the wrong register (verbose vs terse).
+## Common mistakes
 
-**Claiming identical quality without a side-by-side eval** after you "simplified" the sampler.
+- **A tokenizer mismatch** that silently breaks the rejection test.
+- **Measuring wall-clock time on an idle GPU**, then serving under a batch of 32.
+- **A draft model instruction-tuned differently**, so it proposes the wrong register (verbose versus terse).
+- **Claiming identical quality without a side-by-side evaluation**, after "simplifying" the sampler.
 
+## Measure the right speed-up
 
-## Measuring the right speedup
+Report:
 
-Report mean accepted length, target forwards per output token, and end-to-end ms at the production batch and temperature. A 3× on an empty GPU at T=0 does not survive a loaded server at T=0.8. Also track quality with a side-by-side or a KL estimate if you touched the sampler. Speculative decoding is allowed to be boring: same strings, fewer serial steps. If strings change, you shipped a different model and should say so.
+- the mean accepted length,
+- target-model forward passes per output token,
+- end-to-end milliseconds, at your production batch size and temperature.
 
-## What you can borrow
+A 3× speed-up on an empty GPU at T=0 won't survive a loaded server at T=0.8.
 
-- Keep the target distribution via a proper rejection rule; treat speedups without that rule as distillation.
-- Track mean accepted tokens as the health metric.
-- Colocate a compatible drafter; tokenizer and template are part of compatibility.
-- Use speculation on latency-bound, small-batch decode, not as a universal throughput hammer.
-- Skip it when a well-distilled 7B already meets quality: serving one model is simpler.
+If you touched the sampler, also track quality, with a side-by-side evaluation or a KL estimate. Speculative decoding is *allowed* to be boring: the same strings, with fewer serial steps. If the strings change, you've shipped a different model, and you should say so.
+
+## What to take away
+
+- Keep the target distribution by using a proper rejection rule. Treat speed-ups without that rule as distillation.
+- Track mean accepted tokens as your health metric.
+- Run a compatible draft model alongside. The tokenizer and template are part of compatibility.
+- Use speculation for latency-bound, small-batch decoding, not as a universal throughput hammer.
+- Skip it when a well-distilled 7B model already meets your quality bar. Serving one model is simpler.

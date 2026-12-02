@@ -16,43 +16,60 @@ sources:
     url: "https://arxiv.org/abs/1808.06226"
 ---
 
-Word-level vocabularies fail on morphology, typos, and languages without spaces. Character-level sequences are long. Subword tokenizers split the difference. SentencePiece's contribution is a *software and algorithm package* that trains BPE or unigram language-model segmentation directly from raw sentences, treating the input as a sequence of Unicode characters (with a dedicated meta-symbol for spaces). You do not need a language-specific word tokenizer in front. Kudo and Richardson aimed this at NMT pipelines; it became the default trainer behind a huge number of translation and LLM tokenizers.
+Word-level vocabularies struggle with word forms, typos, and languages that don't put spaces between words. Character-level sequences are very long. **Subword tokenizers** sit in between.
 
-If you have ever loaded `tokenizer.model` next to a checkpoint, you have SentencePiece's worldview: the tokenizer is a serialized model, not a regex you reimplemented in three languages.
+**SentencePiece**, from Kudo and Richardson, is a **software and algorithm package** that trains BPE or **unigram language-model** segmentation directly from raw sentences.
 
-## BPE versus unigram in one tool
+It treats the input as a plain sequence of Unicode characters, with a special symbol standing in for spaces. So you don't need a language-specific word tokenizer in front of it.
 
-Byte-pair encoding merges frequent pairs. The unigram LM in SentencePiece maintains a vocabulary with probabilities and can sample segmentations, which is useful as regularization. The paper's point is that both live behind one train/detokenize API. Switching algorithms without retraining the neural net is not supported in the way people hope: the vocabulary identity *is* the input embedding table. Change SentencePiece, retrain or at least resize and continue-train embeddings.
+They aimed it at neural machine translation pipelines. It became the default trainer behind a huge number of translation and LLM tokenizers.
 
-Space handling is the bug farm. SentencePiece's `▁` (U+2581) marks word starts when you trained that way. Detokenization is not `" ".join`. If you detokenize like Python split, you will glue or split wrong and then blame BLEU on the model. Use the library's detokenizer. Always.
+If you've ever loaded a `tokenizer.model` file next to a checkpoint, you've used SentencePiece's worldview: **the tokenizer is a serialized model**, not a regex you reimplemented in three languages.
 
-## Language independence is a design, not a miracle
+## BPE and unigram, in one tool
 
-A shared 32k vocab across 100 languages will starve rare scripts. SentencePiece will still *run*. Multilingual fairness is a vocab-size and data-mix problem. Train the tokenizer on the mix you actually pretrain on, or rare languages become long character soups and your "max length" clips them first.
+- **Byte-pair encoding (BPE)** repeatedly merges the most frequent pairs.
+- **The unigram LM** keeps a vocabulary with probabilities, and can *sample* different segmentations of the same text, which works as a form of regularization.
 
-## A worked mismatch
+The paper's point is that both live behind one train-and-detokenize API.
 
-You train T5 on SentencePiece A, then serve with SentencePiece B that used a different byte-fallback policy. Loss is fine in tests that retokenize consistently; production users with emoji hit `<unk>` or exploded token counts. Latency and context both die. Freeze the `.model` file in the same artifact as the weights. Version it.
+But you can't switch algorithms without retraining the neural network, however much people hope you can. **The vocabulary's identity *is* the input embedding table.** Change the SentencePiece model, and you need to retrain, or at least resize and continue training, the embeddings.
 
-## Failure modes
+**Space handling is the bug farm.** SentencePiece's `▁` symbol (U+2581) marks the start of a word, if you trained it that way. Detokenization isn't `" ".join`. If you detokenize as if it were a Python split, you'll glue or split words wrongly, then blame BLEU on the model. Always use the library's detokenizer.
 
-**Whitespace-pre-tokenizing then also running SentencePiece** so spaces are double-encoded.
+## Language independence is a design choice, not a miracle
 
-**Training tokenizer on a different corpus** than the LM.
+A shared 32k vocabulary across 100 languages will starve the rare scripts. SentencePiece will still *run*. But fairness across languages comes down to vocabulary size and data mix.
 
-**Manual string replace detokenization.**
+Train the tokenizer on the same mix you actually pretrain on. Otherwise rare languages turn into long strings of characters, and your maximum length clips them first.
 
-**Huge vocab that looks "expressive"** but destroys batching because everything is one token except the words you care about, which fragment.
+## An example: a tokenizer mismatch
 
+You train T5 with SentencePiece model A, then serve it with SentencePiece model B, which used a different byte-fallback policy.
+
+Loss looks fine in tests, because they re-tokenize consistently. But in production, users with emoji hit `<unk>`, or their token counts explode. Latency and context budget both die.
+
+Freeze the `.model` file in the same artifact as the weights, and version it.
+
+## Common mistakes
+
+- **Splitting on whitespace first, then also running SentencePiece**, so spaces get encoded twice.
+- **Training the tokenizer on a different corpus** from the language model.
+- **Detokenizing by hand** with string replacement.
+- **A huge vocabulary that looks "expressive"**, but wrecks batching: everything is one token, except the words you actually care about, which fragment.
 
 ## Character coverage and byte fallback
 
-A vocab that cannot represent a user language will either emit `<unk>` or, with byte fallback, explode one word into many tokens and blow the context budget. Inspect token-length histograms per language *before* you freeze a 32k model. Retraining SentencePiece after pretraining is a new model. If you must add tokens (a company name, a control token), add a few rows and continue-train rather than rebuilding the whole vocab. The trainer is cheap; the embedding table is not.
+A vocabulary that can't represent a user's language will either emit `<unk>`, or, with **byte fallback**, explode a single word into many tokens and blow the context budget.
 
-## What you can borrow
+Look at histograms of token length per language *before* freezing a 32k model.
 
-- Train subword models on raw text with a single serialized artifact; ship it with the net.
-- Pick BPE vs unigram deliberately; unigram's sampling is a regularizer, not a free upgrade.
-- Always detokenize with the official inverse, including the space meta-symbol.
-- Fit vocab size to the language mix; do not starve scripts.
-- Never swap tokenizer files independently of embedding weights.
+Retraining SentencePiece after pretraining means a new model. If you must add tokens (a company name, a control token), add a few rows and continue training, rather than rebuilding the whole vocabulary. The trainer is cheap. The embedding table isn't.
+
+## What to take away
+
+- Train subword models on raw text, into a single serialized artifact, and ship it with the network.
+- Choose BPE or unigram deliberately. Unigram's sampling is a regularizer, not a free upgrade.
+- Always detokenize with the official inverse, including the space symbol.
+- Fit the vocabulary size to your language mix. Don't starve scripts.
+- Never swap tokenizer files independently of the embedding weights.

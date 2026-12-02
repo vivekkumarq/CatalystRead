@@ -16,38 +16,58 @@ sources:
     url: "https://arxiv.org/abs/2305.14314"
 ---
 
-LoRA already shrank the trainable parameter set. QLoRA attacks the other wall: the frozen base still has to sit in GPU memory. Dettmers and colleagues store that base in a 4-bit NormalFloat (NF4) encoding designed around the typical distribution of pretrained weights, quantize the quantization constants themselves ("double quantization"), and use paged optimizers so a spike in the Adam moment buffers does not OOM the run. Gradients and LoRA weights stay in higher precision. The headline was a 65B-class model fine-tuned on a 48 GB GPU.
+LoRA already shrank the set of parameters you train. **QLoRA**, from Dettmers and colleagues, attacks the other wall: the frozen base model still has to sit in GPU memory.
 
-This is not "training in 4-bit arithmetic" as a slogan. Forward of the base is dequantized to compute dtype (often bfloat16) on the fly. You pay extra math to save memory. If your bottleneck is tokens per second on a cluster that already holds 16-bit weights, QLoRA is the wrong lever. If your bottleneck is "we have one box and a weekend," it is the paper that made that weekend real.
+It does three things:
 
-## NF4 and why a generic int4 grid was not the point
+1. Stores the base model in a **4-bit NormalFloat (NF4)** format, designed around the typical distribution of pretrained weights.
+2. Quantizes the quantization constants themselves (**"double quantization"**), so the metadata doesn't eat the savings.
+3. Uses **paged optimizers**, so a spike in Adam's moment buffers doesn't run the job out of memory.
 
-Neural weights are roughly normal after training. A uniform integer grid wastes codes on the tails and under-resolves the mass. NF4 assigns quantization bins so that each bin is roughly equally used under a Gaussian assumption. Blockwise quantization keeps local scale. Double quantization then compresses those scales so the extra metadata does not eat the savings.
+The gradients and the LoRA weights stay in higher precision.
 
-If you swap NF4 for a naive absmax int4 because your runtime only has that kernel, you are not reproducing QLoRA's quality story. Measure perplexity or a task eval against a 16-bit LoRA baseline before you declare victory.
+The headline result: a 65B-class model fine-tuned on a single 48 GB GPU.
 
-## Paged optimizers are a systems footnote that saves runs
+This isn't "training in 4-bit arithmetic" as a slogan. During the forward pass, the base weights are converted back (dequantized) to the compute data type, often bfloat16, on the fly. You pay extra maths to save memory.
 
-Adam stores two moment tensors per trainable parameter. LoRA keeps that set small, but spikes still happen. The paper's use of unified memory paging is an admission that peak memory, not average memory, kills fine-tunes. If your framework OOM-kills at 99% of VRAM, you do not have a math problem, you have an allocator problem. QLoRA treated that as in-scope.
+- If your bottleneck is tokens per second on a cluster that already holds 16-bit weights, QLoRA is the wrong lever.
+- If your bottleneck is "we have one box and a weekend", this is the paper that made that weekend possible.
 
-## A worked memory budget
+## Why NF4, not a generic 4-bit grid
 
-You want to adapt Llama-class 33B on a 24 GB card. 16-bit weights alone do not fit. 4-bit base plus rank-64 LoRA on attention and MLP might. You still need activations for a reasonable sequence length; gradient checkpointing is part of the recipe whether the paper's abstract mentions your framework or not. If you then raise batch size until you OOM, you did not "fail at QLoRA." You spent the memory you just freed on a bigger batch. Pick one: longer context, larger batch, or higher rank.
+Neural network weights are roughly normally distributed after training. A uniform integer grid wastes codes on the rare extreme values, and under-resolves the crowded middle.
 
-## Failure modes
+**NF4** places its quantization bins so that each one is used about equally, assuming a Gaussian distribution. **Blockwise** quantization keeps a local scale for each block. Double quantization then compresses those scales.
 
-**Serving the 4-bit training snapshot without a merge/export path.** Training precision and inference precision are different products.
+If you swap NF4 for a naive absmax int4, because that's the only kernel your runtime has, you aren't reproducing QLoRA's quality story. Measure perplexity, or a task evaluation, against a 16-bit LoRA baseline before declaring victory.
 
-**Comparing QLoRA-tuned chat models to 16-bit base models on chat benches** and attributing the whole gap to quantization. Instruction data quality usually dominates.
+## Paged optimizers: a systems footnote that saves runs
 
-**NF4 in training, a different 4-bit scheme in production** without an eval. The adapter saw one noise pattern.
+Adam stores two moment tensors per trainable parameter. LoRA keeps that set small, but memory still **spikes** sometimes.
 
-**Ignoring tokenizer and chat template mismatch** while debugging "quantization loss."
+The paper's use of unified memory paging admits that **peak** memory, not average memory, is what kills fine-tunes. If your framework kills the job at 99% of VRAM, you don't have a maths problem. You have an allocator problem. QLoRA treated that as in scope.
 
-## What you can borrow
+## An example: a memory budget
 
-- Quantize the frozen base, not the adapter, when memory is the constraint and you still want LoRA-quality updates.
-- Use a quantizer matched to weight distributions (NF4 in this paper) rather than the first int4 kernel in your stack.
-- Track peak memory and page optimizer state; average VRAM lies.
-- Always keep a 16-bit LoRA or full-FT reference on a slice of data so you know what 4-bit costs.
-- Do not QLoRA when the model already fits in 16-bit and your eval is sensitive to tiny quantization noise (some classification heads).
+You want to adapt a Llama-class 33B model on a 24 GB card.
+
+- 16-bit weights alone don't fit.
+- A 4-bit base, plus rank-64 LoRA on the attention and MLP layers, might.
+- You still need memory for activations at a reasonable sequence length. **Gradient checkpointing** is part of the recipe, whether or not the paper's abstract mentions your framework.
+
+If you then raise the batch size until you run out of memory, you haven't "failed at QLoRA". You've spent the memory you just freed on a bigger batch. Pick one: longer context, a larger batch, or a higher rank.
+
+## Common mistakes
+
+- **Serving the 4-bit training snapshot with no merge or export path.** Training precision and inference precision are different products.
+- **Comparing QLoRA-tuned chat models with 16-bit base models** on chat benchmarks, and blaming the whole gap on quantization. The quality of the instruction data usually matters far more.
+- **Training with NF4 and serving with a different 4-bit scheme**, without evaluating. The adapter learned around one particular pattern of noise.
+- **Ignoring tokenizer and chat-template mismatches** while debugging "quantization loss".
+
+## What to take away
+
+- When memory is the constraint and you still want LoRA-quality updates, quantize the frozen base, not the adapter.
+- Use a quantizer matched to the weight distribution (NF4, in this paper), not just the first int4 kernel in your stack.
+- Track peak memory, and page the optimizer state. Average VRAM lies.
+- Always keep a 16-bit LoRA or full fine-tuning reference on a slice of data, so you know what 4-bit is costing you.
+- Don't use QLoRA when the model already fits in 16-bit, and your evaluation is sensitive to tiny quantization noise (as some classification heads are).
