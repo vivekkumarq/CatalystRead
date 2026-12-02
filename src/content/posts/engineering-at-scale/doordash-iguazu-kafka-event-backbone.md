@@ -12,17 +12,41 @@ tags:
   - Data Engineering
 ---
 
-Once a platform splits into many independent microservices, a new problem appears that a monolith never had: every service produces useful signal (an order was placed, a Dasher accepted a delivery, an app screen was viewed) but that signal is scattered across dozens of independently owned systems with no shared way to collect, validate, or route it. DoorDash's analytics and machine learning teams needed a consistent stream of events from across the whole platform, not a patchwork of one-off integrations each service team built independently, which led to Iguazu, DoorDash's centralized event ingestion platform built on Kafka.
+Once a platform splits into many independent microservices, a new problem appears that a monolith never had.
 
-## One paved path instead of many one-off pipelines
+Every service produces useful signals: an order was placed, a Dasher accepted a delivery, an app screen was viewed. But those signals are **scattered** across dozens of independently owned systems, with no shared way to collect, validate or route them.
 
-Before a unified event platform existed, the common failure pattern was each service team inventing its own way to get data out (direct database dumps, ad hoc scripts, bespoke logging pipelines) each with different reliability guarantees, different schemas, and different amounts of engineering investment. That approach doesn't scale organizationally: every new consumer of event data has to learn a different integration per producer, and every producer team has to solve reliable delivery from scratch.
+DoorDash's analytics and machine-learning teams needed a **consistent stream of events from the whole platform**, not a patchwork of one-off integrations built by each service team.
 
-Iguazu's approach was to give every service a single, well-supported way to emit events (through Kafka topics with defined schemas) so producers only need to integrate once, and consumers, whether that's a real-time fraud detection system, a batch analytics job, or a machine learning feature pipeline, can all read from the same well-governed stream rather than each building custom extraction logic against a dozen different services.
+That led to **Iguazu**: DoorDash's central event-ingestion platform, built on **Kafka**.
 
-## Schema enforcement as the unglamorous but critical piece
+## One paved path, instead of many one-off pipelines
 
-A shared event pipeline is only as useful as the trustworthiness of the data flowing through it, so a meaningful part of Iguazu's design is schema validation and enforcement at the point events are produced, catching malformed or incompatible events before they propagate downstream and corrupt an analytics dashboard or a training dataset. This is the kind of infrastructure investment that doesn't show up in a feature demo but determines whether hundreds of downstream consumers can trust the pipeline enough to build critical systems on top of it.
+Before a unified platform existed, each service team invented its own way to get data out:
+
+- direct database dumps,
+- ad hoc scripts,
+- bespoke logging pipelines.
+
+Each had different reliability guarantees, different schemas, and a different amount of engineering behind it.
+
+That doesn't scale organizationally:
+
+- Every new **consumer** has to learn a different integration for each producer.
+- Every **producer** team has to solve reliable delivery from scratch.
+
+Iguazu gives every service **one well-supported way to emit events**: Kafka topics with defined schemas.
+
+- **Producers** integrate once.
+- **Consumers** (real-time fraud detection, a batch analytics job, a machine-learning feature pipeline) all read from the same well-governed stream, instead of building custom extraction against a dozen services.
+
+## Schema enforcement: unglamorous, and critical
+
+A shared event pipeline is only as useful as the data flowing through it is trustworthy.
+
+So a big part of Iguazu's design is **validating schemas where events are produced**. Malformed or incompatible events are caught before they spread downstream and corrupt a dashboard or a training dataset.
+
+That's the kind of investment that never shows up in a feature demo. But it decides whether hundreds of downstream consumers trust the pipeline enough to build critical systems on it.
 
 ```text
 Service A --\
@@ -32,29 +56,55 @@ Service C --/                                                - analytics warehou
                                                                - fraud detection
 ```
 
-## Serving both real-time and batch consumers from one source
+## Real-time and batch consumers from one source
 
-A key design goal was serving two very different consumption patterns from the same underlying event stream: real-time systems like fraud detection or live operational dashboards that need events within seconds, and batch systems like the analytics warehouse or offline model training pipelines that consume the same events on an hourly or daily cadence. Rather than building and maintaining two separate pipelines, Iguazu routes the same validated event stream to both real-time stream processors and batch data warehouse loaders, meaning a single well-tested producer integration serves every downstream use case at once instead of each new use case requiring its own producer changes.
+A key goal was serving two very different patterns from the same event stream:
+
+- **Real-time** systems, like fraud detection or live operational dashboards, which need events within seconds.
+- **Batch** systems, like the analytics warehouse or offline model training, which consume the same events hourly or daily.
+
+Instead of building and maintaining two pipelines, Iguazu sends the same validated stream to both stream processors and warehouse loaders.
+
+One well-tested producer integration serves every downstream use. A new use case doesn't need changes on the producer side.
 
 ## Reliability at the edges, not just the middle
 
-Because Iguazu sits between hundreds of producing services and dozens of consuming systems, DoorDash had to design carefully for the failure modes at both edges. A producing service having a bad deploy shouldn't be able to flood the pipeline with malformed events, and a slow or failing consumer shouldn't be able to back up the whole system for everyone else. Isolating producers and consumers from each other's failure modes, while still sharing the same underlying event backbone, was as much of the engineering effort as the initial pipeline build.
+Iguazu sits between hundreds of producing services and dozens of consuming systems. So DoorDash had to design carefully for failures at **both** edges:
 
-## What broke when they scaled
+- A producer's bad deploy shouldn't be able to **flood** the pipeline with malformed events.
+- A slow or failing consumer shouldn't be able to **back up** the whole system for everyone else.
 
-Microservices without a paved event path produce a zoo of "I'll POST to your webhook" integrations, each with its own retry and schema. DoorDash's Iguazu work (named in their engineering blog) is a Kafka-centered backbone: producers emit once, many consumers (analytics, ML, search index, billing) subscribe. The break at scale is poison schemas and silent field reuse. A boolean that used to mean "is_dashpass" now means something else and every downstream model quietly degrades.
+Isolating producers and consumers from each other's failures, while still sharing one event backbone, was as much of the work as building the pipeline in the first place.
 
-Schema registry and compatibility checks are the unglamorous core. So is partitioning: a hot restaurant id as a key concentrates a lunch rush on one partition. Consumer lag during that rush is a product outage for anything that thought Kafka was "real time." Exactly-once is a myth across the whole company; Iguazu-style platforms usually give at-least-once plus idempotent consumers and a documented lag SLO.
+## What broke as they scaled
 
-Dual use, stream processing and dump-to-warehouse, means one bad producer can both page the feature store and blow the data lake bill.
+**Without a paved path, you get a zoo.** Microservices without a standard event path produce a zoo of "I'll POST to your webhook" integrations, each with its own retries and schema.
 
-## A smaller-team version of the same idea
+Iguazu is a Kafka-centred backbone: producers emit once, and many consumers (analytics, ML, the search index, billing) subscribe.
 
-One Kafka (or even one SQS) topic per important fact (`order_placed`), Avro/JSON schema in git, a warehouse sink, and one streaming consumer. Prohibit ad-hoc HTTP fan-out for analytics. Add a registry when the third consumer appears. Watch lag. Compact topics that are really changelogs.
+**Poison schemas and silent field reuse.** That's what breaks at scale. A boolean that used to mean `is_dashpass` now means something else, and every downstream model quietly degrades.
 
-## What you can borrow
+A **schema registry** with compatibility checks is the unglamorous core.
 
-- Build one well-supported way to emit events across your organization rather than letting every team invent its own extraction pipeline.
-- Enforce schemas at the point of production; the cost of validating early is much lower than the cost of cleaning corrupted downstream data later.
-- Serve both real-time and batch consumers from the same validated stream instead of maintaining parallel pipelines that can drift out of sync.
-- Isolate failure domains between producers and consumers so one bad actor on either side can't degrade the shared pipeline for everyone.
+**Partitioning matters too.** Using a hot restaurant's ID as the key concentrates a lunch rush on one partition. Consumer lag during that rush is a product outage for anything that assumed Kafka was "real time".
+
+**Exactly-once is a myth** across a whole company. Platforms like Iguazu usually provide at-least-once delivery, plus idempotent consumers, plus a documented service level for lag.
+
+**Dual use doubles the blast radius.** Serving both stream processing *and* dumping to the warehouse means one bad producer can page the feature store, and blow up the data-lake bill, at the same time.
+
+## The same idea for a smaller team
+
+- One Kafka topic (or even one SQS queue) per important fact, like `order_placed`.
+- An Avro or JSON schema, kept in git.
+- A warehouse sink, plus one streaming consumer.
+- No ad hoc HTTP fan-out for analytics.
+- Add a schema registry when the third consumer appears.
+- Watch consumer lag.
+- Compact topics that are really changelogs.
+
+## What to take away
+
+- Build one well-supported way to emit events across your organization, instead of letting every team invent its own extraction pipeline.
+- Enforce schemas where events are produced. Validating early costs far less than cleaning corrupted data downstream later.
+- Serve real-time and batch consumers from the same validated stream, instead of maintaining parallel pipelines that drift apart.
+- Isolate producers and consumers from each other's failures, so one bad actor on either side can't degrade the shared pipeline for everyone.
