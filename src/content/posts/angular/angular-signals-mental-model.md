@@ -14,11 +14,16 @@ featured: true
 featuredOrder: 2
 ---
 
-Angular's signals are easy to use and easy to misunderstand. The API is three functions — `signal`, `computed`, `effect` — but the interesting part is the *graph* those functions build, and what that graph means for change detection.
+Angular's signals are easy to use and easy to misunderstand. The API is just three functions, `signal`, `computed` and `effect`. The interesting part is the **graph** those functions build, and what that graph means for change detection.
 
-## A Signal Is a Node, Not a Variable
+## A signal is a node, not a variable
 
-A signal is a container that knows two things: its current value, and **who read it**. Reading a signal inside a reactive context registers a dependency edge; writing to a signal marks every dependent as stale.
+A signal is a container that knows two things:
+
+1. its current value, and
+2. **who has read it**.
+
+Reading a signal inside a reactive context creates a dependency link. Writing to a signal marks everything that depends on it as stale.
 
 ```typescript
 import { computed, signal } from '@angular/core';
@@ -34,20 +39,24 @@ const subtotal = computed(() =>
 );
 ```
 
-Calling `cart.set(...)` does not "run" anything. It marks `itemCount`, `subtotal`, and transitively `shipping` as *possibly dirty*. The recomputation happens lazily, only when someone reads them again, and only if their inputs actually changed. Unread computeds cost nothing.
+Calling `cart.set(...)` doesn't "run" anything. It marks `itemCount`, `subtotal` and, through them, `shipping` as *possibly out of date*.
 
-## Computed Values Are Pull-Based
+The recalculation happens lazily: only when someone reads them again, and only if their inputs actually changed. A computed that nobody reads costs nothing.
 
-This laziness is the property people miss. A `computed` is not a subscription that fires on every write; it is a memoized function that pulls fresh values on demand:
+## Computed values are pulled, not pushed
 
-- If nothing reads `shipping()`, it never recomputes.
-- If `cart` changes but `subtotal` produces the same number, `shipping` sees an unchanged input and skips recomputation entirely (signals use referential equality by default, configurable with `equal`).
+People often miss this laziness. A `computed` isn't a subscription that fires on every write. It's a remembered function that pulls fresh values when asked:
 
-The result is glitch-free consistency: you can never observe `itemCount() === 3` while `subtotal()` still reflects two items.
+- If nothing reads `shipping()`, it never recalculates.
+- If `cart` changes but `subtotal` comes out to the same number, `shipping` sees that its input hasn't changed and skips recalculating. (Signals compare by reference by default. You can change this with the `equal` option.)
 
-## Effects Are the Escape Hatch, Not the Pattern
+The result is **glitch-free** consistency. You can never see `itemCount() === 3` while `subtotal()` still reflects two items.
 
-An `effect` runs when its dependencies change, which makes it tempting to use for everything. Resist that. Effects are for synchronizing signals with the *outside world*: localStorage, analytics, the DOM, a chart library.
+## Effects are the escape hatch, not the pattern
+
+An `effect` runs whenever its dependencies change, which makes it tempting to use everywhere. Resist that.
+
+Effects are for syncing signals with the **outside world**: localStorage, analytics, the DOM, a chart library.
 
 ```typescript
 import { Component, effect, inject } from '@angular/core';
@@ -64,38 +73,55 @@ export class ThemePanel {
 }
 ```
 
-If you find yourself writing an effect that sets another signal, you almost always want a `computed` instead. Deriving state with effects reintroduces the ordering and timing bugs signals were designed to eliminate.
+If you're writing an effect that sets another signal, you almost always want a `computed` instead. Deriving state with effects brings back the ordering and timing bugs that signals were designed to remove.
 
-## What This Means for Change Detection
+## What this means for change detection
 
-In a zoneless application the framework no longer guesses when to check your components. The signal graph tells it precisely. When a signal read by a template changes, that component (and only that component) is scheduled for refresh.
+In a **zoneless** app, Angular no longer guesses when to check your components. The signal graph tells it exactly. When a signal read by a template changes, that component, and only that component, is scheduled to refresh.
 
-The practical consequences:
+In practice:
 
-1. **Templates should read signals directly.** The template read is the dependency registration.
-2. **Prefer `input()` and `model()`** signal-based inputs, so the graph extends across component boundaries.
-3. **Immutable updates matter.** `cart.update(items => [...items, next])` changes the reference; mutating the array in place does not, and nothing will refresh.
+1. **Templates should read signals directly.** Reading it in the template is what registers the dependency.
+2. **Prefer signal-based inputs**, `input()` and `model()`, so the graph extends across component boundaries.
+3. **Immutable updates matter.** `cart.update(items => [...items, next])` creates a new reference. Changing the array in place doesn't, so nothing refreshes.
 
-## Migrating Thinking, Not Just Code
+## Change how you think, not just your code
 
-Coming from RxJS, the instinct is to translate: `BehaviorSubject` becomes `signal`, `map` becomes `computed`, `subscribe` becomes `effect`. The first two translations are good; the third is a smell. Most `subscribe` calls in components exist to copy stream values into fields for the template, with signals, the template reads the source directly and the copy disappears.
+Coming from RxJS, the instinct is to translate one to one:
 
-RxJS still owns the asynchronous domain: debounced searches, websockets, retries, cancellation. Signals own synchronous derived state. `toSignal` and `toObservable` bridge the two worlds cleanly at the boundary.
+- `BehaviorSubject` becomes `signal`. Good.
+- `map` becomes `computed`. Good.
+- `subscribe` becomes `effect`. **That one's a smell.**
 
-Keep the graph in your head (values pulling from values, with effects only at the edges) and every signals API decision becomes predictable.
+Most `subscribe` calls in components exist only to copy stream values into fields for the template. With signals, the template reads the source directly, and the copy disappears.
 
-## A worked example
+RxJS still owns the asynchronous world: debounced searches, WebSockets, retries and cancellation. Signals own synchronous, derived state. `toSignal` and `toObservable` connect the two cleanly at the boundary.
 
-`price = signal(10)`, `qty = signal(2)`, `total = computed(() => price() * qty())`. An `effect` writes `console.log(total())` in dev. Updating `qty` recomputes `total` and the effect. A template that only reads `price()` does not re-run when `qty` changes if it did not read `qty` or `total`.
+Keep the graph in your head (values pulling from other values, with effects only at the edges) and every signals decision becomes predictable.
 
-`linkedSignal` for a writable view of a computed default that the user can override until the source changes.
+## An example
 
-## Failure modes
+- `price = signal(10)`, `qty = signal(2)`, and `total = computed(() => price() * qty())`.
+- An `effect` logs `total()` in development.
+- Updating `qty` recalculates `total`, and the effect runs.
+- A template that only reads `price()` doesn't re-run when `qty` changes, because it never read `qty` or `total`.
 
-`computed` with side effects. Reading signals in a `sort` comparator inside computed without listing them by reading. Cyclic updates: effect writes a signal that the effect's computed reads. `untracked` forgotten when logging. Equality function that always returns true, freezing the UI.
+For a writable value that defaults to a computed result, but that the user can override until the source changes, use `linkedSignal`.
 
-Assuming signal updates are synchronous with the DOM before CD runs.
+## Common mistakes
 
-## When this is the wrong tool
+- A `computed` with side effects.
+- Reading signals inside a `sort` comparator in a computed, without realising those reads count as dependencies.
+- Loops: an effect writes a signal that the effect's own computed reads.
+- Forgetting `untracked` when you only want to log a value, not depend on it.
+- An equality function that always returns `true`, freezing the UI.
+- Assuming a signal update reaches the DOM immediately, before change detection runs.
 
-Signals are not a replacement for the router or for RxJS time-based operators (`debounceTime` on raw pointer events). Do not put a signal on every mouse move without sampling. They are the wrong tool for sharing state across browser tabs (use storage events). If you need a time-travel debug log of every event, an event reducer may still be clearer. Keep `BehaviorSubject` at a websocket boundary if you want.
+## When signals are the wrong tool
+
+- They don't replace the router.
+- They don't replace RxJS time-based operators, like `debounceTime` on raw pointer events.
+- Don't put a signal on every mouse movement without sampling.
+- They can't share state across browser tabs. Use storage events for that.
+- If you need a time-travel log of every event, an event reducer may still be clearer.
+- Keeping a `BehaviorSubject` at a WebSocket boundary is fine.

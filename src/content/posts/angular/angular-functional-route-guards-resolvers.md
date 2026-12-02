@@ -12,9 +12,13 @@ tags:
   - Frontend Engineering
 ---
 
-Class-based route guards had a specific problem: implementing `CanActivate` meant writing an injectable service, registering it, and threading dependencies through a constructor, for logic that was frequently a single conditional. Functional guards collapse that whole ceremony into a plain function, and resolvers follow the same pattern for pre-fetching route data.
+A **route guard** decides whether navigation to a route may happen. A **resolver** fetches data before a route opens.
 
-## From Class to Function
+Class-based guards had one particular problem. To implement `CanActivate`, you had to write an injectable service, register it, and pass dependencies through a constructor, all for logic that was often a single `if`.
+
+**Functional guards** shrink all that into a plain function, and resolvers follow the same pattern.
+
+## From class to function
 
 ```typescript
 // Before: a full injectable class for one check
@@ -34,7 +38,7 @@ export const authGuard: CanActivateFn = () => {
 };
 ```
 
-Registration in the route config looks nearly identical. You just point at the function instead of the class:
+Registering it in the route config looks almost the same. You just point at the function instead of the class:
 
 ```typescript
 export const routes: Routes = [
@@ -46,11 +50,16 @@ export const routes: Routes = [
 ];
 ```
 
-Returning `false` cancels navigation entirely; returning a `UrlTree` redirects. Returning an `Observable<boolean>` or `Promise<boolean>` is still fully supported, so async checks (verifying a session with the server, for instance) work exactly as before.
+What a guard can return:
 
-## Composing Guards Instead of Inheriting Them
+- **`true`**: allow the navigation.
+- **`false`**: cancel it.
+- **A `UrlTree`**: redirect somewhere else.
+- **An `Observable<boolean>` or `Promise<boolean>`**: still fully supported, so async checks, like confirming a session with the server, work as before.
 
-Because guards are just functions, you can build higher-order guards with ordinary function composition. Something that required awkward base classes or mixins with `CanActivate` implementations:
+## Combining guards instead of inheriting them
+
+Because guards are just functions, you can build guard "factories" with ordinary functions. With classes, that needed awkward base classes or mixins:
 
 ```typescript
 function requiresRole(role: string): CanActivateFn {
@@ -65,11 +74,11 @@ export const adminGuard = requiresRole('admin');
 export const editorGuard = requiresRole('editor');
 ```
 
-This is the pattern class-based guards made awkward: a guard factory that parameterizes behavior, reused across multiple routes without subclassing anything.
+One guard factory, configured with a parameter, reused across many routes, with no subclassing.
 
-## Resolvers: Same Shift, Different Payoff
+## Resolvers: the same shift
 
-`ResolveFn` mirrors the guard change. A resolver runs before the route activates and makes its return value available via `ActivatedRoute.data`:
+`ResolveFn` follows the same change. A resolver runs before the route opens, and its return value becomes available through `ActivatedRoute.data`:
 
 ```typescript
 export const productResolver: ResolveFn<Product> = (route) => {
@@ -89,7 +98,7 @@ export const routes: Routes = [
 ];
 ```
 
-Inside the component, that resolved value arrives through `ActivatedRoute` — or, more conveniently, through the `withComponentInputBinding()` router feature, which maps resolved data straight onto a component input with no manual subscription:
+In the component, the resolved value arrives through `ActivatedRoute`. More conveniently, the router's `withComponentInputBinding()` feature maps resolved data straight onto a component input, with no manual subscription:
 
 ```typescript
 @Component({ /* ... */ })
@@ -98,26 +107,39 @@ export class ProductDetailComponent {
 }
 ```
 
-## Where Resolvers Still Cost You
+## Where resolvers cost you
 
-Resolvers block navigation until they resolve. The URL doesn't change and the component doesn't render until the data arrives. That's the right trade-off for data the page cannot render without (a product detail page with no product), and the wrong one for anything optional or slow (analytics, a "related items" strip). For the latter, let the component render immediately and fetch inside `ngOnInit` or an effect, showing a loading state instead of stalling the whole navigation.
+Resolvers **block navigation** until they finish. The URL doesn't change, and the component doesn't render, until the data arrives.
 
-## Migration Notes
+- That's the right trade for data the page can't render without, like the product on a product detail page.
+- It's the wrong trade for anything optional or slow, like analytics or a "related items" strip. For those, let the component render straight away, fetch inside it, and show a loading state, instead of stalling the whole navigation.
 
-Angular's `CanActivateFn`, `CanDeactivateFn`, `CanMatchFn`, and `ResolveFn` types cover the full guard/resolver surface. There's no functional equivalent missing. Existing class-based guards keep working (they're not deprecated in a breaking sense), so migration is opportunistic: convert a guard when you touch it, rather than in one large sweep. The bigger win comes from guard factories like `requiresRole` above, which usually can't be extracted cleanly from an existing class hierarchy without this shift.
+## Migrating
 
-## A worked example
+Angular's `CanActivateFn`, `CanDeactivateFn`, `CanMatchFn` and `ResolveFn` types cover every kind of guard and resolver. Nothing is missing.
 
-`canActivate` as a function: read `inject(Auth).user()`, return `true` or `Router.parseUrl('/login')`. A resolver returns `inject(Api).order(id)` as a promise; the component reads `input` from `resolve`. Tests call the guard function inside `runInInjectionContext` with a fake Auth.
+Existing class-based guards keep working, so you can migrate gradually: convert a guard when you touch it, not in one big sweep. The biggest win comes from guard factories like `requiresRole`, which usually can't be pulled cleanly out of an existing class hierarchy.
 
-A `CanMatch` guard keeps a lazy admin chunk from downloading for unauthorized users: stronger than `canActivate` after the download.
+## Examples
 
-## Failure modes
+- A `canActivate` function reads `inject(Auth).user()`, then returns `true` or `Router.parseUrl('/login')`.
+- A resolver returns `inject(Api).order(id)` as a promise, and the component receives it as an input.
+- Tests call the guard inside `runInInjectionContext`, with a fake `Auth`.
+- A **`CanMatch`** guard stops an admin chunk from even downloading for users who aren't allowed in. That's stronger than `canActivate`, which only runs after the download.
 
-Guards that HTTP-call on every child navigation. Resolvers that never error, leaving the route hanging. Returning `false` instead of a `UrlTree` so the user sees a blank. Order of functional guards vs class guards in mixed routes. Using a resolver for data that should be fetched in the component with `resource()` so it can refresh.
+## Common mistakes
 
-Redirect loops: login guard sends to home, home guard sends to login.
+- Guards that make an HTTP call on every child navigation.
+- Resolvers that never error out, leaving the route hanging forever.
+- Returning `false` instead of a `UrlTree`, so the user sees a blank page.
+- Confusing ordering when functional and class guards are mixed on the same route.
+- Using a resolver for data that should be fetched in the component (for example, with `resource()`) so it can refresh.
+- Redirect loops: the login guard sends users home, and the home guard sends them back to login.
 
-## When this is the wrong tool
+## When guards and resolvers are the wrong tool
 
-Do not put entitlement checks that need the order body in a guard: load the order, then authorize in the service. Guards are the wrong tool for analytics pageviews. Resolvers that block navigation for non-critical widgets hurt INP; defer those. If every route needs the same auth check, an HTTP interceptor plus a single parent route guard is enough. Feature flags in guards can strand users on old URLs: prefer rendering a disabled state.
+- Don't put permission checks that need the order's contents into a guard. Load the order, then check permissions in the service.
+- Guards are the wrong place to record analytics page views.
+- Resolvers that block navigation for non-critical widgets hurt responsiveness. Defer those instead.
+- If every route needs the same auth check, an HTTP interceptor plus one guard on a parent route is enough.
+- Feature flags in guards can strand users on old URLs. Show a disabled state instead.

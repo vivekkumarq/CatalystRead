@@ -12,11 +12,15 @@ tags:
   - TypeScript
 ---
 
-Most Angular codebases now run signals for local component state and RxJS for anything that looks like a stream: WebSocket messages, router events, form value changes with debouncing. The friction shows up at the seams. `toSignal()` and `toObservable()` exist specifically to let you cross that boundary without hand-rolling subscription management, but both have sharp edges that aren't obvious from the API surface alone.
+Most Angular codebases now use **signals** for local component state, and **RxJS** for anything that looks like a stream: WebSocket messages, router events, form changes that need debouncing.
 
-## toSignal: reading a stream synchronously
+The friction shows up where the two meet. `toSignal()` and `toObservable()` exist so you can cross that boundary without managing subscriptions by hand. But both have sharp edges that aren't obvious from the API alone.
 
-`toSignal()` subscribes to an observable and exposes its latest emission as a signal, unsubscribing automatically when the injection context is destroyed. The catch is the initial value: signals must always have one, but an observable might not emit synchronously.
+## toSignal: reading a stream as a signal
+
+`toSignal()` subscribes to an Observable and exposes its latest value as a signal. It unsubscribes automatically when the surrounding injection context is destroyed.
+
+The catch is the **starting value**. A signal must always have a value, but an Observable might not emit straight away.
 
 ```typescript
 import { toSignal } from '@angular/core/rxjs-interop';
@@ -29,13 +33,13 @@ export class PriceTickerComponent {
 }
 ```
 
-Without `initialValue`, `toSignal` returns `undefined` until the first emission, which forces every consumer to null-check even before you've decided that's meaningful. Set it explicitly, and prefer a sentinel like `null` over `undefined` so "no value yet" is distinguishable from "field genuinely absent" further down the chain.
+Without `initialValue`, `toSignal` returns `undefined` until the first emission. That forces every consumer to check for it. Set it explicitly, and prefer a marker like `null` over `undefined`, so "no value yet" can be told apart from "field genuinely missing".
 
-For observables that are guaranteed to be synchronous. A `BehaviorSubject`-backed store, for instance: use `requireSync: true` instead. It's a compile-time contract that fails loudly at runtime if the assumption breaks, rather than silently propagating `undefined`.
+If the Observable is guaranteed to emit synchronously, like one backed by a `BehaviorSubject`, use **`requireSync: true`** instead. It's a promise you're making in code, and it fails loudly at runtime if that promise is ever broken, instead of quietly passing `undefined` along.
 
 ## toObservable: escaping into RxJS operators
 
-Going the other way, `toObservable()` turns a signal into an observable so you can apply operators signals don't have — `debounceTime`, `distinctUntilChanged`, `switchMap`.
+Going the other way, `toObservable()` turns a signal into an Observable, so you can use operators signals don't have, like `debounceTime`, `distinctUntilChanged` and `switchMap`.
 
 ```typescript
 import { toObservable } from '@angular/core/rxjs-interop';
@@ -52,11 +56,15 @@ results = toSignal(
 );
 ```
 
-This round trip (signal in, observable out, signal back in) is the idiomatic way to get debounced search with cancellation while keeping the component's public API as a plain signal. `toObservable` must be called in an injection context (constructor, field initializer, or `runInInjectionContext`), because it needs to schedule change detection under the hood via `effect()`.
+This round trip (signal in, Observable in the middle, signal out) is the standard way to get a debounced search with cancellation, while the component's public API stays a plain signal.
 
-## The trap: don't nest effects around toSignal
+`toObservable` must be called in an injection context: the constructor, a field initializer or `runInInjectionContext`. That's because it uses `effect()` underneath.
 
-A common mistake is layering a manual `effect()` on top of a `toSignal()` result just to react to changes. That's redundant, since a signal read anywhere reactive already triggers updates. The other trap is calling `toObservable` inside a loop or a computed, creating a fresh observable (and fresh subscription) on every change detection pass:
+## The trap: don't wrap these in effects
+
+A common mistake is adding a manual `effect()` on top of a `toSignal()` result just to react to changes. That's redundant. Reading a signal anywhere reactive already triggers updates.
+
+The other trap is calling `toObservable` inside a loop or a computed. That creates a brand-new Observable, and a new subscription, every time it runs:
 
 ```typescript
 // wrong — creates a new observable and subscription every time this runs
@@ -65,28 +73,43 @@ effect(() => {
 });
 ```
 
-Create interop observables once, as class fields, and let signals do the reacting. Treat the RxJS side as the place for temporal operators and the signal side as the place for synchronous state reads: mixing those responsibilities is what makes interop code hard to reason about six months later.
+Create interop Observables **once**, as class fields, and let signals do the reacting.
 
-## A worked example
+A good rule of thumb:
 
-`orders = toSignal(this.api.watchOrders(), { initialValue: [] })`. Template reads `orders()`. A form control's `valueChanges` becomes a signal for computed price. Reverse: `toObservable(this.query)` feeds a switchMap HTTP that you still want as RxJS for cancellation. `takeUntilDestroyed` on the observable side.
+- the **RxJS side** is for anything involving time (debouncing, cancelling, combining streams),
+- the **signal side** is for reading the current state.
 
-Test: emit on a `Subject`, assert signal value after CD.
+Mixing those jobs is what makes interop code hard to understand six months later.
 
-## Failure modes
+## Examples
 
-`toSignal` without `initialValue` throwing on first read. Subscribing in a computed. `toObservable` on a signal that updates every animation frame flooding operators. Missing `manualCleanup` when creating outside injection context. Using `async` pipe and `toSignal` on the same source, double subscribe.
+- `orders = toSignal(this.api.watchOrders(), { initialValue: [] })`, and the template reads `orders()`.
+- A form control's `valueChanges` becomes a signal that feeds a computed price.
+- The other way: `toObservable(this.query)` feeds a `switchMap` HTTP call, which you keep in RxJS for its cancellation.
+- On the Observable side, use `takeUntilDestroyed`.
+- To test it, emit on a `Subject`, then check the signal's value after change detection.
 
-`shareReplay(1)` plus `toSignal` plus another subscriber: now you have three policies.
+## Common mistakes
 
-## When this is the wrong tool
+- `toSignal` with no `initialValue` (or with `requireSync` on a source that isn't synchronous) throwing on first read.
+- Subscribing inside a computed.
+- `toObservable` on a signal that updates every animation frame, flooding the operators.
+- Calling it outside an injection context without `manualCleanup`. For example, `toSignal(this.http.get(...))` somewhere that doesn't die with the component. The subscription outlives navigation and writes into a destroyed view.
+- Using both the `async` pipe and `toSignal` on the same source, which subscribes twice.
+- `shareReplay(1)` plus `toSignal` plus another subscriber: now you have three different caching policies.
+- Calling `toObservable` from a template getter, which creates a new Observable on every change detection cycle.
 
-New features can stay signals-only. Do not wrap every signal in `toObservable` "for familiarity." RxJS is still the right tool for complex cancellation graphs; signals are the wrong tool to reimplement `switchMap` by hand. If a library only speaks Observables, interop at the boundary, not in every component. Avoid `toSignal` for one-shot HTTP you could `await` in an `resource` loader.
+The root mistake is interop without thinking about lifetime. Create interop once per injection context, set `requireSync` or `initialValue` on purpose, and let it unsubscribe with the component.
 
-## A worked failure mode
+## When you don't need interop
 
-`toSignal(this.http.get(...))` is called in a constructor without `manualCleanup` or an injection context that dies with the component. The HTTP subscription outlives navigation and writes to a destroyed view. Elsewhere `toObservable(signal)` is used in a template via a getter, creating a new Observable every CD cycle. `toSignal` on a hot multicast stream without an initial value throws. The failure is interop without lifetime. Create interop once per injection context, set `requireSync`/`initialValue` deliberately, and unsubscribe with the component.
+- New features can stay signals-only.
+- Don't wrap every signal in `toObservable` just because RxJS feels familiar.
+- RxJS is still the right tool for complex cancellation. Don't reimplement `switchMap` by hand with signals.
+- If a library only speaks Observables, convert at the boundary, not in every component.
+- For a one-off HTTP call, a `resource` loader that `await`s may be simpler than `toSignal`.
+- Don't wrap every signal in an Observable just to use one `combineLatest`.
+- Don't turn a `BehaviorSubject` into a signal and then keep calling `next` on the subject from five places.
 
-Interop is the wrong tool when you can stay in one world: signals for local UI state, RxJS for composing streams you already have. Do not wrap every signal in an observable to use one `combineLatest`. Do not convert a BehaviorSubject to a signal and still next into the subject from five places. Pick a source of truth.
-
-A worked anti-pattern: the team ships the architecture, then staffs it like a toy. "RxJS-to-Signals Interop: Using toSignal and toObservable Correctly" needs boring operations, backups, timeouts, ownership, and a budget for the tax the idea always charges (compaction, replay, dual writes, extra latency, extra types). Unstaffed taxes come due at 2am. Put the tax in the design doc's cost section. If leadership wants the benefit without the tax, the honest answer is a smaller idea, not a heroic on-call rotation.
+Pick one source of truth.

@@ -12,15 +12,19 @@ tags:
   - Frontend Engineering
 ---
 
-The default change detection strategy checks every component, every time, on every event Angular knows about. A click, a timer, an HTTP response. For most apps this is fine, because each check is cheap. It stops being fine once a component tree grows past a few hundred nodes and every keystroke in a search box triggers a full top-to-bottom sweep. `OnPush` is Angular's answer, and it works by narrowing exactly when a component is eligible to be checked at all.
+**Change detection** is how Angular works out what to update on screen. By default, it checks every component, every time, after every event it knows about: a click, a timer, an HTTP response.
 
-## The Three Triggers, and Only Three
+For most apps that's fine, because each check is cheap. It stops being fine once the component tree grows past a few hundred components, and every keystroke in a search box triggers a full top-to-bottom sweep.
 
-With `ChangeDetectionStrategy.OnPush`, a component is checked when, and only when, one of these happens:
+**`OnPush`** is Angular's answer. It narrows down *when* a component is even allowed to be checked.
 
-1. One of its `@Input()`-bound properties receives a new reference.
-2. An event originates from within the component's own template (a click handler, for instance).
-3. It's explicitly marked dirty — `ChangeDetectorRef.markForCheck()`, an `AsyncPipe` receiving a new value, or a signal read in its template changing.
+## The three triggers, and only three
+
+With `ChangeDetectionStrategy.OnPush`, a component is checked when, and only when:
+
+1. one of its inputs receives a **new reference** (a different object, not just changed contents),
+2. an event starts inside the component's own template, like a click handler, or
+3. it's explicitly marked as needing a check: by `ChangeDetectorRef.markForCheck()`, by an `AsyncPipe` getting a new value, or by a signal it reads in its template changing.
 
 ```typescript
 @Component({
@@ -33,11 +37,13 @@ export class PriceTag {
 }
 ```
 
-If `PriceTag`'s parent re-renders but passes the exact same object reference for `price`, Angular skips this component's check entirely, not just skips updating the DOM, skips running the check in the first place. That's the performance win: fewer components visited per change detection cycle, not faster per-component checks.
+If `PriceTag`'s parent re-renders but passes exactly the same `price`, Angular skips this component's check entirely. It doesn't just skip updating the DOM. It skips running the check at all.
 
-## Where This Breaks: Mutation
+That's where the speed comes from: fewer components visited in each cycle, not faster checks per component.
 
-The trigger is a **new reference**, not a changed value. Mutating an array or object in place and expecting `OnPush` to notice is the single most common bug this strategy introduces:
+## Where it breaks: mutation
+
+The trigger is a **new reference**, not a changed value. Changing an array or object in place, and expecting `OnPush` to notice, is the most common bug this strategy causes:
 
 ```typescript
 // Breaks OnPush — same reference, different contents
@@ -51,11 +57,13 @@ addItem(item: CartItem) {
 }
 ```
 
-This is exactly why immutable update patterns and `OnPush` are always discussed together. One is meaningless without the other. Teams that adopt `OnPush` without an immutability discipline usually end up sprinkling `markForCheck()` calls everywhere to compensate, which defeats most of the benefit.
+That's why immutable updates (making a new copy instead of changing the old one) and `OnPush` always come up together. One is meaningless without the other.
 
-## Signals Make This Automatic
+Teams that adopt `OnPush` without that discipline usually end up sprinkling `markForCheck()` calls everywhere to compensate, which throws away most of the benefit.
 
-Signal-based components sidestep the mutation trap for template-read state, because a signal's `set`/`update` always produces a change notification regardless of whether the underlying value is a primitive or object, and templates reading a signal register that dependency directly:
+## Signals make this automatic
+
+Signals avoid the mutation trap for state that templates read. Calling `set` or `update` on a signal always sends a change notification, and a template that reads a signal registers that dependency directly:
 
 ```typescript
 @Component({
@@ -71,20 +79,34 @@ export class CartList {
 }
 ```
 
-Signals don't eliminate the need for immutable updates on the array itself, but they do eliminate an entire other bug class: forgetting to call `markForCheck()` after mutating component state from outside Angular's zone (a WebSocket callback, a third-party library's callback).
+You still need a new array for the signal's value. But signals remove a whole other class of bug: forgetting to call `markForCheck()` after changing state from outside Angular's zone, for example in a WebSocket callback or a third-party library's callback.
 
-## Measuring Before Committing
+## Measure before you commit
 
-`OnPush` is not free to introduce. It changes behavior, and applying it broadly across an app that relies on mutation patterns will produce visible bugs (stale UI) before it produces a measurable performance win. Use Angular DevTools' profiler to find components that show up frequently in change detection cycles despite rarely changing visually; those are the actual candidates. A component that already re-renders rarely, or one whose render is trivially cheap, gains nothing from `OnPush` beyond one more thing to get wrong.
+Adding `OnPush` isn't free. It changes behaviour. Applying it across an app that relies on mutation will produce visible bugs (stale UI) before it produces any measurable speed-up.
 
-## The Practical Default for 2026
+Use the Angular DevTools profiler to find components that appear in lots of change detection cycles but rarely change on screen. Those are the real candidates. A component that rarely re-renders, or is trivially cheap to render, gains nothing from `OnPush` except one more thing to get wrong.
 
-For new components built with signal inputs (`input()`) and `signal()`/`computed()` for state, `OnPush` is close to free. The mutation trap mostly doesn't apply because the signal APIs push you toward immutable updates by construction. Set it as the default in new code, and treat retrofitting it onto older, mutation-heavy components as a deliberate refactor, not a drive-by optimization.
+## The sensible default in 2026
 
-## A worked failure mode
+For new components built with signal inputs (`input()`) and `signal()` / `computed()` for state, `OnPush` costs almost nothing. The mutation trap mostly doesn't apply, because the signal APIs push you towards immutable updates.
 
-A list is marked `OnPush`, then a parent mutates an array in place (`items.push`) and wonders why rows stay stale. A developer "fixes" it by injecting `ChangeDetectorRef` and calling `markForCheck` from a nested `setInterval`. CPU returns to Default-like levels. Another child receives a new object identity every cycle from a getter in the template, so OnPush never skips. The failure is OnPush as a flag without immutable inputs and explicit events. Pass new array references, avoid getters that allocate, and let signals or async pipes notify. Profile with Angular DevTools: skipped vs checked components, not a vibe.
+So make it the default for new code. Treat adding it to older, mutation-heavy components as a deliberate refactor, not a quick drive-by optimization.
 
-## When this is the wrong tool
+## A real way this goes wrong
 
-OnPush is the wrong first move if the template already hammers the DOM with a 10k-row unvirtualized table. It will not fix a sync JSON parse on every click. Do not sprinkle `markForCheck` until you have restored the contract. Default change detection is fine for small admin forms. Zoneless-plus-signals may be the better modern path than a sea of OnPush and manual marks. Use OnPush when inputs are stable references and you can see skipped checks in a profiler.
+- A list is marked `OnPush`. Then a parent changes an array in place (`items.push`), and the rows stay stale.
+- A developer "fixes" it by injecting `ChangeDetectorRef` and calling `markForCheck` from a nested `setInterval`. CPU use goes back to default levels.
+- Another child receives a brand-new object on every cycle, from a getter in the template, so `OnPush` never gets to skip it.
+
+The root mistake is turning on `OnPush` as a flag, without immutable inputs and clear events. Pass new array references, avoid template getters that create new objects, and let signals or the async pipe send notifications. Then check in Angular DevTools which components are skipped and which are checked. Don't go by feel.
+
+## When OnPush is the wrong first move
+
+- If the template is hammering the DOM with a 10,000-row table that isn't virtualized, fix that first.
+- It won't fix a slow JSON parse that runs on every click.
+- Don't sprinkle `markForCheck` around until you've restored the "new reference" contract.
+- Default change detection is fine for small admin forms.
+- A zoneless app with signals may be a better modern path than a sea of `OnPush` and manual marks.
+
+Use `OnPush` when your inputs are stable references, and you can see the skipped checks in the profiler.

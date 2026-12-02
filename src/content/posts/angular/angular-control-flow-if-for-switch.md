@@ -12,11 +12,13 @@ tags:
   - Performance
 ---
 
-For years, conditional rendering in an Angular template meant reaching for `*ngIf`, `*ngFor`, and the occasional `ng-template` gymnastics for an `else` branch. The built-in control flow blocks — `@if`, `@for`, `@switch` — replace all of that with syntax that reads like the language you already know, compiles more efficiently, and no longer requires importing `CommonModule` into every standalone component.
+For years, showing things conditionally in an Angular template meant `*ngIf`, `*ngFor`, and some `ng-template` gymnastics whenever you needed an `else` branch.
 
-## @if Without the ng-template Dance
+The built-in **control flow blocks**, `@if`, `@for` and `@switch`, replace all of that. They read like the programming language you already know, compile more efficiently, and you no longer have to import `CommonModule` into every standalone component.
 
-The old `*ngIf`/`else` pattern needed a named template reference just to render a fallback. `@if` gives you `else` as a first-class keyword:
+## @if without the ng-template dance
+
+The old `*ngIf` / `else` pattern needed a named template reference just to show a fallback. `@if` makes `else` (and `else if`) a normal keyword:
 
 ```typescript
 @Component({
@@ -36,11 +38,13 @@ export class OrderStatus {
 }
 ```
 
-Angular narrows the type inside each branch, so if `order().status` were a discriminated union, TypeScript would know exactly which shape you're working with inside each block. Something `*ngIf` templates could never do reliably.
+Angular also **narrows the type** inside each branch. If `order().status` were a discriminated union, TypeScript would know exactly which shape you have inside each block. `*ngIf` templates could never do that reliably.
 
-## @for and the Mandatory track Expression
+## @for, and why track is required
 
-`@for` requires a `track` expression, and that requirement is the single biggest correctness improvement in this feature. `*ngFor` let you skip `trackBy` entirely, which silently meant Angular tore down and rebuilt every DOM node on each array change: losing input focus, animation state, and scroll position along the way.
+`@for` requires a `track` expression. That requirement is the biggest correctness improvement in this whole feature.
+
+`*ngFor` let you leave out `trackBy`. When you did, Angular quietly destroyed and rebuilt every DOM element whenever the array changed, losing input focus, animation state and scroll position along the way.
 
 ```typescript
 @Component({
@@ -57,13 +61,15 @@ export class CartList {
 }
 ```
 
-Because `track` is required syntax, not an optional input, there's no code path where a large list quietly falls back to identity-based diffing. Inside the block you also get `$index`, `$count`, `$first`, `$last`, `$even`, and `$odd` as implicit variables. No more `let i = index` boilerplate.
+Because `track` is part of the syntax, not an optional input, a big list can never quietly fall back to rebuilding everything.
 
-The `@empty` block is the other quiet win: rendering a "no results" state used to mean a sibling `*ngIf="items.length === 0"`, duplicating the length check the `*ngFor` was already doing. Now it's one block, one source of truth.
+Inside the block, you also get built-in variables: `$index`, `$count`, `$first`, `$last`, `$even` and `$odd`. No more `let i = index` boilerplate.
 
-## @switch for Exhaustive Branching
+The **`@empty`** block is another quiet win. A "no results" message used to need a separate `*ngIf="items.length === 0"`, repeating the length check `*ngFor` was already doing. Now it's one block, with one source of truth.
 
-`@switch` replaces `[ngSwitch]`/`*ngSwitchCase` with the same block syntax, and it's a better fit whenever you have more than two or three mutually exclusive states:
+## @switch for several states
+
+`@switch` replaces `[ngSwitch]` and `*ngSwitchCase` with the same block syntax. It's a better fit whenever you have more than two or three states that can't overlap:
 
 ```typescript
 @Component({
@@ -81,34 +87,48 @@ export class ConnectionIndicator {
 }
 ```
 
-Unlike a JavaScript `switch`, there's no fallthrough to worry about, each `@case` is its own isolated block.
+Unlike a JavaScript `switch`, there's no fall-through to worry about. Each `@case` is its own separate block.
 
-## Why the Performance Story Is Real, Not Marketing
+## The performance gains are real
 
-These blocks aren't directives instantiated at runtime; they're compiled directly into instructions the Angular compiler understands ahead of time. That means smaller generated code, no directive metadata lookup at render time, and: critically for `@for` — a diffing algorithm that uses your `track` key instead of falling back to array index comparisons.
+These blocks aren't directives created at runtime. The Angular compiler turns them directly into instructions ahead of time. That means:
 
-## Migrating Existing Templates
+- smaller generated code,
+- no directive metadata to look up while rendering,
+- and, importantly for `@for`, a diffing algorithm that uses your `track` key, instead of comparing by array position.
 
-Angular ships a schematic that handles the bulk of the conversion automatically:
+## Migrating existing templates
+
+Angular ships a schematic that does most of the conversion for you:
 
 ```bash
 ng generate @angular/core:control-flow
 ```
 
-Run it, then read the diff carefully. The one case worth checking by hand is any `*ngFor` that relied on index-based tracking for correctness: you'll want to pick a real `track` key, usually an ID, rather than defaulting to `$index`, which reintroduces the exact bug the new syntax was designed to prevent.
+Run it, then read the diff carefully. The one thing to check by hand is any `*ngFor` that relied on position-based tracking. Pick a real `track` key, usually an ID. Defaulting to `$index` brings back exactly the bug the new syntax was designed to prevent.
 
-## A worked example
+## An example
 
-A list uses `@for (item of items(); track item.id)` with `@empty { <p>None</p> }`. Nested `@if (item.alert())` shows a banner. `@switch (status())` maps `'ok'|'warn'|'err'` without a default that silently swallows new states. You add `@default` that logs in dev. Track by id so a reorder does not destroy inputs.
+- A list uses `@for (item of items(); track item.id)`, with `@empty { <p>None</p> }`.
+- A nested `@if (item.alert())` shows a banner.
+- `@switch (status())` maps `'ok' | 'warn' | 'err'`, with an `@default` that logs a warning in development, so a new state never gets silently swallowed.
+- Tracking by ID means reordering the list doesn't destroy the inputs in each row.
 
-Migrate one template at a time; `*ngFor` and `@for` can coexist during the PR.
+Migrate one template at a time. `*ngFor` and `@for` can live side by side during the change.
 
-## Failure modes
+## Common mistakes
 
-`track $index` reintroduces the identity bug. `@if` with an assignment that people expect to be a field (`@if (user = auth())` is not a thing). Forgetting `@empty` and showing a blank card. `@switch` comparing objects by reference. Using `@for` on an unbounded observable-backed array that reallocates every emission without `track`.
+- `track $index`, which brings back the identity bug.
+- Expecting `@if (user = auth())` to assign a variable. That isn't supported syntax.
+- Forgetting `@empty`, and showing a blank card.
+- `@switch` comparing objects, which compares by reference, not by value.
+- Using `@for` on an array that's recreated on every emission of an observable, without a proper `track`.
+- Mixing old structural directive syntax and new control flow in the same template, which confuses readers.
 
-Old structural directive microsyntax in the same view as the new control flow confusing readers.
+## What control flow won't do
 
-## When this is the wrong tool
-
-Control flow is not state management. Do not replace a stream of DOM-heavy tabs with nested `@switch` of 2,000 lines. `NgIf` else templates that are already clear can wait. The new syntax will not virtualize a 10k-row table. If you generate templates, update the generator before half-migrating by hand.
+- It isn't state management.
+- Don't replace a set of heavy tabs with a 2,000-line nested `@switch`.
+- Existing `NgIf` templates that are already clear can wait.
+- It won't virtualize a 10,000-row table.
+- If you generate templates with a tool, update the generator before half-migrating by hand.
