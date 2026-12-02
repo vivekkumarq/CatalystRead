@@ -12,34 +12,68 @@ tags:
   - Professional Growth
 ---
 
-Most advice about mentorship addresses one side of the relationship and assumes the other side will figure itself out. That's a gap worth closing, because the skills that make someone a good mentee are almost entirely different from the skills that make someone a good mentor, and most engineers will spend real time in both roles over a career, often simultaneously with different people.
+Most mentoring advice talks about only one side and assumes the other side will work itself out. That's a gap worth filling. The skills that make a good mentee are almost completely different from the ones that make a good mentor, and most engineers spend years in both roles, often at the same time with different people.
 
-## Being a mentee: bring a specific question, not a general one
+## As a mentee: bring a specific question
 
-"Can you help me get better at backend engineering" is a request nobody can act on well, including a mentor who genuinely wants to help. It's too broad to produce anything but generic advice. "I keep underestimating how long database migrations take on my team's schema: can you look at how I scoped my last two and tell me what I'm missing" is a request someone can actually engage with, because it's grounded in something concrete they can examine.
+"Can you help me get better at backend engineering?" is a request nobody can do much with, even a mentor who really wants to help. It's so broad that all you'll get back is general advice.
 
-The habit worth building is showing up to mentorship time having already done the thinking a mentor would otherwise have to do for you. Bring the specific decision you're stuck on, the two options you're weighing, and your current leaning, not just the raw problem. This respects a mentor's time and, just as importantly, produces better advice, because advice given in response to "here's what I'm considering and why" is almost always more useful than advice given in response to "what should I do."
+Compare it with this: "I keep underestimating how long database migrations take on our schema. Can you look at how I planned my last two and tell me what I'm missing?" Now your mentor has something real to look at.
 
-Follow up afterward on what you actually did and what happened. Mentors rarely get to see the outcome of advice they give unless a mentee closes that loop explicitly, and that feedback is what lets them calibrate their advice for you specifically over time, rather than giving the same generic guidance to everyone.
+The habit to build is doing the thinking before you arrive. Bring:
 
-## Being a mentor: resist solving it for them
+- the decision you're stuck on,
+- the two options you're weighing,
+- which way you're leaning, and why.
 
-The instinct when someone brings you a problem you already know how to solve is to just solve it: hand over the answer, move on, feel useful. It's fast, and it's usually the wrong call if the goal is actually developing the other person rather than clearing your own queue of their questions. The more useful response is almost always a question back: "what have you tried," "what do you think is happening here," "what would you do if I weren't in the room." This is slower in the moment and produces someone who can solve the next three problems like this one without you, instead of someone who's learned to bring you problems.
+This saves your mentor's time. It also gets you better advice. Advice in response to "here's what I'm thinking and why" is almost always more useful than advice in response to "what should I do?"
 
-This doesn't mean withholding answers as a rule, sometimes the fastest, kindest thing is to just tell someone the answer, especially when they're blocked and the concept isn't the point of the exercise. The judgment call is distinguishing "this is a learning opportunity worth the extra time" from "this is just a blocker that needs clearing," and good mentors get better at that distinction with practice, not by applying one rule uniformly.
+**Close the loop afterwards.** Tell your mentor what you actually did and how it turned out. Mentors rarely learn how their advice played out unless you tell them. That feedback is what lets them tune their advice to you, instead of giving everyone the same general guidance.
 
-## The part both roles share
+## As a mentor: don't solve it for them
 
-Both sides of a mentoring relationship benefit from treating it as a two-way exchange rather than a one-directional transfer of wisdom. A mentee who only ever asks and never offers a different perspective, a piece of context from their own experience, or even just genuine engagement with the mentor's reasoning, makes the relationship feel extractive over time. A mentor who never learns anything from the relationship (a fresh perspective, an unfamiliar tool the mentee is using, a question that makes them reconsider something they'd stopped questioning) is missing half of why the best mentoring relationships tend to last. The strongest pairings tend to look less like teacher and student and more like two people thinking out loud together, with one of them further along a particular path.
+When someone brings you a problem you already know how to solve, the instinct is to just give them the answer. It's quick and it feels helpful. But if the goal is for them to grow, it's usually the wrong move.
 
-## Cadence beats intensity
+A better reply is usually a question back:
 
-A monthly hour that actually happens outperforms a weekly slot that gets cancelled three times out of four. Put the meeting on a calendar with a standing agenda: what you shipped, where you got stuck, one decision you want pressure-tested. If you only meet when something is on fire, the relationship never accumulates enough shared context to be useful on the hard, non-urgent questions: career direction, how to push back on a design, whether a project is actually growing you.
+- "What have you tried?"
+- "What do you think is going on?"
+- "What would you do if I weren't here?"
 
-Protect the time the way you would protect a production on-call rotation. Reschedule explicitly instead of ghosting. When you do skip, send a short written update anyway so the thread does not go cold.
+This is slower in the moment. But it produces someone who can solve the next three problems like this one without you, instead of someone who has learned to bring you their problems.
 
-## What to measure, informally
+That doesn't mean never giving answers. Sometimes the kindest and fastest thing is to just tell them, especially when they're blocked and the concept isn't what they need to learn right now. The skill is telling apart "this is worth the extra time as a lesson" from "this is just a blocker to clear". Good mentors get better at that with practice, not by following one rule every time.
 
-Mentorship that never changes behavior is just a pleasant conversation. After three months you should be able to point at something concrete: a design you wrote without being asked, a review habit you dropped, a scope conversation you handled differently, a promotion packet that now has evidence instead of adjectives. If nothing moved, the pairing may be a poor fit: different working styles, not enough overlapping technical ground, or a cadence that never survived the calendar. Ending a mentoring relationship politely is better than letting it become a monthly apology.
+## What both sides share
 
-A useful closing question for either side: "If we stopped meeting next month, what would you miss?" If neither of you has an answer, you already have the data.
+Both sides do better when they treat mentoring as a two-way exchange, not a one-way transfer of wisdom.
+
+- A mentee who only ever asks, and never offers a different view, some context from their own experience, or real engagement with the mentor's reasoning, makes the relationship feel one-sided over time.
+- A mentor who never learns anything from it, whether a fresh perspective, a tool the mentee uses, or a question that makes them rethink an old habit, is missing half of why good mentoring relationships last.
+
+The best pairs look less like teacher and student, and more like two people thinking out loud together, where one of them is a bit further along a particular path.
+
+## Regular beats intense
+
+A monthly hour that actually happens is worth more than a weekly slot that gets cancelled three times out of four. Put it in the calendar with a standing agenda:
+
+1. What you shipped.
+2. Where you got stuck.
+3. One decision you want tested.
+
+If you only meet when something is on fire, you never build enough shared context to help with the hard questions that aren't urgent: career direction, how to push back on a design, whether a project is actually helping you grow.
+
+Protect the time like an on-call shift. If you need to move it, reschedule properly instead of just not turning up. If you have to skip, send a short written update anyway so things don't go cold.
+
+## How to tell if it's working
+
+Mentoring that never changes anything is just a nice chat. After three months, you should be able to point to something concrete:
+
+- a design doc you wrote without being asked,
+- a review habit you dropped,
+- a scope conversation you handled differently,
+- a promotion packet that now has evidence instead of adjectives.
+
+If nothing has changed, the pairing may not be a good fit. Maybe your working styles differ, there isn't enough shared technical ground, or the meetings never survived the calendar. Ending politely is better than letting it turn into a monthly apology.
+
+A good question for either side: "If we stopped meeting next month, what would you miss?" If neither of you has an answer, that's your answer.

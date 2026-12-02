@@ -12,36 +12,83 @@ tags:
   - Career Growth
 ---
 
-The first 90 days on a new team set a trajectory that's disproportionately hard to correct later. Move too cautiously and you get read as low-impact past the point where that read is easy to shake. Move too fast and you ship a change that breaks something because you didn't yet understand why the code was written that way, and that becomes the story people tell about you. The engineers who handle this well aren't necessarily the most technically skilled. They're the ones who sequence their first three months deliberately instead of defaulting to whatever felt urgent that week.
+Your first 90 days on a new team set a direction that's surprisingly hard to change later.
 
-## Weeks 1-3: map before you touch
+- Move too slowly, and people decide you're low-impact before you've had a chance to show otherwise.
+- Move too fast, and you ship a change that breaks something because you didn't yet know why the code was written that way. That becomes the story people tell about you.
 
-Resist the pull to start fixing things immediately, even when you spot something that looks obviously wrong. It usually isn't as obvious as it looks, and being visibly wrong about your first opinion costs more credibility than staying quiet would have. Spend the early weeks building a real map: read the incident history to learn what's actually broken versus what just looks ugly, sit in on planning and standups as an observer, and have one-on-ones with everyone on the team asking what's working, what's frustrating, and what they'd fix if they had the time. That last question is worth asking of every person individually. The answers reveal both the real problems and where opinions diverge, which tells you a lot about the team's dynamics before you've said anything that could be held against you.
+The engineers who handle this well aren't always the most technically skilled. They're the ones who plan their first three months on purpose, instead of reacting to whatever felt urgent that week.
 
-## Weeks 4-8: ship something small and real
+## Weeks 1 to 3: learn before you touch
 
-The first shipped change should be small enough to be low-risk but real enough to prove you can navigate the codebase, the review process, and the deploy pipeline end to end. This is where you start building the credibility that later, bigger changes will draw on. Pick something with a visible, bounded outcome (a bug with a clear repro, a small feature with a defined spec) rather than a big refactor, even if the refactor is the more interesting problem. Refactors invite second-guessing from people who don't yet trust your judgment; a well-executed small fix builds the trust that makes the refactor possible later.
+Resist the urge to start fixing things straight away, even when something looks obviously wrong. It usually isn't as obvious as it looks, and being visibly wrong with your first opinion costs more credibility than staying quiet would have.
 
-This is also the window to learn the team's real process, not the documented one. Every team has an official code review policy and an actual one, who really needs to approve a database migration, which CI failures people ignore and which ones block everything, who to loop in before touching the payments code even if the ownership docs don't say so. You learn this by paying attention and asking, not by assuming the wiki is current.
+Spend these weeks building a real picture of the team:
 
-## Weeks 9-12: start contributing opinions
+- **Read the incident history.** It shows what's actually broken, as opposed to what just looks ugly.
+- **Sit in on planning and stand-ups** as an observer.
+- **Have a one-on-one with everyone on the team.** Ask each person: What's working? What's frustrating? What would you fix if you had the time?
 
-By the third month you should have enough context to weigh in on decisions, not just execute them. This is the point to raise the thing you noticed in week one that still looks wrong, now backed by three months of understanding why it might have been built that way, or confirmation that it genuinely is a problem worth fixing. Bring a specific proposal, not just a complaint: "I think we should change X, here's why, here's roughly what it'd take" lands very differently from "why do we do it this way."
+Ask that last question to every person separately. The answers show you both the real problems and where people disagree. That tells you a lot about the team before you've said anything that could be held against you.
 
-## The trust curve underneath all of it
+## Weeks 4 to 8: ship something small and real
 
-Every team calibrates trust based on evidence, and in the first 90 days you have almost none banked. Each well-scoped, well-executed contribution deposits a little; each overconfident misstep withdraws a lot more than it should, because early impressions carry disproportionate weight. The pace that feels frustratingly slow in week two is usually exactly what's needed to be moving fast and trusted by week twelve, and skipping that sequencing to look productive sooner almost always costs more time later than it saves.
+Your first change should be small enough to be low-risk, but real enough to prove you can get through the codebase, code review and the deploy pipeline from start to finish. This is where you start earning the trust that bigger changes will need later.
 
-## A 90-day note you write for yourself
+Pick something with a clear, limited result, like a bug with clear steps to reproduce it, or a small feature with a defined spec. Avoid a big refactor, even if it's the more interesting problem. Refactors invite second-guessing from people who don't trust your judgment yet. A well-done small fix builds the trust that makes the refactor possible later.
 
-On day 90, write a page: what the system actually does, where pages still go, which docs were lies, and one bet you would place for the next quarter. Share a trimmed version with your manager. That artifact does two jobs. It proves you learned the terrain, and it is the outline of your first real roadmap item. If you cannot write the page, you optimized for looking busy rather than for orientation, and the next 90 days will repeat the first.
+This is also when you learn how the team *really* works, not how the wiki says it works. Every team has an official process and an actual one:
 
-Keep a running list of "I do not know why this is like this" items. Retire them with answers, not with shrugs. Unresolved mysteries become the landmines in month four.
+- who really needs to approve a database migration,
+- which CI failures people ignore and which ones block everything,
+- who to check with before touching the payments code, even if the ownership docs don't say so.
 
-## A worked failure mode
+You learn this by paying attention and asking, not by assuming the wiki is up to date.
 
-A new hire spends 90 days "reading the monorepo" and ships nothing. At review they cannot name the on-call path or the customer. Another hire rewrites the build on day four and becomes the person nobody wants to review. The useful 90 days are a sequence: run the app, fix a small production-shaped bug, sit an observed on-call, write one doc that the next hire needs, and ship a thin slice with a named buddy. The failure is confusing activity with integration. Ask for a first issue that touches production telemetry. If the team cannot produce that, the onboarding problem is the team's, and you should escalate that fact kindly and early.
+## Weeks 9 to 12: start sharing opinions
 
-## When this is the wrong tool
+By the third month, you should know enough to help make decisions, not just carry them out. Now is the time to raise that thing you noticed in week one that still looks wrong. You now either understand why it was built that way, or you can confirm it really is a problem worth fixing.
 
-A 90-day plan is the wrong tool if you were hired for a secret rewrite nobody told the team about; get alignment first. Do not treat onboarding as a personality makeover. Thirty days of only meetings is not a plan. If the codebase cannot run locally, the first deliverable is making that possible, not a feature. Use a staged plan when the team actually wants you productive; use interviews in reverse if the environment is hostile.
+Bring a specific proposal, not a complaint. "I think we should change X. Here's why, and here's roughly what it would take" lands very differently from "Why do we do it this way?"
+
+## The trust curve behind all of this
+
+Every team decides how much to trust you based on evidence, and in your first 90 days you have almost none. Each well-planned, well-done contribution adds a little. Each overconfident mistake takes away much more, because early impressions count for a lot.
+
+The pace that feels annoyingly slow in week two is usually exactly what gets you moving fast, and trusted, by week twelve. Skipping it to look productive sooner almost always costs more time than it saves.
+
+## Write yourself a day-90 note
+
+On day 90, write one page:
+
+- what the system actually does,
+- where alerts and pages still go,
+- which docs turned out to be wrong,
+- one bet you'd make for the next quarter.
+
+Share a shorter version with your manager. It proves you learned the ground, and it's the outline of your first real roadmap item. If you can't write this page, you were busy looking busy instead of getting oriented, and the next 90 days will repeat the first.
+
+Also keep a running list of "I don't know why this is like this" items. Clear them with real answers, not shrugs. Mysteries left unsolved become the surprises that blow up in month four.
+
+## A real way this goes wrong
+
+One new hire spends 90 days "reading the monorepo" and ships nothing. At review time, they can't name the on-call process or who the customer is. Another rewrites the build system on day four and becomes the person nobody wants to review.
+
+The mistake is confusing activity with actually fitting into the team. A useful 90 days has a sequence:
+
+1. Run the app.
+2. Fix a small bug that touches production.
+3. Shadow an on-call shift.
+4. Write one doc that the next new hire will need.
+5. Ship a thin slice of real work, with a named buddy.
+
+Ask for a first task that touches production monitoring. If the team can't come up with one, that's the team's onboarding problem. Raise it kindly, and early.
+
+## When a 90-day plan doesn't fit
+
+- If you were hired to do a secret rewrite the team doesn't know about, get everyone aligned first.
+- Onboarding isn't a personality makeover.
+- Thirty days of nothing but meetings isn't a plan.
+- If the code can't even run on your machine, your first job is fixing that, not building a feature.
+
+A staged plan works when the team actually wants you to be productive. If the environment is hostile, use those early weeks to assess whether it's the right place for you.

@@ -19,73 +19,85 @@ sources:
     url: "https://sre.google/sre-book/managing-incidents/"
 ---
 
-Most product engineers meet incident command on a night when the checkout flow is down and six people are debugging in the same Slack thread. Roles feel ceremonial until you have lived the failure mode they prevent: everyone investigating, no one talking to customers, and the person who knows the system also trying to write the status page sentence.
+Most product engineers first meet incident command on a night when checkout is down and six people are debugging in the same Slack thread.
 
-Google's SRE book and the civil ICS tradition agree on a small split. You do not need a vest. You need names.
+Formal roles feel like ceremony until you've lived through what happens without them: everyone investigating, nobody talking to customers, and the one person who knows the system also trying to write the status page update.
 
-## Three seats, even on a four-person team
+Google's SRE book and the Incident Command System (ICS) used by emergency services agree on a simple split. You don't need a vest. You need to know who is doing what.
 
-**Incident commander (IC).** Owns priorities, decides what is in or out of scope, calls for more people, declares resolved. Does **not** have to be the best debugger. In fact, the best debugger should often stay out of the IC seat so they can keep hands on the system.
+## Three roles, even on a four-person team
 
-**Ops / technical lead.** Directs the actual changes: rollback, feature flag, scale-up. One person (or a tight pair) with keyboard access, not five concurrent deploys.
+**Incident commander (IC).** Sets priorities, decides what's in and out of scope, calls in more people, and declares the incident over. The IC does **not** have to be the best debugger. In fact, the best debugger should usually stay out of this role so they can keep working on the system.
 
-**Comms.** Writes the customer-facing and internal timeline. Repeats facts, not theories. "We are rolling back deploy 1847" is a fact. "Probably DNS" is not, until it is checked.
+**Ops (technical) lead.** Directs the actual changes: rolling back, flipping a feature flag, adding capacity. One person, or a close pair, with their hands on the keyboard. Not five people deploying at once.
 
-If you have two people, IC and ops combine poorly; IC and comms combine better. The IC can paste a three-line update every 15 minutes while ops stays in the terminal.
+**Comms.** Writes updates for customers and for the rest of the company. Shares facts, not theories. "We are rolling back deploy 1847" is a fact. "Probably DNS" isn't, until someone has checked.
+
+With only two people, combining IC and ops works badly. Combining IC and comms works better: the IC posts a three-line update every 15 minutes while ops stays in the terminal.
 
 ## The first fifteen minutes
 
-1. Name the incident and the IC in the channel topic.
-2. State user impact in one sentence ("20% of checkouts 500 since 01:12 UTC").
+1. Put the incident name and the IC's name in the channel topic.
+2. Describe the user impact in one sentence, for example: "20% of checkouts return errors since 01:12 UTC."
 3. Freeze risky deploys.
-4. Pick the first hypothesis and a timebox ("if still broken at 01:25, rollback").
-5. Start a running doc with timestamps.
+4. Pick the first theory and set a time limit: "If it's still broken at 01:25, we roll back."
+5. Start a running document with timestamps.
 
-Do not wait for a perfect severity number. You can upgrade Sev-2 to Sev-1; you cannot un-confuse a thread that already has four theories.
+Don't wait to agree on the perfect severity level. You can raise a Sev-2 to a Sev-1 later. You can't untangle a thread that already has four competing theories.
 
-## Handoff
+## What the first half hour looks like
 
-When the IC's brain is fried, a handoff is a five-minute briefing: impact, what we tried, what we must not try again, next check time. Write it. Verbal-only handoff at 4am loses the "we already bounced that pod" fact.
+- **01:12** The IC is named in the topic: `checkout-5xx | IC @sam | sev2`. The impact sentence is pinned. The deploy freeze is announced once.
+- Ops takes rolling back deploy 1847 as the first, time-limited step. Two people who wanted to restart Redis are asked to wait.
+- **01:15 and 01:30** Comms posts internal updates, facts only.
+- **01:18** The rollback is done, but errors are still high. So theory 1 was wrong. It's recorded as wrong, not deleted.
+- Next time-limited step: turn off the new payment feature flag.
+- **01:27** Error rates recover. The IC keeps the channel open through a watch period, then either hands over or declares it resolved.
 
-Afterward, the IC should not own the entire postmortem because they will defend their live decisions. A different facilitator and a timeline from the doc beat memory.
+All those timestamps go in the running document. The Slack thread is not the document. Paste links into the document.
 
-This is a career skill because the people who stay calm and make the room smaller get trusted with larger systems. You can practice it on a game day before you need it on a holiday.
+## Handing over
 
-## A worked channel in the first half hour
+When the IC is exhausted, hand over with a five-minute briefing:
 
-01:12 IC named in topic: `checkout-5xx | IC @sam | sev2`. Impact sentence pinned. Deploy freeze announced once. Ops takes rollback of 1847 as the timeboxed first move; two other people who wanted to restart Redis are asked to wait. Comms posts internally at 01:15 and 01:30 with facts only. At 01:18 rollback completed; error rate still high, hypothesis 1 is wrong, recorded as such, not deleted. Next timebox: disable the new payment flag. At 01:27 rate recovers. IC keeps the channel open until a watch period ends, then names a handoff or resolution.
+- the impact,
+- what's been tried,
+- what must not be tried again,
+- when the next check is.
 
-The running doc has those timestamps. The Slack thread is not the doc; paste links into the doc.
+Write it down. A spoken-only handover at 4 a.m. loses details like "we already restarted that pod."
 
-## Failure modes
+Afterwards, the IC shouldn't run the whole postmortem, because they'll naturally defend the decisions they made under pressure. A different facilitator, working from the timeline in the document, does better than anyone's memory.
 
-**Everyone is IC.** Parallel rollbacks, a scale-up, and a schema migrate in the same five minutes. Pick one ops lead.
+This is a career skill. People who stay calm and make the room less chaotic get trusted with bigger systems. You can practise on a game day (a planned practice incident) long before you need it on a holiday.
 
-**Debugger as IC.** The person who can read the traces is writing the status page sentence and neither happens well.
+## Common mistakes
 
-**Theories in the customer update.** “Probably a BGP flap” in public comms is how you issue a later correction and lose trust.
+- **Everyone acts as IC.** Two rollbacks, a scale-up and a schema migration all happen in the same five minutes. Pick one ops lead.
+- **The debugger is also the IC.** The one person who can read the traces is writing the status update instead, and neither job gets done well.
+- **Theories in customer updates.** Posting "probably a network routing issue" publicly means a correction later, and lost trust.
+- **No deploy freeze.** A scheduled deploy lands mid-incident, and now you can't tell which change caused what.
+- **Leaving too soon.** "Fixed" at 01:27, everyone logs off, and it comes back at 02:10 to an empty channel.
+- **Changing things without a plan.** Someone restarts what turns out to be the only healthy replica, because no IC was there to say "stop changing the system until we've captured its state."
+- **A vague handover.** "Still looking", with no timeline and no next step.
 
-**No freeze.** A scheduled deploy lands mid-incident and you cannot tell which change hurt.
+The fix is always the same: name an IC, a comms owner and investigators. Within fifteen minutes, write the first customer update and the current theory. Hand over with written facts, not a feeling.
 
-**Heroics without a watch.** “Fixed” at 01:27, everyone leaves, recurrence at 02:10 with an empty channel.
+## When you don't need the full process
 
-## When not to run full ICS theater
+- A flaky job that one engineer is looking at during office hours is a ticket, not an incident.
+- Declaring a Sev-1 for a small dip in a metric teaches people to ignore the roles.
+- A staging bug at a three-person company doesn't need a command structure.
+- If the fix is a known feature flag rollback, a short runbook beats a command structure.
+- Incident command won't fix a missing pager or a system with no metrics.
 
-A single-engineer flaky job at 10am is a ticket, not a command structure. Declaring Sev-1 for a metrics blip trains people to ignore roles. Conversely, a silent “we will just fix it” on a customer-facing outage with eight people in Slack *is* the failure mode ICS prevents: use the seats even if the names are informal.
+But a customer-facing outage with eight people in Slack and an unspoken "we'll just fix it" is exactly what ICS exists to prevent. Use the roles there, even if you name them casually. The rule of thumb: use an IC when coordinating is harder than debugging, such as when several teams are involved, customers are waiting, and changes could make things worse.
 
-Game days should practice handoff and comms, not only the technical inject. The muscle you need at 4am is the briefing, not a new dashboard.
+Game days should practise handovers and comms, not just the technical problem. What you need at 4 a.m. is a good briefing, not a new dashboard.
 
-## Review checklist
+## Checklist
 
-- Topic has IC name, impact, and severity (even if approximate).
-- One person with keyboard for mutating production.
-- Timeboxed hypotheses; failed ones stay on the timeline.
-- Handoff is written; postmortem facilitator is not the IC.
-
-## A worked failure mode
-
-Checkout is down. Six engineers debug in one thread. The person who knows payments also drafts the status page, forgets to post for 25 minutes, and customers tweet screenshots of a blank spinner. Someone restarts a pod that was the only remaining healthy replica because there was no IC to say "stop changing the system until we have a snapshot." A later handoff is "still looking" with no timeline or next action. The failure is missing roles. Name an IC, a comms owner, and investigators. Write the first customer sentence and the current hypothesis in fifteen minutes. Handoff with a paste of facts, not a vibe.
-
-## When this is the wrong tool
-
-Full ICS theater is the wrong tool for a three-person company at 11am on a staging bug. Do not appoint an IC who then also owns every mitigation. Incident command will not fix a missing pager or a system with no metrics. If the event is a known feature flag rollback, a short runbook beats a command structure. Use IC when coordination cost exceeds debugging cost: multiple teams, customers waiting, and changes that can make it worse.
+- The channel topic has the IC's name, the impact and the severity (even a rough one).
+- Only one person makes changes to production.
+- Theories have time limits, and failed ones stay on the timeline.
+- Handovers are written down, and the postmortem facilitator isn't the IC.

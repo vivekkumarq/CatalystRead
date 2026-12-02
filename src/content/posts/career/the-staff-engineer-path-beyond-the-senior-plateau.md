@@ -12,32 +12,70 @@ tags:
   - Career Growth
 ---
 
-Most engineers can describe what it takes to go from mid-level to senior: own bigger pieces of the system, need less oversight, mentor a couple of juniors, ship reliably. Far fewer can describe what changes between senior and staff, and that vagueness is exactly why so many strong senior engineers plateau there for years. The skills aren't a bigger version of senior skills. They're a different job wearing a similar title.
+Most engineers can describe what it takes to go from mid-level to senior: own bigger parts of the system, need less supervision, mentor a couple of juniors, ship reliably.
 
-## The shift from execution to leverage
+Far fewer can describe what changes between senior and staff. That vagueness is exactly why so many strong senior engineers get stuck there for years. Staff skills aren't a bigger version of senior skills. Staff is a different job with a similar title.
 
-A senior engineer's impact is mostly bounded by what they personally build. A staff engineer's impact is bounded by what they enable other people to build. That sounds like a platitude until you look at how it actually plays out day to day: instead of taking the hardest ticket in the sprint, a staff engineer is more likely to be the one who noticed the sprint was solving the wrong problem, or who wrote the design doc that let four different teams build on a shared approach instead of four incompatible ones.
+## From doing the work to multiplying it
 
-This is uncomfortable for people who got to senior by being the best individual executor in the room, because the path forward requires spending less time in that mode, not more. Continuing to be the hero who personally fixes every hard bug caps your leverage at one person's throughput. Staff-level impact means the org's throughput goes up even in rooms you're not in.
+A senior engineer's impact is mostly limited by what they build themselves. A staff engineer's impact is limited by what they help other people build.
 
-## Technical judgment over technical skill
+That sounds like a slogan until you see it day to day. Instead of grabbing the hardest ticket in the sprint, a staff engineer is more likely to be the one who:
 
-Seniors are trusted to solve a well-scoped hard problem correctly. Staff engineers are trusted to decide which problems are worth solving at all, and to make that call with incomplete information, competing stakeholder opinions, and real consequences if they're wrong. That's a different muscle. It looks like sitting in a roadmap discussion and being the person who says "this migration will save us six months when the third team hits this wall, and I think that's worth doing before it becomes an emergency," and being right often enough that people start bringing you into those conversations before decisions are made, not after.
+- noticed the sprint was solving the wrong problem, or
+- wrote the design doc that let four teams build on one shared approach, instead of four approaches that don't fit together.
 
-Building that judgment requires deliberately exposing yourself to more of the business context than your current scope requires: sitting in on planning for adjacent teams, reading incident postmortems outside your area, understanding what the sales team is promising customers. Staff engineers tend to know more about the shape of the whole system than anyone whose job title suggests they should.
+This is uncomfortable for people who reached senior by being the best individual builder in the room, because the next step means spending *less* time doing that. If you stay the hero who fixes every hard bug yourself, your impact is capped at one person's output. At staff level, the organization gets more done even in rooms you're not in.
 
-## Writing as a primary work product
+## Judgment over skill
 
-At senior level, code is usually the main artifact. At staff level, documents often are: design docs that align three teams before a line of code is written, postmortems that change how the org thinks about a class of failure, technical strategy memos that survive being read by someone with no context. This isn't a side skill. It's frequently the actual mechanism by which staff-level influence happens, since a staff engineer can't be in every room but their document can be read by everyone who needs it.
+Senior engineers are trusted to solve a hard, well-defined problem correctly. Staff engineers are trusted to decide which problems are worth solving at all. And they have to make that call with incomplete information, people who disagree, and real consequences if they're wrong.
 
-## The plateau is often a scope problem, not a skill problem
+That's a different muscle. It looks like being the person in a roadmap meeting who says:
 
-Many senior engineers who feel stuck aren't lacking the ability to operate at staff level. They're lacking a scope that requires it. If your current role only ever asks you to execute well-defined work, you'll keep proving you're good at execution and never get evidence you can do the rest. The fix usually isn't waiting for someone to hand you bigger scope; it's finding the ambiguous, cross-team problem nobody owns, taking ownership of framing it, and delivering something that makes multiple teams' jobs easier. That's usually the first concrete evidence a promotion committee can point to, and it's rarely something a manager assigns. It has to be found.
+> "This migration will save us six months when the third team hits this wall. I think it's worth doing before it becomes an emergency."
 
-## A worked failure mode
+And then being right often enough that people start inviting you into those conversations *before* decisions are made, not after.
 
-A senior tries to become staff by collecting architecture titles and attending more meetings. Delivery on their team slows; they are now a bottleneck with opinions. Another writes a strategy doc nobody asked for and that funds nothing. Staff-shaped work is usually a cross-team constraint: a reliability program, a migration with a coalition, a platform API that removes toil. It has a success metric and a sunset. The failure is confusing scope of talk with scope of outcome. If you cannot name the teams that must change and how you will know it worked, it is not staff work yet.
+To build that judgment, deliberately learn more about the business than your current job requires:
 
-## When this is the wrong tool
+- sit in on planning for neighbouring teams,
+- read incident postmortems from outside your area,
+- find out what the sales team is promising customers.
 
-The staff path is the wrong tool if you want people management; that is a different job. It is the wrong goal if the company has no staff role and will not pay for it. Do not pursue staff theater (forums, brands) instead of solving a problem the business already has. Stay senior and excellent if that is the life you want. Chase staff when you enjoy multiplying other teams and the org has a real slot.
+Staff engineers tend to know more about the shape of the whole system than their job title suggests they should.
+
+## Writing becomes your main output
+
+At senior level, code is usually your main output. At staff level, documents often are:
+
+- design docs that get three teams aligned before any code is written,
+- postmortems that change how the organization thinks about a kind of failure,
+- technical strategy memos that still make sense to someone with no background.
+
+This isn't a side skill. It's often how staff-level influence actually happens. You can't be in every room, but your document can be read by everyone who needs it.
+
+## The plateau is usually about scope, not skill
+
+Many senior engineers who feel stuck aren't missing the ability to work at staff level. They're missing a job that asks for it. If your role only ever asks you to deliver well-defined work, you'll keep proving you're good at delivery, and you'll never get the evidence that you can do the rest.
+
+The fix usually isn't waiting for someone to hand you a bigger scope. It's finding the messy, cross-team problem nobody owns, taking charge of defining it, and delivering something that makes several teams' jobs easier. That's usually the first real evidence a promotion committee can point to, and a manager rarely assigns it. You have to find it.
+
+## A real way this goes wrong
+
+One senior engineer tries to become staff by collecting architecture titles and going to more meetings. Their team's delivery slows down. They've become a bottleneck with opinions.
+
+Another writes a strategy doc nobody asked for, which leads to no funding and no change.
+
+Real staff-level work usually tackles something that limits several teams: a reliability programme, a migration that needs buy-in from many groups, or a platform API that removes repetitive manual work. It has a measure of success and an end date.
+
+The mistake is confusing how much you talk about with how much you change. If you can't name which teams must change, and how you'll know it worked, it isn't staff work yet.
+
+## When the staff path isn't for you
+
+- If you want to manage people, that's a different job: engineering management.
+- If your company has no staff role and won't pay for one, it's the wrong goal there.
+- Don't put on a show of staff work (forums, a personal brand) instead of solving a problem the business already has.
+- Staying an excellent senior engineer is a perfectly good choice if that's the life you want.
+
+Go for staff when you enjoy making other teams more effective, and your organization has a real opening.

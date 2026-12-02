@@ -20,11 +20,22 @@ sources:
     url: "https://www.oreilly.com/library/view/the-managers-path/9781491973882/"
 ---
 
-**Managing up** is keeping the person who owns your scope **able to decide**. It is not flattery, and it is not a shadow org. Politics is when information is used as currency. The alternative is a **cadence**: what moved, what is blocked, what you need from them, and **what will blow up if we wait**. Grove's "task-relevant maturity" still applies: more detail when they are new to the domain, less when they trust the system.
+**Managing up** means making sure the person who owns your area of work has what they need to **make good decisions**. It isn't flattery, and it isn't building a secret power base.
 
-## The no-surprise rule
+Politics is when information gets used as currency: shared with some people, held back from others, to gain an advantage. The alternative is a steady, predictable update that covers:
 
-If a date will slip, they hear it from you with a new date and a cut list, not from a dashboard in a QBR. If you disagree with a direction, you say so **with an option**, not with a leak to their peers first. Escalation is a tool: use it when the decision is above your pay band, and tell your manager you are doing it.
+- what moved forward,
+- what's blocked,
+- what you need from them,
+- **what will go wrong if we wait.**
+
+Andy Grove's idea of "task-relevant maturity" still applies: give more detail when your manager is new to the area, and less once they trust how things run.
+
+## The no-surprises rule
+
+- If a date is going to slip, they hear it from you, with a new date and a list of what to cut. Not from a dashboard in a quarterly review.
+- If you disagree with a direction, tell them, **and bring an alternative**. Don't complain to their peers first.
+- Escalating to someone above them is a tool. Use it when the decision really is above your level, and tell your manager you're doing it.
 
 ```text
 This week: canary 20%, error rate 0.4% → 0.2%
@@ -32,16 +43,24 @@ Risk: vendor SLA miss on Friday; need approval to fail open
 Ask: 30 min with security on the exception
 ```
 
-Written beats hallway for anything that will be repeated. A short doc scales to skip-levels.
+An update like this takes two minutes to read. Put anything that will be repeated in writing, not in a hallway chat. A short written note can be forwarded to your manager's manager without changing.
 
-## Options, not just problems
+## Bring options, not just problems
 
-"We need more people" is not a decision. "Drop feature B, slip two weeks, or pull Jane for 50%" is a decision. Staff engineers who only bring problems train managers to treat them as weather.
+"We need more people" isn't something your manager can decide on. This is:
 
-Don't optimize for looking busy. Optimize for **decision quality**. If they choose against your recommendation, execute or leave: lingering sabotage is politics.
+> "We can drop feature B, slip two weeks, or move Jane over at 50%."
+
+Senior engineers who only bring problems teach their managers to treat them like the weather: something to complain about, not something to act on.
+
+Don't try to look busy. Try to help your manager make **better decisions**. And if they choose against your recommendation, either commit to their choice or move on. Quietly undermining a decision you lost is exactly the politics you were trying to avoid.
 
 ## Boundaries
 
-You are not their therapist or their spokesperson in every slack war. Protect maker time; batch updates. If they want daily stand-up theater, propose a written pulse that takes five minutes.
+You aren't your manager's therapist, and you don't need to speak for them in every Slack argument. Protect your focused working time and send updates in batches. If they want a daily stand-up for show, suggest a written update that takes five minutes instead.
 
-Read Grove on meetings and Fournier on managing up chapters. Then replace one status meeting with a doc for two weeks. If your manager is more informed and you wrote less theater, you managed up. If you spent the week crafting a narrative that hid the risk, you did the other thing. The difference is whether they can still steer.
+## Getting started
+
+Read Andy Grove's chapters on meetings in *High Output Management*, and the managing-up chapters in Camille Fournier's *The Manager's Path*. Then replace one status meeting with a written update for two weeks.
+
+If your manager ends up better informed while you spent less time on theatre, you managed up. If you spent the week crafting a story that hid the risk, you did the other thing. The test is simple: can they still steer?

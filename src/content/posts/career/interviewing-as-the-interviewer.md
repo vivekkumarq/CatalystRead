@@ -19,24 +19,43 @@ sources:
     url: "https://rework.withgoogle.com/"
 ---
 
-Being a good candidate is a skill. Being a good **interviewer** is a different one: you hold a **rubric**, you sample **work**, you take notes that another person could use, and you do not decide in the first two minutes. Unstructured "chat about Kubernetes" hires people who chat. Structured loops still mis-hire, but they fail in ways you can debug.
+Being a good candidate is one skill. Being a good **interviewer** is a different one. You work from a **rubric** (a written list of what you're scoring and what each score means). You look at real **work**. You take notes that someone else could use. And you don't make up your mind in the first two minutes.
 
-## Before the call
+An unstructured "let's chat about Kubernetes" interview hires people who are good at chatting. Structured interviews still make bad hires sometimes, but when they fail, you can work out why.
 
-Know the level and the **signals** (debugging, design, collaboration, domain). Align with the panel so you do not all ask the same system-design question. Send a candidate a realistic agenda. Surprise extra hours of take-home without pay is a filter for desperation, not talent.
+## Before the interview
 
-A good problem is a **slice of the job**: a service that times out, a schema that cannot migrate, a PR with a subtle race. Puzzle questions (brain teasers) measure puzzle history.
+- **Know the level and the signals** you're looking for, such as debugging, design, collaboration and domain knowledge.
+- **Coordinate with the rest of the panel** so you don't all ask the same system design question.
+- **Send the candidate a realistic agenda.** Surprising them with hours of unpaid take-home work filters for desperation, not talent.
 
-## During
+A good question is a **small slice of the real job**: a service that times out, a database schema that can't be migrated, a pull request with a subtle race condition. Brain teasers mostly measure whether someone has seen that puzzle before.
 
-Talk less than you think. Let them think. If they go silent, wait. Hints should be **laddered** and noted (solved with hint vs without). Do not interview from the answer key in a way that punishes equivalent designs. For behavioral: **STAR** is a note-taking aid, not a ritual humiliation. Probe **their** decisions, not the team's brand names.
+## During the interview
 
-Write evidence: "Proposed outbox for dual-write, named the failure if consumer is not idempotent." Not: "Seemed strong."
+- **Talk less than you think you should.** Give them room to think. If they go quiet, wait.
+- **Give hints in steps, and note them.** "Solved with a hint" and "solved without" are different results.
+- **Don't punish a different but equally good answer** just because it isn't the one on your answer key.
+- **For behavioural questions**, STAR (Situation, Task, Action, Result) is a note-taking aid, not a test they must pass. Ask about *their* decisions, not the famous company names on their CV.
 
-## After
+Write down evidence, not impressions.
 
-Score against the rubric **before** the debrief so the loudest staff engineer does not rewrite everyone's memory. A "no" needs a dimension. A "yes" needs risks (needs mentoring in X). Shadow a calibrated interviewer. If your yes-rate is 90% or 5%, you are not using the same bar as the panel.
+- **Good note:** "Proposed an outbox for dual writes, and pointed out what fails if the consumer isn't idempotent."
+- **Weak note:** "Seemed strong."
 
-Legal and ethics: avoid questions that elicit protected information. Stick to the job.
+## After the interview
 
-Read a structured hiring chapter (Smart/Street or re:Work). Then rewrite one question you always ask so it has a rubric of 1–4 with examples. The loop is a measurement instrument. If you cannot say what you measured, you measured confidence. Confidence is not a level.
+**Score against the rubric before the debrief.** Otherwise the loudest senior person in the room can quietly rewrite everyone's memory of the candidate.
+
+- A "no" needs to name which area fell short.
+- A "yes" needs to name the risks, such as "will need mentoring in X."
+
+Shadow an experienced, well-calibrated interviewer. Check your own numbers too: if you say yes to 90% of candidates, or 5%, you aren't using the same bar as the rest of the panel.
+
+**Stay within the law and be fair.** Avoid questions that could draw out protected personal information, such as age, family plans or religion. Stick to the job.
+
+## Getting started
+
+Read a chapter on structured hiring, such as *Who* by Smart and Street, or Google's re:Work guides. Then take one question you always ask and give it a 1 to 4 scoring scale, with an example answer for each score.
+
+An interview is a measuring tool. If you can't say what you measured, you probably measured confidence. And confidence is not a level.
