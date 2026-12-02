@@ -12,29 +12,80 @@ tags:
   - Event Streaming
 ---
 
-Every action a Spotify user takes (a track played, skipped, added to a playlist) is an event that dozens of downstream systems care about: recommendation models, royalty accounting, product analytics, and A/B test evaluation, among many others. How those events get from the client and backend services that produce them to the systems that consume them is a deceptively hard infrastructure problem, and Spotify's approach to it changed substantially as the company scaled, moving through several architectural generations documented in its engineering blog over the years.
+Every action a Spotify user takes (a track **played**, **skipped**, **added to a playlist**) is an **event** that dozens of downstream systems care about:
 
-## Starting from batch log collection
+- **recommendation** models,
+- **royalty** accounting,
+- **product analytics**,
+- **A/B test** evaluation,
+- and many more.
 
-Spotify's earliest event pipeline was much closer to traditional log collection than to real-time streaming: services wrote events to local log files, and a collection process periodically gathered those files and moved them into central storage for batch processing. This was simple to build and matched the batch-oriented analytics needs of the time, but it came with meaningful latency (events could be hours old before they were available for analysis) and the collection process itself became an operational burden to keep reliable as the number of producing services grew.
+Getting those events from the clients and services that **produce** them to the systems that **consume** them is a deceptively hard infrastructure problem.
 
-## Moving toward real-time streaming
+Spotify's approach changed substantially as it scaled, through **several architectural generations** documented on its engineering blog.
 
-As more of Spotify's product depended on fresher data (recommendations that reacted to what a user had just done, rather than what they'd done the previous day) batch collection stopped being good enough. Spotify built out event delivery systems designed around streaming rather than periodic batch pickup, so events became available to consumers within seconds rather than hours. This shift wasn't just a latency improvement; it changed what kinds of product features were even feasible to build, since anything relying on near-real-time signals had previously been ruled out by the pipeline's inherent lag.
+## Starting with batch log collection
+
+Spotify's earliest event pipeline was much closer to **traditional log collection** than to real-time streaming:
+
+1. Services wrote events to **local log files**.
+2. A **collection process** periodically gathered those files.
+3. It moved them into **central storage**, for **batch** processing.
+
+That was **simple to build**, and matched the batch-oriented analytics of the time. But:
+
+- events could be **hours old** before they were available for analysis,
+- the **collection process itself** became an operational burden, as the number of producing services grew.
+
+## Moving towards real-time streaming
+
+As more of the product depended on **fresher** data (recommendations that react to what a user **just** did, not what they did yesterday), batch collection **stopped being good enough**.
+
+Spotify built event delivery designed around **streaming**, so events reached consumers within **seconds**, not hours.
+
+That wasn't just a latency improvement. It **changed what features were even possible**. Anything relying on near-real-time signals had been **ruled out** by the old pipeline's lag.
 
 ## Standardizing on Cloud Pub/Sub after the GCP move
 
-Spotify's broader migration to Google Cloud gave the event pipeline a natural next step: adopting Google Cloud Pub/Sub as the backbone for event delivery, replacing more bespoke, self-managed pieces of the earlier pipeline with a managed service. This reduced the operational burden of running event transport infrastructure themselves and let Spotify's data platform team focus more on the parts of the pipeline that were genuinely Spotify-specific: schema management, routing conventions, and making event streams easy for hundreds of internal teams to both produce to and consume from safely, rather than on keeping a message transport layer alive.
+Spotify's migration to **Google Cloud** gave the event pipeline a natural next step: adopting **Google Cloud Pub/Sub** as the backbone for event delivery.
 
-## Operational gotchas of client event delivery
+It replaced more **bespoke, self-managed** parts of the earlier pipeline with a **managed service**.
 
-Moving from ad-hoc log collection to a pub/sub bus is how client beacons become a platform. The failure mode is a client SDK that buffers forever offline and then dumps a week of play events in one connection, ruining "now playing" analytics and bursting ingest. Mid-size steal: bounded buffers, age-based drop, and server timestamps with client timestamps kept as fields, not as truth.
+That cut the operational burden of running event transport, and let Spotify's data-platform team focus on the **genuinely Spotify-specific** parts:
 
-Operational gotcha: schema registry discipline. A mobile release that typoes a field name creates a shadow event forever. Block unknown production events or at least count them. Another is PII in "debug" properties that product added for a funnel. Scan. Pub/sub fan-out to many subscribers with different lag will cause teams to read "latest" from different delays and argue in a meeting. Publish a watermark. At-least-once delivery duplicates listens; idempotency keys on play sessions matter for royalties-like accounting even at small scale. Do not run the bus in the same failure domain as the app DB without a story for ingest when the DB is down; music events should land even if the account service is sad. Steal a dedicated ingest path. If you still grep application logs for product analytics, you do not have event delivery, you have hope and a retention bill.
+- **schema management**,
+- **routing conventions**,
+- making event streams **easy and safe** for **hundreds of internal teams** to produce and consume.
 
-## What you can borrow
+Not on keeping a message transport layer alive.
 
-- Batch log collection is a reasonable, simple starting point for event delivery, but revisit it deliberately once product features start depending on lower latency than a collection cycle can provide: don't let it become the default by inertia.
-- A move to managed cloud infrastructure is often most valuable in the pieces of your stack that are undifferentiated: message transport is rarely the place your product actually differentiates, so buying it can free real engineering time for the parts that are.
-- As the number of teams producing and consuming events grows, invest deliberately in schema and routing conventions: that governance layer matters more at scale than the transport mechanism underneath it.
-- Match your pipeline's latency characteristics to what your product features actually need; hours-old data is fine for some analytics, disqualifying for others.
+## How client event delivery goes wrong
+
+Moving from ad hoc log collection to a pub/sub bus is how client beacons become a **platform**.
+
+**Unbounded offline buffers.** A client SDK that **buffers forever** while offline, then dumps **a week of play events** in one connection. That ruins "now playing" analytics, and bursts ingestion.
+
+Borrow:
+
+- **bounded** buffers,
+- **dropping by age**,
+- **server timestamps**, with client timestamps kept as **fields**, not as truth.
+
+**Schema drift.** A mobile release that **typoes a field name** creates a **shadow event forever**. **Block unknown production events**, or at least **count** them.
+
+**Personal data in debug fields.** **Personal data** in "debug" properties product added for a funnel. **Scan for it.**
+
+**Different lag, different truths.** **Fan-out to many subscribers**, each with **different lag**, means teams read "latest" from different delays, and **argue in meetings**. **Publish a watermark.**
+
+**Duplicate events.** **At-least-once delivery duplicates listens.** **Idempotency keys** on play sessions matter for royalty-like accounting, even at small scale.
+
+**Shared failure domains.** Don't run the bus in the **same failure domain** as the app database without a plan for ingestion when the database is down. Music events should **land even if the account service is sad**. Use a **dedicated ingestion path**.
+
+**Grepping logs instead.** If you still **grep application logs** for product analytics, you don't have event delivery. You have **hope, and a retention bill**.
+
+## What to take away
+
+- Batch log collection is a reasonable, simple start for event delivery, but revisit it deliberately once features need lower latency than a collection cycle can give. Don't let it stay the default by inertia.
+- Managed cloud infrastructure is most valuable for undifferentiated pieces of your stack. Message transport rarely differentiates your product, so buying it can free real engineering time.
+- As the number of teams producing and consuming events grows, invest deliberately in schema and routing conventions. That governance layer matters more at scale than the transport underneath.
+- Match your pipeline's latency to what your features actually need. Hours-old data is fine for some analytics, and disqualifying for others.
