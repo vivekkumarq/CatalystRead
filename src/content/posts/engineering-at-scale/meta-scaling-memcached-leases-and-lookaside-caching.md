@@ -17,29 +17,102 @@ sources:
     url: "https://research.facebook.com"
 ---
 
-By the early 2010s, Facebook was running one of the largest memcached deployments in the world: thousands of servers holding trillions of items and serving billions of requests per second. Memcached itself is a simple, single-machine, in-memory key-value store. The interesting engineering wasn't the cache; it was everything Facebook had to build around it to make a fleet of independent caches behave like one coherent, low-latency system in front of a much slower MySQL tier. Much of this was documented in Facebook's 2013 NSDI paper "Scaling Memcache at Facebook."
+By the early 2010s, Facebook ran one of the **largest memcached deployments** in the world:
 
-## The look-aside pattern and its failure modes
+- **thousands** of servers,
+- **trillions** of items,
+- **billions** of requests per second.
 
-Facebook used memcached in a look-aside configuration: application code first checks the cache, and on a miss, reads from the database and populates the cache itself. This keeps memcached simple and general-purpose, but it pushes every failure mode onto the application layer. Two problems stood out at scale. First, thundering herds: when a popular key expired or was invalidated, many web servers could simultaneously miss the cache, hit the database with identical queries, and repopulate the same value. Second, stale sets: a slow database read triggered by an old value could finish after a newer write had already updated the cache, silently overwriting fresh data with stale data.
+Memcached itself is simple: a single-machine, in-memory key-value store.
 
-## Leases as a fix for both problems
+The interesting engineering wasn't the cache. It was everything Facebook built **around** it, to make a fleet of independent caches behave like **one coherent, low-latency system** in front of a much slower MySQL tier.
 
-Facebook's answer was a lease mechanism built into memcached. When a client misses the cache, memcached hands back a lease token along with the miss instead of just an empty response. Only the client holding the current lease token is allowed to set the value back into the cache; other clients that miss around the same time are told to wait briefly rather than all hammering the database. This collapses a thundering herd of concurrent database reads down to roughly one. Leases also solve the stale-set problem: if a write invalidates the key while a stale read is still in flight, the in-flight read's lease token is invalidated too, so its eventual `set` is silently rejected instead of clobbering newer data.
+Much of this is documented in Facebook's 2013 NSDI paper, *Scaling Memcache at Facebook*.
 
-## Scaling out: pools, regions, and invalidation
+## The look-aside pattern, and how it fails
 
-A single memcached tier wasn't enough either. Facebook grouped machines into pools by access pattern (some data was small and hot, other data was large and rarely read) so a flood of low-value traffic in one pool couldn't evict valuable items in another. As Facebook expanded to multiple data center regions, they had to decide how cache invalidation should travel between them. The solution routed invalidation through the same replication stream used to propagate database writes: when a write landed in the master region's database, an invalidation for the affected key was piggybacked on the replication feed and applied in follower regions as soon as it arrived, well ahead of the slower database replication itself catching up. This kept read-through caches in remote regions from serving stale data for longer than necessary, without requiring synchronous cross-region cache updates.
+Facebook used memcached as a **look-aside** cache:
 
-## A concrete failure mode for look-aside caches
+1. Application code **checks the cache** first.
+2. On a **miss**, it reads from the **database**.
+3. It then **populates the cache** itself.
 
-Facebook's memcached work is famous for leases against thundering herds and for treating the cache as look-aside, not as truth. Mid-size teams copy memcached, skip leases, and then a popular key expiry turns into a database incident. The steal is cheap: on miss, only one caller may refill; others wait or serve stale. The other steal is never computing a value in the cache that you cannot recompute from the database, unless you have a write-through story with failure handling.
+That keeps memcached simple and general-purpose. But it pushes **every failure mode** onto the application layer. Two problems stood out at scale.
 
-Operational gotcha: invalidation races. Update MySQL, delete cache key, a parallel reader refills from a replica that is behind, and the stale value lives until TTL. Leases and version numbers help; so does reading the primary for refill of strongly consistent keys. Another failure is key design. A huge serialized object as one key means a tiny field change busts a megabyte write and encourages dogpile. Split hot fields. Multi-get amplification (pages that fetch 200 keys) timeouts and partial pages. Client-side hashing to a fleet must handle node replacement without moving every key at once; consistent hashing with virtual nodes is the minimum. Mcrouter-style sidecars add a hop and a new outage mode if misconfigured. Measure hit rate by key prefix, not global average, or you will celebrate a cache that only hits on session tokens while the expensive product queries miss.
+**1. Thundering herds.** When a popular key expired, or was invalidated:
 
-## What you can borrow
+- many web servers could **miss the cache at the same moment**,
+- all hit the database with **identical queries**,
+- and all repopulate the **same value**.
 
-- A look-aside cache pushes correctness problems (thundering herds, stale writes) onto application code: if you're seeing those problems, the fix usually belongs in the caching layer's protocol, not in more application-level retry logic.
-- A lease-like token ("you own the next write for this key") is a cheap way to collapse concurrent cache-fill requests into one, without needing a distributed lock.
-- Segmenting a cache fleet by access pattern (hot vs. cold, small vs. large) prevents one workload from evicting another's data; a single undifferentiated pool assumes all keys deserve equal cache residency, which is rarely true.
-- If you replicate data across regions, consider piggybacking cache invalidation on the same stream. It's usually available already and arrives faster than waiting for the full data replication to catch up.
+**2. Stale sets.**
+
+- A **slow** database read, triggered by an **old** value,
+- could finish **after** a newer write had already updated the cache,
+- **silently overwriting fresh data with stale data**.
+
+## Leases fix both problems
+
+Facebook's answer was a **lease** mechanism, built into memcached.
+
+- When a client **misses** the cache, memcached hands back a **lease token** along with the miss, instead of an empty response.
+- **Only the client holding the current lease token** may set the value back into the cache.
+- Other clients that miss at about the same time are told to **wait briefly**, instead of all hammering the database.
+
+**That fixes thundering herds.** A herd of concurrent database reads collapses to roughly **one**.
+
+**It also fixes stale sets.** If a write invalidates the key while a stale read is still in flight, that read's lease token is **invalidated** too. Its eventual `set` is **silently rejected**, instead of clobbering newer data.
+
+## Scaling out: pools, regions and invalidation
+
+A single memcached tier wasn't enough.
+
+**Pools.** Facebook grouped machines into **pools by access pattern**. Some data was small and hot, other data large and rarely read.
+
+That way, a flood of low-value traffic in one pool couldn't **evict valuable items** in another.
+
+**Regions.** As Facebook expanded to several data-centre regions, it had to decide how **cache invalidation** should travel between them.
+
+The solution routed invalidations through the **same replication stream** used to propagate database writes:
+
+1. A write lands in the **master region's** database.
+2. An **invalidation** for the affected key is **piggybacked** on the replication feed.
+3. **Follower regions** apply it as soon as it arrives, well ahead of the slower database replication catching up.
+
+That kept caches in remote regions from serving stale data longer than necessary, **without** synchronous cross-region cache updates.
+
+## How look-aside caches go wrong
+
+Facebook's memcached work is famous for **leases against thundering herds**, and for treating the cache as **look-aside, not as truth**.
+
+**Skipping leases.** Mid-size teams copy memcached, **skip leases**, and then the expiry of one popular key turns into a **database incident**.
+
+The fix is cheap:
+
+- On a miss, **only one caller** may refill. Others wait, or serve stale data.
+- **Never compute** a value in the cache that you can't recompute from the database, unless you have a write-through story with failure handling.
+
+**Invalidation races.**
+
+1. Update MySQL.
+2. Delete the cache key.
+3. A parallel reader **refills** from a **replica that's behind**.
+
+The stale value then lives until its TTL. Leases and **version numbers** help. So does **reading the primary** when refilling strongly consistent keys.
+
+**Bad key design.** One huge serialized object as a single key means a tiny field change busts a **megabyte write**, and encourages dog-piling. **Split the hot fields** out.
+
+**Multi-get amplification.** Pages that fetch 200 keys at once produce timeouts, and partial pages.
+
+**Rehashing on node replacement.** Client-side hashing across a fleet must handle **node replacement** without moving every key at once. **Consistent hashing with virtual nodes** is the minimum.
+
+**Proxy outages.** Mcrouter-style sidecars add a hop, and a **new outage mode** if misconfigured.
+
+**Misleading hit rates.** Measure the **hit rate by key prefix**, not the global average. Otherwise you'll celebrate a cache that only hits on session tokens, while the expensive product queries all miss.
+
+## What to take away
+
+- A look-aside cache pushes correctness problems (thundering herds, stale writes) onto application code. If you see those problems, the fix usually belongs in the caching layer's protocol, not in more application-level retries.
+- A lease-like token ("you own the next write for this key") is a cheap way to collapse concurrent cache fills into one, without a distributed lock.
+- Segmenting a cache fleet by access pattern (hot versus cold, small versus large) stops one workload evicting another's data. A single undifferentiated pool assumes every key deserves equal cache residency, which is rarely true.
+- If you replicate data across regions, consider piggybacking cache invalidation on the same stream. It's usually already there, and arrives faster than full data replication.

@@ -17,11 +17,30 @@ sources:
     url: "https://research.facebook.com"
 ---
 
-By the mid-2000s, Facebook's backend was no longer a single monolithic codebase written in one language. Different teams reached for different languages for different jobs (PHP on the web-facing side, C++ where raw performance mattered, Java and Python elsewhere) and those services needed to call each other constantly. The problem wasn't any single language; it was that none of the existing options made cross-language calls both efficient and easy to maintain as the number of services and languages multiplied. Hand-writing a client and server stub for every language pair that needed to talk to every other language pair simply didn't scale past a handful of services.
+By the mid-2000s, Facebook's backend was no longer a single codebase in a single language.
 
-## A single interface definition, many generated languages
+Different teams used different languages for different jobs:
 
-Thrift's core idea was to describe a service's interface once, in a small interface definition language (IDL), and generate client and server code for many target languages from that single definition. An engineer would write a `.thrift` file describing the data structures and available remote calls, and Thrift's code generator would produce matching, type-safe bindings in C++, Java, Python, PHP, and others. This meant a service's interface only had to be defined and maintained in one place, and every language that needed to call it got an automatically generated, consistent client: removing an entire category of hand-written, drift-prone glue code between services.
+- **PHP** on the web-facing side,
+- **C++** where raw performance mattered,
+- **Java** and **Python** elsewhere.
+
+And those services needed to **call each other constantly**.
+
+The problem wasn't any one language. It was that **none of the existing options** made cross-language calls both **efficient** and **easy to maintain**, as the number of services and languages multiplied.
+
+Hand-writing a client and server stub for **every pair of languages** that needed to talk simply didn't scale past a handful of services.
+
+## One interface definition, many generated languages
+
+Thrift's core idea: **describe a service's interface once**, in a small **interface definition language (IDL)**, and **generate** client and server code for many languages from that one definition.
+
+1. An engineer writes a **`.thrift` file**, describing the data structures and available remote calls.
+2. Thrift's **code generator** produces matching, **type-safe bindings** in C++, Java, Python, PHP and others.
+
+So a service's interface is defined and maintained in **one place**.
+
+Every language that needs to call it gets an **automatically generated, consistent client**. That removes a whole category of hand-written glue code between services, which used to drift out of sync.
 
 ```thrift
 struct User {
@@ -34,23 +53,72 @@ service UserService {
 }
 ```
 
-## A binary protocol built for efficiency, not readability
+## A binary protocol, built for efficiency over readability
 
-Unlike text-based formats such as XML or JSON that were common for RPC at the time, Thrift defaulted to a compact binary wire protocol, trading human readability for smaller payloads and faster serialization and deserialization, both of which mattered directly at Facebook's request volume, where the cost of encoding and moving data across the network was a real, measurable expense multiplied across an enormous number of internal calls. Thrift also separated the wire protocol from the transport layer, so the same generated interface code could run over different underlying transports (sockets, framed buffers) depending on what a given service needed, without regenerating client code.
+Text formats like XML or JSON were common for RPC at the time. Thrift defaulted instead to a **compact binary wire protocol**.
 
-## An idea that later defined an entire category
+It traded **human readability** for:
 
-Facebook open sourced Thrift in 2007 and donated it to the Apache Software Foundation, where it continued to be developed independently of Facebook's own internal fork. The core idea (a language-neutral interface definition, generated stubs, and an efficient binary protocol) later became the standard shape of the entire cross-language RPC category, most visibly in Google's gRPC, which combined a similar IDL-and-codegen approach with HTTP/2. Thrift's early bet, that services at scale would routinely be written in different languages and that interface generation was the only sane way to keep them talking to each other reliably, turned out to be exactly right.
+- **smaller payloads**,
+- **faster** serialization and deserialization.
 
-## Operational gotchas of a polyglot RPC stack
+Both mattered directly at Facebook's request volume. The cost of encoding and moving data across the network was a real, measurable expense, multiplied across an enormous number of internal calls.
 
-Thrift solved Facebook's mix of C++, Java, Python, and PHP talking without ad-hoc JSON. The failure mode today is two IDL ecosystems, Thrift and proto, plus hand-rolled REST, so you paid the polyglot tax three times. Mid-size steal: one IDL, generated stubs, and a ban on editing generated code. gRPC is fine; the lesson is the contract, not the Facebook logo.
+**Protocol and transport were separate.** Thrift also **separated the wire protocol from the transport layer**.
 
-Operational gotcha: backwards compatibility of structs. Adding a required field, reusing field ids, or changing a type in place breaks old binaries that stay on hosts for weeks. Steal additive optional fields and a compatibility test in CI that deserializes golden payloads from the last two versions. Timeouts and connection pooling differ per language binding; Python clients will behave unlike C++ clients under the same IDL, so load tests must include each caller. Another trap is using RPC for what should be a message bus: fan-out to twenty Thrift services in a user request creates a latency lottery. Thrift does not include a distributed trace by default; without one you cannot see which downstream ate the budget. Mid-size teams should standardize deadlines, error codes, and auth on the first RPC framework they pick. Replacing Thrift later is a multi-year tax Facebook could absorb. You should pick once, then be boring.
+The same generated interface code could run over **different transports** (sockets, framed buffers), depending on what each service needed, **without** regenerating client code.
 
-## What you can borrow
+## An idea that later defined a whole category
 
-- Define a service's interface once, in a language-neutral schema, and generate client and server bindings from it: hand-maintaining parallel clients in multiple languages is a maintenance cost that grows with every new language and every interface change.
-- A binary wire protocol trades debuggability for real gains in payload size and (de)serialization speed; that trade is worth making once RPC volume is high enough for the difference to show up in your infrastructure bill.
-- Separating the interface definition, the wire protocol, and the transport layer lets you change one without forced changes to the others. A form of decoupling that pays off as a system's transport needs diversify.
-- Betting on multi-language interoperability early, even before it's your biggest pain point, tends to be cheaper than retrofitting it after dozens of services and language choices have already calcified.
+Facebook **open-sourced** Thrift in 2007, and donated it to the **Apache Software Foundation**, where it continued to develop independently of Facebook's own internal fork.
+
+The core idea later became the **standard shape** of the whole cross-language RPC category:
+
+- a **language-neutral interface definition**,
+- **generated stubs**,
+- an **efficient binary protocol**.
+
+The most visible example is Google's **gRPC**, which combined a similar IDL-and-codegen approach with HTTP/2.
+
+Thrift's early bet turned out to be exactly right: services at scale would routinely be written in **different languages**, and **generating interfaces** was the only sane way to keep them talking reliably.
+
+## How polyglot RPC stacks go wrong
+
+Thrift solved Facebook's mix of C++, Java, Python and PHP talking to each other, **without ad hoc JSON**.
+
+**Paying the polyglot tax three times.** The failure today is ending up with **two IDL ecosystems** (Thrift **and** protobuf), **plus** hand-rolled REST. You've paid the polyglot tax three times.
+
+A mid-size version:
+
+- **one** IDL,
+- **generated** stubs,
+- a **ban** on editing generated code.
+
+gRPC is fine. The lesson is the **contract**, not the Facebook logo.
+
+**Breaking struct compatibility.** Backwards compatibility of structs breaks in predictable ways:
+
+- adding a **required** field,
+- **reusing** field IDs,
+- **changing a type** in place.
+
+Each of these breaks old binaries, which **stay on hosts for weeks**.
+
+Borrow **additive, optional** fields, and a **compatibility test** in CI that deserializes **golden payloads** from the last two versions.
+
+**Bindings that behave differently.** **Timeouts and connection pooling differ by language binding.** Python clients will behave unlike C++ clients under the same IDL, so **load tests must include every caller**.
+
+**RPC used as a message bus.** Fanning out to twenty Thrift services within one user request creates a **latency lottery**.
+
+**No tracing by default.** Thrift doesn't include **distributed tracing** by default. Without it, you can't see which downstream service ate the latency budget.
+
+**Pick once, and standardize.** Mid-size teams should standardize **deadlines**, **error codes** and **authentication** on the **first** RPC framework they pick.
+
+Replacing Thrift later is a multi-year tax Facebook could absorb. You should **pick once, then be boring**.
+
+## What to take away
+
+- Define each service's interface once, in a language-neutral schema, and generate client and server bindings from it. Hand-maintaining parallel clients in several languages costs more with every new language and every interface change.
+- A binary wire protocol trades debuggability for real gains in payload size and serialization speed. Worth it once RPC volume is high enough for the difference to show up in your infrastructure bill.
+- Separating the interface definition, the wire protocol and the transport lets you change one without forcing changes to the others. That decoupling pays off as transport needs diversify.
+- Betting on multi-language interoperability early, even before it's your biggest pain, tends to be cheaper than retrofitting it after dozens of services and language choices have set in.

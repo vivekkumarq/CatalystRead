@@ -17,29 +17,90 @@ sources:
     url: "https://research.facebook.com"
 ---
 
-When something breaks in production, the value of an analytics query is almost entirely about how fast you get an answer. An engineer debugging a live incident doesn't want a beautifully optimized query that returns in twenty minutes against a data warehouse tuned for overnight reporting jobs, by the time that query finishes, the incident may already be over, or worse, still ongoing and still unexplained. Facebook's existing data infrastructure, built around systems like its Hive-based warehouse, was optimized for exactly the opposite trade-off: high throughput and efficient storage over very large historical datasets, at the cost of query latency measured in minutes rather than seconds.
+When something breaks in production, the value of an analytics query is almost entirely about **how fast you get an answer**.
 
-## Optimizing for time-to-answer over storage efficiency
+An engineer debugging a live incident doesn't want a beautifully optimized query that returns in **twenty minutes**, against a warehouse tuned for overnight reports.
 
-Facebook's response was Scuba, an analytics system built around a deliberately unusual trade-off for a data system at this scale: keep data in memory, distributed across many machines, and accept that this is a far more expensive way to store data than writing it to disk, in exchange for sub-second query responses over recent data. Scuba's tables are structured as flat, wide rows (closer to a single denormalized event log than a normalized relational schema) which avoids the cost of joins at query time and lets Scuba scan and aggregate data quickly across a cluster of machines holding shards of that in-memory data.
+By the time that query finishes, the incident may already be over. Or worse, still going, and still unexplained.
 
-## Trading precision for speed when it doesn't matter
+Facebook's existing data infrastructure (built around systems like its Hive-based warehouse) was optimized for exactly the **opposite** trade-off:
 
-Because Scuba's primary use case is interactive debugging rather than financial-grade reporting, it leans into approximate answers where exactness isn't worth the latency cost: aggregations can sample data rather than scan every row when a query touches a very large volume, trading a small amount of statistical accuracy for a query that returns in a second instead of tens of seconds. For an engineer trying to figure out whether error rates spiked in one data center starting at a specific minute, a sampled answer that's accurate to within a reasonable margin is far more useful than an exact answer that arrives too late to matter for the incident at hand.
+- **high throughput**, and **efficient storage**, over very large historical datasets,
+- at the cost of query latency measured in **minutes**, not seconds.
+
+## Optimizing for time-to-answer, not storage efficiency
+
+Facebook's response was **Scuba**: an analytics system built around a deliberately unusual trade-off for this scale.
+
+- **Keep data in memory**, spread across many machines.
+- **Accept** that this is a far more expensive way to store data than writing it to disk.
+- In exchange, get **sub-second** query responses over **recent** data.
+
+**Scuba's tables are flat, wide rows**: closer to one denormalized event log than a normalized relational schema.
+
+That **avoids joins** at query time, and lets Scuba scan and aggregate data quickly across a cluster of machines, each holding shards of the in-memory data.
+
+## Trading precision for speed, when it doesn't matter
+
+Scuba's main use is **interactive debugging**, not financial-grade reporting. So it leans into **approximate** answers where exactness isn't worth the latency.
+
+When a query touches a very large volume of data, aggregations can **sample** rows instead of scanning every one. That trades a small amount of statistical accuracy for a query that returns in **one second instead of tens of seconds**.
+
+For an engineer asking "did error rates spike in one data centre, starting at this exact minute?", a sampled answer accurate within a reasonable margin is **far more useful** than an exact answer that arrives too late to matter.
 
 ## Built for exploration, not fixed dashboards
 
-Scuba's query interface was designed around ad hoc, exploratory analysis rather than a fixed set of predefined dashboards: an engineer could pivot a query along a different dimension, add a filter, or drill into a specific subset of events, and get a new answer back in about the same sub-second time, encouraging the kind of rapid, iterative "what if I slice it this way instead" investigation that fixed dashboards don't support well. That interactivity turned out to matter as much as raw query speed. A fast query tool that only answers pre-built questions doesn't help much when you don't yet know which question you need to ask.
+Scuba's query interface was designed for **ad hoc, exploratory** analysis, not a fixed set of predefined dashboards.
 
-## What a mid-size team can steal from Scuba
+An engineer could:
 
-Scuba traded durability and perfect accuracy for "slice this production event stream now." That is the right tool during an incident and the wrong tool as a warehouse. Mid-size steal: a high-cardinality, in-memory or local-SSD table of recent logs with seconds of delay, aggressive downsampling, and a culture that forbids using it for quarterly metrics. ClickHouse with a short TTL, or even a fat Elasticsearch hot tier, can play the role if you accept lossy retention.
+- **pivot** a query along a different dimension,
+- **add a filter**,
+- **drill into** a specific subset of events,
 
-The concrete failure mode is success. Engineers love the speed, start building product dashboards on Scuba, then a restart or a dropped host loses the only copy of a number leadership believed. Another gotcha is cardinality explosion: a group-by on user id in a busy binary fills RAM and the cluster falls over during the incident you were debugging. Steal allowlists for group-by keys and a row budget per query. Sampling that is not region-aware lies about outages that are local. Clock skew across collectors makes "last five minutes" disagree between tables. Put a watermark on ingest. You do not need Facebook's custom engine to get the operational idea: debug on a lossy, fast store; decide on a durable one. Connecting the two with the same event names is the unglamorous work that makes both trustworthy.
+and get a new answer back in about the same sub-second time.
 
-## What you can borrow
+That encourages rapid, iterative "what if I slice it this way instead?" investigation, which fixed dashboards don't support well.
 
-- When the value of a query depends heavily on how fast it returns (debugging, incident response), it's worth deliberately trading storage cost or precision for latency rather than optimizing for the storage-efficient default.
-- Denormalized, flat data layouts avoid expensive joins at query time, at the cost of storing more redundant data. A trade worth making specifically for your fastest, most latency-sensitive query paths.
-- Approximate, sampled results are often good enough for exploratory and debugging use cases; reserve exact computation for the reporting paths that actually require it.
-- Tooling that supports open-ended, iterative exploration (repivoting, refiltering, drilling down) is more valuable during an incident than a fixed set of predefined dashboards, because you often don't know the right question until you've already started asking others.
+**Interactivity mattered as much as raw speed.** A fast query tool that only answers pre-built questions doesn't help much, when you don't yet know **which question** you need to ask.
+
+## What a mid-size team can borrow
+
+Scuba traded **durability** and **perfect accuracy** for "slice this production event stream, right now".
+
+That's the right tool **during an incident**, and the wrong tool **as a warehouse**.
+
+A mid-size version:
+
+- a high-cardinality table of **recent** logs, in memory or on local SSD,
+- a delay of **seconds**,
+- **aggressive downsampling**,
+- a culture that **forbids** using it for quarterly metrics.
+
+**ClickHouse with a short TTL**, or even a fat Elasticsearch hot tier, can play this role, if you accept lossy retention.
+
+## How it goes wrong
+
+**Success.** Engineers love the speed, and start building **product dashboards** on the debugging store. Then a restart, or a lost host, destroys the **only copy** of a number leadership believed in.
+
+**Cardinality explosion.** A group-by on **user ID** in a busy binary fills the RAM, and the cluster falls over **during the very incident** you were debugging.
+
+Borrow **allowlists** for group-by keys, and a **row budget** per query.
+
+**Sampling that hides regional outages.** Sampling that isn't **region-aware** lies about outages that are **local**.
+
+**Clock skew.** Clock skew across collectors makes "the last five minutes" mean different things in different tables. Put a **watermark** on ingestion.
+
+You don't need Facebook's custom engine to get the operational idea:
+
+- **Debug** on a lossy, fast store.
+- **Decide** on a durable one.
+
+Connecting the two **with the same event names** is the unglamorous work that makes both trustworthy.
+
+## What to take away
+
+- When a query's value depends heavily on how fast it returns (debugging, incident response), it's worth deliberately trading storage cost or precision for latency, instead of optimizing for the storage-efficient default.
+- Denormalized, flat data layouts avoid expensive joins at query time, at the cost of storing more redundant data. A trade worth making for your fastest, most latency-sensitive query paths.
+- Approximate, sampled results are often good enough for exploration and debugging. Save exact computation for the reporting paths that truly need it.
+- Tools that support open-ended, iterative exploration (re-pivoting, re-filtering, drilling down) are more valuable during an incident than fixed dashboards, because you often don't know the right question until you've started asking others.
