@@ -12,11 +12,21 @@ tags:
   - Migration
 ---
 
-Full rewrites of legacy systems have a well-earned reputation for failure, and the pattern behind most of the failures is depressingly consistent: the team spends a year building a replacement in isolation while the legacy system keeps evolving underneath them, the rewrite's scope keeps growing to match, the cutover date keeps slipping, and eventually the project gets cancelled with nothing shipped, or it ships and breaks in ways nobody anticipated because the old system's real behavior was never fully understood in the first place. The strangler fig pattern, named after the vine that grows around a host tree and gradually replaces it, exists specifically to avoid that failure mode.
+Full rewrites of legacy systems have a well-earned reputation for failing, and the story is depressingly consistent:
 
-## Route, don't rewrite, first
+1. The team spends a year building a replacement on the side.
+2. Meanwhile, the legacy system keeps changing underneath them.
+3. The rewrite's scope keeps growing to keep up.
+4. The cutover date keeps slipping.
+5. Eventually the project is cancelled with nothing shipped. Or it ships, and breaks in unexpected ways, because nobody ever fully understood how the old system really behaved.
 
-The pattern starts by putting a routing layer (a proxy, an API gateway, or a facade) in front of the legacy system, with every request initially passing through to the old system unchanged. Nothing about the legacy system's behavior changes on day one; the routing layer is pure infrastructure at this point, and its only job is to make it possible to redirect individual pieces of functionality later without anyone downstream noticing the difference.
+The **strangler fig pattern** exists to avoid exactly that. It's named after a vine that grows around a host tree and gradually replaces it.
+
+## Route first, rewrite later
+
+Start by putting a **routing layer** in front of the legacy system. That could be a proxy, an API gateway or a facade. At first, every request just passes straight through to the old system, unchanged.
+
+Nothing about the legacy system's behaviour changes on day one. The routing layer is pure infrastructure. Its only job is to make it possible, later, to redirect individual pieces of functionality without anyone downstream noticing.
 
 ```
 Before:  Client → Legacy System
@@ -28,30 +38,51 @@ Step N:  Client → Router → New Service (orders)
                         → Legacy System (everything else)
 ```
 
-Once that layer exists, you migrate one capability at a time: pick a well-bounded piece of functionality, build its replacement, and switch the router to send that specific traffic to the new implementation while everything else continues to flow to the legacy system exactly as before.
+Once the router exists, you migrate **one capability at a time**:
 
-## Why incremental beats big-bang
+1. Pick a well-bounded piece of functionality.
+2. Build its replacement.
+3. Switch the router to send just that traffic to the new version.
 
-Each migrated piece is independently testable, independently deployable, and independently reversible: if the new implementation of one capability has a problem, the router switches back to the legacy path for just that capability, without touching anything else that's already been migrated or anything still pending. This bounds the blast radius of any single migration step to a size a team can actually reason about, verify, and roll back with confidence.
+Everything else keeps flowing to the legacy system exactly as before.
 
-It also produces continuous value instead of a single payoff at the end of a long project. A big-bang rewrite delivers nothing until it delivers everything; a strangler fig migration delivers a working, in-production improvement with each piece that's cut over, which matters enormously for sustaining organizational patience and funding over a migration that might otherwise take a year or more.
+## Why small steps beat one big bang
 
-## Where teams get this wrong
+**Each piece is independent.** It can be tested, deployed and reversed on its own. If the new version of one capability has a problem, the router switches just that capability back to the legacy path, without touching anything already migrated or still waiting. That keeps the blast radius of each step small enough for a team to understand, check and roll back with confidence.
 
-Choosing the wrong first slice is the most common early mistake. Starting with the most tangled, highest-risk piece of the legacy system, because it's the one causing the most pain, sounds appealing but tends to produce the same drawn-out, high-stakes project the pattern was meant to avoid. Starting with a smaller, well-understood, lower-risk capability first builds confidence in the routing infrastructure and the team's process before the hardest piece gets tackled with lessons already learned.
+**You deliver value continuously.** A big-bang rewrite delivers nothing until it delivers everything. A strangler fig migration ships a working improvement into production with every piece you cut over. That matters enormously for keeping the organization patient, and funding it, through a migration that might take a year or more.
 
-The router itself needs real investment, not a quick shim thrown together to unblock the first migration. It has to handle partial failures gracefully, support gradual traffic shifting rather than an all-or-nothing switch, and provide enough observability to detect when the new implementation is behaving differently from the old one before that difference reaches every user. Treating the router as throwaway infrastructure undermines the entire premise of being able to migrate safely and incrementally.
+## Where teams get it wrong
+
+**Picking the wrong first slice.** It's tempting to start with the most tangled, risky part of the legacy system, because it causes the most pain. That tends to recreate the long, high-stakes project the pattern was meant to avoid.
+
+Start instead with a smaller, well-understood, lower-risk capability. That builds confidence in the router and in your process, so you tackle the hardest piece later, with lessons already learned.
+
+**Treating the router as throwaway.** It needs real investment, not a quick hack to unblock the first migration. It has to:
+
+- handle partial failures gracefully,
+- shift traffic gradually, not all at once,
+- give enough visibility to spot the new version behaving differently from the old one, before that difference reaches every user.
+
+Treat the router as disposable, and you undermine the whole idea of migrating safely, step by step.
 
 ## Knowing when it's done
 
-The pattern's name implies an ending: the legacy system, gradually stripped of functionality as pieces are strangled away, eventually has nothing left to do. In practice, teams should set an explicit target for what "done" means and treat any remaining sliver of legacy functionality as a deliberate, documented decision rather than an indefinitely deferred cleanup: otherwise a genuinely well-run incremental migration can stall out in a permanent partial state that carries the maintenance cost of two systems instead of the benefit of either.
+The pattern's name implies an ending: the legacy system, gradually stripped of its work, eventually has nothing left to do.
 
-## A worked failure mode
+In practice, set an explicit target for what "done" means. If a sliver of legacy functionality remains, make keeping it a deliberate, documented decision, not cleanup that's postponed forever. Otherwise even a well-run migration can stall in a permanent half-finished state, carrying the maintenance cost of *two* systems instead of the benefit of either.
 
-A strangler proxy is added and never routes more than 2% of traffic; both systems grow. Dual writes diverge; a customer sees old balances. There is no kill date for the legacy path. The failure is a pattern without a strangulation metric. Route by a clear dimension, compare outputs, and delete the old path.
+## A real way this goes wrong
 
-## When this is the wrong tool
+- A strangler proxy is added, but never routes more than 2% of traffic. Both systems keep growing.
+- The app writes to both the old and new systems, and the two drift apart. A customer sees an old balance.
+- There's no kill date for the legacy path.
 
-Strangler is the wrong tool for a 2,000-line app you could rewrite in a week. Big-bang is the wrong tool for a core ledger, but strangler is also wrong if you cannot proxy. Use it when you can intercept and incrementally replace.
+The root mistake is using the pattern without measuring the strangling. Route by a clear dimension (for example, by feature or customer group), compare the outputs of old and new, and actually delete the old path.
 
-A worked anti-pattern: the team ships the architecture, then staffs it like a toy. "The Strangler Fig Pattern for Legacy Replacement" needs boring operations: backups, timeouts, ownership, and a budget for the tax the idea always charges (compaction, replay, dual writes, extra latency, extra types). Unstaffed taxes come due at 2am. Put the tax in the design doc's cost section. If leadership wants the benefit without the tax, the honest answer is a smaller idea, not a heroic on-call rotation.
+## When it's the wrong tool
+
+- For a 2,000-line app, just rewrite it. A week is fine.
+- A big-bang rewrite is wrong for a core ledger. But the strangler pattern is also wrong if you can't put a proxy in front of the system.
+
+Use it when you can intercept traffic and replace the system piece by piece. And budget for the boring costs it brings (running two systems at once, extra latency, keeping data in sync) up front, in the design doc.

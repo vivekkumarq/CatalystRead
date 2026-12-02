@@ -12,59 +12,89 @@ tags:
   - Team Culture
 ---
 
-"Technical debt" gets used for two different things that need opposite responses: debt taken on knowingly to hit a deadline, with a plan to repay it, and debt that accumulated because nobody was watching. Treating both the same way (as an ever-growing backlog item nobody prioritizes) is why most technical debt never gets paid down; it's also why teams that do manage it well track the two separately from the start.
+"Technical debt" is used for two different things, and they need opposite responses:
 
-## Debt Has an Interest Rate
+- debt taken on **on purpose** to hit a deadline, with a plan to pay it back, and
+- debt that piled up because **nobody was watching**.
 
-The metaphor is more useful if you take the finance analogy seriously instead of just borrowing the word. Some debt is low-interest: a slightly awkward module boundary that's mildly annoying to work in but isn't actively slowing anything down. Some is high-interest: a shared utility function with no tests that three teams now depend on, where every change to it risks breaking something invisible until it ships. The high-interest debt is the kind that compounds (it makes *future* work slower, not just this one piece of code uglier) and it's the kind worth prioritizing even when nothing is currently on fire.
+Treating both the same way, as one ever-growing backlog item nobody prioritizes, is why most technical debt never gets paid down. Teams that manage it well track the two separately from the start.
+
+## Debt has an interest rate
+
+The metaphor works better if you take the finance part seriously.
+
+- **Low-interest debt:** a slightly awkward module boundary. Mildly annoying to work in, but not slowing anything down.
+- **High-interest debt:** a shared utility function with no tests that three teams now depend on. Every change to it risks breaking something invisible until it ships.
+
+High-interest debt **compounds**. It makes *future* work slower, not just this one piece of code uglier. That's the debt worth prioritizing, even when nothing is on fire.
 
 ```text
 Low interest:  awkward but stable — pay down opportunistically
 High interest: actively slowing every change nearby — schedule deliberately
 ```
 
-## Make It Visible, Not Just Known
+## Make it visible, not just known
 
-Debt that lives only in engineers' heads competes for prioritization against features that have tickets, stakeholders, and deadlines, and loses, every time, because it's invisible to whoever is setting priorities. The fix is mechanical: debt gets a ticket like anything else, with a concrete description of the cost it's currently imposing ("this migration script has no rollback, last incident took 6 hours to recover from because of it") rather than a vague "clean this up". A cost statement is arguable and prioritizable in a way "this is messy" never is.
+Debt that lives only in engineers' heads competes with features that have tickets, stakeholders and deadlines, and it loses every time, because whoever sets priorities can't see it.
 
-## Budget for It Instead of Fighting for It
+The fix is mechanical. Debt gets a ticket like anything else, with a concrete statement of what it's costing right now. For example: "This migration script has no rollback. The last incident took 6 hours to recover from because of it." Not just "clean this up".
 
-Teams that keep debt under control tend to share one mechanism: a standing allocation, not a one-off negotiation every sprint. Common versions:
+A cost can be argued about and prioritized. "This is messy" can't.
 
-- A fixed percentage of each sprint (10-20% is a common range) reserved for debt work, defended the same way an SLA is defended.
-- A "boy scout rule" norm (every PR touching a file leaves it slightly better than it found it) for the low-interest debt that doesn't deserve its own ticket.
-- A recurring dedicated week or sprint, for debt too large to fit inside the boy-scout model but not urgent enough to interrupt a roadmap.
+## Budget for it instead of fighting for it
 
-Whichever mechanism, the point is the same: debt paydown stops being a negotiation that happens from scratch every planning cycle, which is the negotiation debt reliably loses against a shipping deadline with a name attached to it.
+Teams that keep debt under control usually share one thing: a **standing allocation**, not a fresh negotiation every sprint. Common versions:
 
-## Say No to the Debt You Can't Afford
+- **A fixed share of each sprint**, often 10 to 20%, reserved for debt work and defended like an SLA.
+- **The "boy scout rule":** every PR that touches a file leaves it a little better than it found it. This handles low-interest debt that doesn't deserve its own ticket.
+- **A regular dedicated week or sprint**, for debt too big for the boy scout approach but not urgent enough to interrupt the roadmap.
 
-The other half of "deliberate" is refusing debt at the point it's taken on, not just repaying it later. A genuine conversation at the time a shortcut is proposed: what does skipping this cost us, when do we plan to pay it back, and who owns making sure that happens. Debt taken on with an explicit repayment plan and an owner gets repaid at meaningfully higher rates than debt that accumulates silently, because it was never a *decision*. A decision can be tracked; an accident can't.
+Whichever you choose, the point is the same. Paying down debt stops being a negotiation that starts from zero every planning cycle, because that's a negotiation debt always loses against a shipping deadline with someone's name attached.
+
+## Say no to debt you can't afford
+
+The other half of "deliberate" is refusing debt at the moment it's taken on, not just paying it back later.
+
+When someone proposes a shortcut, have a real conversation:
+
+- What does skipping this cost us?
+- When do we plan to pay it back?
+- Who owns making sure that happens?
+
+Debt taken on with an explicit repayment plan and an owner gets paid back far more often than debt that piles up silently. That's because it was a *decision*, and a decision can be tracked. An accident can't.
 
 The teams that manage debt well aren't the ones with less of it. They're the ones who can tell you, for any piece of debt in the system, why it's there, what it costs, and when it's scheduled to go away.
 
-## A worked example
+## A practical approach
 
-A debt register: item, trigger (why now), cost of delay, proposed slice. You pay debt when it blocks a feature, not as a 3-month rewrite. Characterization tests before a risky cleanup. Budget: 15% of a sprint named, with a demo of risk reduced.
+- Keep a **debt register**: the item, the trigger (why now), the cost of delay and a proposed small slice of work.
+- Pay down debt when it blocks a feature, not as a three-month rewrite.
+- Write characterization tests before a risky cleanup.
+- Name a budget, for example 15% of a sprint, and demo the risk you reduced.
+- Sometimes the best payment is deletion. Remove a dead feature flag instead of "refactoring" around it.
 
-You delete a dead feature flag instead of "refactoring" around it.
+## Common mistakes
 
-## Failure modes
+- Endless rewrites.
+- A list of 400 items nobody reads.
+- Calling every minor inconvenience "debt".
+- Never actually scheduling the payment.
+- Confusing product debt (building the wrong feature) with technical debt.
+- Gold-plating.
+- Using debt as an excuse to skip tests.
+- A "debt sprint" that rewrites a module nobody asked to change, while the real debt is a missing backup.
+- Never measuring the interest, like incidents or slower lead time.
 
-Endless rewrites. Tracking 400 items nobody reads. Calling every inconvenience debt. Never scheduling the payment. Confusing product debt (wrong feature) with technical debt. Gold-plating.
+The root mistake is treating debt as a feeling. List what it costs, set a time limit, and stop when the metric improves.
 
-Using debt as an excuse to skip tests.
+## When a debt programme is the wrong tool
 
-## When this is the wrong tool
+- If the product is dying, don't pay down its debt.
+- A greenfield rewrite is usually the wrong way to pay.
+- A "debt sprint" with no visible reduction in risk is wasted.
+- Counting TODO comments is the wrong KPI.
+- If the real problem is understaffing or unclear ownership, a rewrite won't help.
+- Skip "architecture astronomy": grand designs with no concrete payoff.
+- Don't rewrite something you could simply delete.
 
-If the product is dying, do not pay debt. A greenfield rewrite is usually the wrong payment. Do not create a "debt sprint" with no user-visible risk reduction. Metrics like "TODO count" are the wrong KPI. When the issue is staffing or unclear ownership, a rewrite will not help. Skip architecture astronomy.
-
-## A worked failure mode
-
-A "debt sprint" rewrites a module nobody asked to change while the actual debt is a missing backup. Interest is not measured (incidents, lead time). The failure is debt as vibes. List the interest, time-box, and stop when the metric moves.
-
-A debt program is the wrong tool if the issue is understaffing. Do not rewrite instead of deleting. Pay down debt that burns you; leave scars that do not.
-
-Treat the counterexample as part of the spec. Someone will apply "Managing Technical Debt Deliberately" to a problem that only looks similar at the noun level: same words, different constraints. Require a one-page fit check: scale, consistency, failure domains, and who is on call. If two of those are guesses, run a spike, not a rewrite. The expensive bugs are not the ones in the happy-path tutorial; they are the ones where the tutorial's silent assumptions were load-bearing.
-
-A worked anti-pattern: the team ships the architecture, then staffs it like a toy. "Managing Technical Debt Deliberately" needs boring operations: backups, timeouts, ownership, and a budget for the tax the idea always charges (compaction, replay, dual writes, extra latency, extra types). Unstaffed taxes come due at 2am. Put the tax in the design doc's cost section. If leadership wants the benefit without the tax, the honest answer is a smaller idea, not a heroic on-call rotation.
+Pay down the debt that's actually burning you, and leave the scars that don't. If a situation only *looks* like the textbook case, check the real constraints first, and run a small spike before committing to a big rewrite.

@@ -12,36 +12,69 @@ tags:
   - Reliability
 ---
 
-Most teams have a postmortem template. Far fewer teams have a postmortem process that reliably changes what happens next time. The gap between the two isn't about the document format. It's about whether the process actually surfaces the real systemic cause and whether the organization follows through on what it finds.
+Most teams have a postmortem template. Far fewer have a postmortem process that reliably changes what happens next time.
 
-## Blameless means analyzing the system, not the person
+The gap isn't the document format. It's whether the process finds the real cause in the system, and whether the organization follows through on what it finds.
 
-"Blameless" gets misread as "nobody feels bad," but the actual point is analytical, not emotional: an individual's mistake is almost never a sufficient explanation for an incident, because if a single engineer's single action could take down production, the system had already accepted that risk long before that engineer showed up. The postmortem's job is to find out why the system allowed that action to have that consequence: why there was no review catching it, no automated check preventing it, no rollback fast enough to limit the blast radius.
+## Blameless means analysing the system, not the person
 
-This isn't about avoiding accountability. It's about locating accountability at the level where a fix is actually possible. "The engineer should have been more careful" isn't actionable: carefulness doesn't scale as a mitigation. "The deploy pipeline allowed an unreviewed config change to reach production" is actionable, because you can build a control for that.
+People often read "blameless" as "nobody should feel bad". The real point is analytical, not emotional.
 
-## Getting to the real cause, not the first plausible one
+One person's mistake is almost never a full explanation for an incident. If a single engineer's single action could take down production, the system had already accepted that risk long before they showed up. The postmortem's job is to find out why the system let that action have that effect:
 
-The instinct in a postmortem is to stop at the first explanation that sounds sufficient ("a bad config was deployed") and move on to writing action items. That's usually only the proximate cause. Asking "why was that possible" repeatedly, five times as a rule of thumb, usually surfaces a chain: the config was deployed without review because the change looked trivial, it looked trivial because the tooling doesn't distinguish trivial from high-risk changes, and the tooling doesn't distinguish them because nobody built that classification when the pipeline was first set up. The fix that comes out of the fifth "why" prevents an entire category of future incidents; the fix that comes out of the first one prevents only this exact repeat.
+- Why was there no review to catch it?
+- Why was there no automated check to prevent it?
+- Why was there no rollback fast enough to limit the damage?
 
-Timeline reconstruction matters more than most teams invest in it. A precise, minute-by-minute account of what was observed, what was assumed, and what action was taken at each point reveals where the response itself lost time (a slow alert, a confusing dashboard, an unclear escalation path) which is often as fixable as the original trigger and just as likely to matter in the next incident.
+This isn't about dodging accountability. It's about putting accountability where a fix is actually possible.
 
-## Action items need owners, deadlines, and follow-through
+- "The engineer should have been more careful" isn't actionable. Carefulness doesn't scale as a safeguard.
+- "The deploy pipeline let an unreviewed config change reach production" *is* actionable, because you can build a control for it.
 
-A postmortem that ends with a list of action items and no tracking is a postmortem that produced a document, not a change. Every action item needs a named owner and a real deadline, entered into the same system the team already uses to track other committed work. A separate "postmortem action items" backlog that nobody looks at is where good intentions go to expire quietly.
+## Find the real cause, not the first plausible one
 
-Track completion rate across postmortems as its own metric. A team that closes 90% of its action items is building a system that gets measurably safer over time. A team that closes 20% is running the same postmortem for the same category of incident repeatedly, just with different dates on the document.
+In a postmortem, the instinct is to stop at the first explanation that sounds good enough ("a bad config was deployed") and move on to action items. That's usually just the **immediate** cause.
 
-## Making the practice sustainable
+Keep asking "why was that possible?", about five times as a rule of thumb. You'll usually find a chain:
 
-Postmortems for genuinely minor incidents, run with the same ceremony as a major outage, burn goodwill fast and teach people to dread the process. Calibrate the depth of review to the severity and novelty of the incident. A well-understood failure mode that's already been fixed once doesn't need the same five-whys treatment as something the team has never seen before. And share postmortems broadly, not just within the team that owned the incident; the most valuable ones are read by people on entirely different teams who realize they have the exact same latent risk in their own system, and fix it before it becomes their incident.
+1. The config was deployed without review, because the change looked trivial.
+2. It looked trivial because the tooling doesn't tell trivial changes apart from risky ones.
+3. The tooling can't tell them apart because nobody built that classification when the pipeline was set up.
 
-## A worked failure mode
+The fix from the *fifth* "why" prevents a whole category of future incidents. The fix from the first one only prevents this exact repeat.
 
-A postmortem is blameless in tone and empty in action items. "Be more careful" is assigned to everyone. The same incident repeats. Another doc blames a named intern in a private channel. The failure is no mechanism. Actions have owners, due dates, and a review; contributing factors are systemic.
+**Rebuild the timeline carefully.** Most teams under-invest here. A precise, minute-by-minute account of what was seen, what was assumed and what was done at each point shows where the *response* lost time: a slow alert, a confusing dashboard, an unclear escalation path. Those are often just as fixable as the original trigger, and just as likely to matter next time.
 
-## When this is the wrong tool
+## Action items need owners, deadlines and follow-through
 
-A full postmortem is the wrong tool for a trivial, well-understood flake you already fixed. Theater docs are worse than none. Do not skip them when customers were impacted. Write them when you need the org to change a condition.
+A postmortem that ends with a list of action items and no tracking has produced a document, not a change.
 
-A second, quieter failure is operational: the idea is copied from a talk into a path that has no rollback, no owner, and no metric that would show the invariant breaking. For "Blameless Postmortems That Actually Change Things", that usually means a Friday deploy with production as the first realistic test. Write down the user-visible symptom, the invariant, and the revert before you scale the pattern. If revert is a data rewrite, you do not have a revert. You have a project. Practice the failure in staging with production-sized data at least once, or you will practice it on customers.
+Every action item needs:
+
+- a named owner,
+- a real deadline,
+- a place in the same system the team already uses for committed work.
+
+A separate "postmortem actions" backlog that nobody looks at is where good intentions quietly expire.
+
+Track the **completion rate** across postmortems as its own metric. A team that closes 90% of its action items is building a system that gets measurably safer. A team that closes 20% is running the same postmortem for the same kind of incident again and again, just with different dates on the document.
+
+## Keep the practice sustainable
+
+- **Match the depth to the incident.** Running a minor incident with the same ceremony as a major outage burns goodwill fast, and teaches people to dread the process. A well-understood failure that's already been fixed once doesn't need the same five-whys treatment as something brand new.
+- **Share postmortems widely**, not just inside the team that owned the incident. The most valuable ones are read by people on completely different teams, who realise they have the same hidden risk in their own system, and fix it before it becomes *their* incident.
+
+## A real way this goes wrong
+
+- A postmortem is blameless in tone and empty of action items. "Be more careful" is assigned to everyone, and the same incident happens again.
+- Another postmortem quietly blames a named intern in a private channel.
+
+The root mistake is having no mechanism for change. Actions need owners, due dates and a review, and contributing factors should be about the system.
+
+## When a full postmortem is too much
+
+- A trivial, well-understood flaky test you've already fixed doesn't need one.
+- A box-ticking document is worse than none at all.
+- But never skip one when customers were affected.
+
+Write a postmortem when the organization needs to change something. And before rolling out a fix widely, write down the symptom users would see, the rule that must hold and how you'd undo the fix, then rehearse that failure in staging with realistic data.

@@ -11,17 +11,38 @@ tags:
   - Backend Engineering
 ---
 
-The hardest part of API versioning isn't choosing a scheme, it's accepting that once an API has external consumers, you've given up the ability to change it freely, and every future change has to route around that constraint instead of through it. Internal APIs where you control every caller can get away with looser discipline. Public or widely-consumed internal APIs cannot, and the policy you set up before the first breaking change is much cheaper than the one you're forced to improvise during an incident caused by a change that broke someone you didn't know was calling you.
+The hardest part of API versioning isn't choosing a scheme. It's accepting that once an API has outside users, you can no longer change it freely. Every future change has to go *around* that constraint, not through it.
 
-## What actually counts as breaking
+Internal APIs where you control every caller can be looser. Public APIs, or internal ones used by many teams, can't. A policy you set up before the first breaking change is much cheaper than one you're forced to make up during an incident, caused by breaking someone you didn't even know was calling you.
 
-Removing a field, renaming a field, changing a field's type, or tightening validation on an existing request are all breaking changes, even when they look like cleanup. Adding a new optional field or a new endpoint is generally safe, because well-behaved clients ignore fields they don't recognize. The trap is in the middle ground: changing an error response's shape, adding a new required field, or changing default behavior when a parameter is omitted. These look minor but silently break clients who depended on the old behavior, sometimes without either side noticing until much later.
+## What counts as a breaking change
 
-Write this distinction down explicitly as policy rather than relying on individual engineers to judge case by case, because "is this breaking" is exactly the kind of question where reasonable people disagree under deadline pressure, and a documented standard settles it before that pressure exists.
+These all break clients, even when they look like tidying up:
+
+- removing a field,
+- renaming a field,
+- changing a field's type,
+- making validation stricter on an existing request.
+
+These are generally safe, because well-behaved clients ignore fields they don't recognize:
+
+- adding a new optional field,
+- adding a new endpoint.
+
+The trap is the middle ground:
+
+- changing the shape of an error response,
+- adding a new *required* field,
+- changing the default behaviour when a parameter is left out.
+
+These look small, but they quietly break clients that relied on the old behaviour, sometimes without either side noticing until much later.
+
+Write this list down as policy. Don't leave each engineer to judge case by case. "Is this breaking?" is exactly the kind of question reasonable people disagree on under deadline pressure, and a written standard settles it before that pressure arrives.
 
 ## Versioning schemes and their trade-offs
 
-URL-based versioning (`/v1/orders`, `/v2/orders`) is the most visible and easiest for consumers to understand and route on, but it encourages entire endpoint duplication even for changes that only affect one field. Header-based versioning (`Accept: application/vnd.api+json; version=2`) keeps URLs stable and allows finer-grained negotiation, at the cost of being less discoverable. A developer browsing your API can't see the version just from the URL.
+- **In the URL** (`/v1/orders`, `/v2/orders`): the most visible, and the easiest for users to understand and route. But it encourages copying whole endpoints, even for a change to one field.
+- **In a header** (`Accept: application/vnd.api+json; version=2`): URLs stay stable, and you can negotiate versions more precisely. But it's less discoverable. Someone browsing your API can't see the version in the URL.
 
 ```
 GET /v2/orders/42
@@ -30,24 +51,47 @@ Accept: application/vnd.example.orders.v2+json
 Response includes X-API-Version header confirming what was served
 ```
 
-Whichever scheme you choose, the more important decision is granularity: versioning the whole API as a unit is simpler to reason about but forces clients to adopt unrelated changes to get the one they need, while versioning individual resources or endpoints is more flexible but harder to track and document consistently. Most teams are better served by whole-API versioning until the API is large enough that the coordination cost of a full version bump for one endpoint's change becomes the bigger problem.
+Whichever you pick, the bigger decision is **granularity**:
 
-## Deprecation as a communicated process, not an event
+- **Versioning the whole API as one unit** is simpler to reason about. But clients have to accept unrelated changes to get the one they need.
+- **Versioning individual resources or endpoints** is more flexible, but harder to track and document consistently.
 
-A deprecation policy needs a stated minimum support window (six months and twelve months are common defaults) announced before the clock starts, not discovered by consumers when a version stops working. Communicate through every channel you have: a deprecation header on responses from the old version (`Deprecation: true`, `Sunset: <date>`), documentation updates, and direct outreach to known high-traffic consumers if you have visibility into who they are.
+Most teams are better off versioning the whole API, until it's big enough that bumping the version for one endpoint's change becomes the bigger problem.
 
-Track actual usage of deprecated versions before removing them, not just the calendar date. A version scheduled for removal in a month that still carries meaningful traffic is a signal to extend the window and investigate who's stuck, not a signal to hold the deadline regardless. The teams that handle deprecation well treat the sunset date as a target that adapts to real usage data, and the ones that handle it badly treat it as an immovable line that gets enforced against consumers who had no idea it was coming.
+## Deprecation is a process you communicate, not an event
 
-## Designing for less painful changes later
+A deprecation policy needs a **minimum support window**, often six or twelve months. Announce it *before* the clock starts. Users shouldn't discover it when an old version stops working.
 
-A surprising amount of future versioning pain can be avoided at design time: including a version identifier in the response payload itself, using envelope structures that tolerate new fields gracefully, and avoiding brittle positional formats. None of this eliminates the need for a versioning policy, but it substantially widens the range of changes that don't require one.
+Tell people through every channel you have:
 
-## A worked failure mode
+- deprecation headers on responses from the old version (`Deprecation: true`, `Sunset: <date>`),
+- updated documentation,
+- direct contact with known high-traffic users, if you know who they are.
 
-`v2` is launched by breaking `v1` in the same week. Clients cannot pin. A header version is undocumented; mobile binaries in the wild die. Deprecation is a Slack message. The failure is versioning without overlap. Overlap versions, sunset dates, metrics on old versions, and a compatibility test harness.
+**Track real usage** of deprecated versions before removing them, not just the date. If a version scheduled for removal next month still gets meaningful traffic, extend the window and find out who's stuck. Don't hold the deadline regardless.
 
-## When this is the wrong tool
+Teams that handle deprecation well treat the sunset date as a target that adapts to real usage data. Teams that handle it badly treat it as a fixed line, enforced against users who had no idea it was coming.
 
-URL versions are the wrong tool for a private UI-only API you ship together. Do not version by mood. Additive change may beat a v2. Use a policy when third parties cannot ship in lockstep.
+## Design so future changes hurt less
 
-A second, quieter failure is operational: the idea is copied from a talk into a path that has no rollback, no owner, and no metric that would show the invariant breaking. For "API Versioning and Deprecation Policy", that usually means a Friday deploy with production as the first realistic test. Write down the user-visible symptom, the invariant, and the revert before you scale the pattern. If revert is a data rewrite, you do not have a revert. You have a project. Practice the failure in staging with production-sized data at least once, or you will practice it on customers.
+You can avoid a surprising amount of future versioning pain at design time:
+
+- include a version identifier in the response body itself,
+- use envelope structures that cope with new fields gracefully,
+- avoid fragile formats that depend on the position of fields.
+
+None of this removes the need for a versioning policy. But it greatly widens the range of changes that don't need one.
+
+## A real way this goes wrong
+
+`v2` launches, and `v1` breaks in the same week. Clients can't pin to the old version. A header-based version is undocumented, and mobile apps already installed on phones stop working. The deprecation notice was a Slack message.
+
+The root mistake is versioning without overlap. Run old and new versions side by side, publish sunset dates, track usage of old versions, and keep a compatibility test suite.
+
+## When you don't need this
+
+- A private API used only by a UI you ship together with it doesn't need URL versions.
+- Don't create versions on a whim.
+- An additive change may be better than a whole v2.
+
+Use a versioning policy when outside users can't update in lockstep with you. And try the change in staging, with realistic data, before customers find the problem for you.

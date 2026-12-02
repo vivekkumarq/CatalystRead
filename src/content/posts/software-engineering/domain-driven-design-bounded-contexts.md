@@ -20,27 +20,56 @@ sources:
     url: "https://www.informit.com/store/domain-driven-design-distilled-9780134434421"
 ---
 
-DORA/Accelerate is already on this site as delivery metrics. This article is **domain modeling**: Eric Evans' **bounded context**. A model (`Customer`, `Order`) is only valid inside a boundary where the **ubiquitous language** is consistent. Billing's Customer is a payment method and a tax id. Support's Customer is a ticket history. Forcing one table and one class is how you get a god object and a year of mapping bugs.
+This site already covers DORA and *Accelerate* as delivery metrics. This article is about **domain modelling**, and specifically Eric Evans' idea of a **bounded context**.
+
+A model, like `Customer` or `Order`, is only valid inside a boundary where everyone uses the words the same way. Evans calls that shared vocabulary the **ubiquitous language**.
+
+For example:
+
+- To **Billing**, a Customer is a payment method and a tax ID.
+- To **Support**, a Customer is a history of tickets.
+
+Same word, different meanings. Forcing both into one table and one class is how you get a "god object" and a year of mapping bugs.
 
 ## Draw the contexts before the microservices
 
-A bounded context is a **linguistic** boundary. It may become a service, a module, or a database schema. Start with a **context map**: upstream/downstream, customer/supplier, **anti-corruption layer** (ACL) when you must consume a messy legacy model without letting its terms infect yours. **Shared kernel** is a small shared library: keep it small or it becomes the monolith again. **Conformist**: you accept the upstream's model as-is.
+A bounded context is a **language** boundary. It might become a service, a module or a database schema.
+
+Start with a **context map**, which shows how contexts relate to each other:
+
+- **Upstream / downstream**: one context depends on another.
+- **Customer / supplier**: the downstream team's needs shape what the upstream team builds.
+- **Anti-corruption layer (ACL)**: a translation layer, for when you must use a messy legacy model without letting its terms leak into yours.
+- **Shared kernel**: a small library that both sides share. Keep it small, or it turns back into the monolith.
+- **Conformist**: you simply accept the upstream model as it is.
 
 ```text
 Sales  --ACL-->  Legacy ERP (upstream)
 Identity  --OHS (open host service)-->  several downstreams
 ```
 
-Events (`OrderPlaced`) are translations at the edge, not a promise that every context's Order is the same.
+Events like `OrderPlaced` are translations at the boundary. They don't promise that every context's idea of an Order is the same.
 
-## Tactical DDD is optional; the map is not
+## Tactical DDD is optional. The map isn't.
 
-Aggregates, value objects, and repositories help **inside** a context. Using them across a shared DB without a map is ceremony. If two teams cannot agree what "closed" means for a ticket, they are in two contexts (or they need a meeting to merge language). Merging contexts is allowed; it is a product decision.
+Aggregates, value objects and repositories help *inside* a context. Using them across a shared database without a context map is just ceremony.
 
-Microservices that share a database are usually one context pretending to be three. Microservices that chat in CRUD on each other's tables skipped the ACL.
+If two teams can't agree what "closed" means for a ticket, they're in two different contexts (or they need a meeting to agree on one language). Merging contexts is allowed. It's a product decision.
+
+Two warning signs:
+
+- **Microservices that share one database** are usually one context pretending to be three.
+- **Microservices that read and write each other's tables directly** skipped the anti-corruption layer.
 
 ## How to run a workshop
 
-Event storming or just a whiteboard of terms that collide. Highlight homonyms. Assign ownership. Don't boil the ocean into 40 contexts in a week; find the 3 that already cause pain.
+- Use **event storming**, or just a whiteboard listing terms that clash.
+- Highlight words that mean different things to different teams.
+- Assign an owner to each context.
+- Don't try to carve out 40 contexts in a week. Find the 3 that are already causing pain.
 
-Read Evans' bounded context chapter and Vernon's distilled mapping patterns. Then pick one overloaded noun in your codebase and split the types, even if the table stays shared for a quarter. The type split is the first honest map. A new Kubernetes service without a language split is a bounded **deployment**, not a bounded context.
+## Getting started
+
+Read Evans' chapter on bounded contexts, and Vaughn Vernon's distilled context-mapping patterns. Then pick one overloaded word in your codebase and split it into separate types, even if the table stays shared for another quarter.
+
+That type split is your first honest map. A new Kubernetes service without a split in language is a bounded **deployment**, not a bounded context.

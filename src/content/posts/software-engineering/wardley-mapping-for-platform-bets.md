@@ -19,11 +19,28 @@ sources:
     url: "https://learnwardleymapping.com/"
 ---
 
-A strategy deck that lists "AI" and "Kubernetes" as strengths is not a map. **Wardley Maps** place **user need** at the top, a **value chain** of components below (what depends on what), and an **evolution** axis from left to right: genesis → custom → product → commodity. Components move right over time. The point of a **platform bet** is to notice you are building a **custom** thing that the market already treats as **product or commodity**, or the reverse: treating a genesis advantage as if you could buy it.
+A strategy deck that lists "AI" and "Kubernetes" as strengths isn't a map.
+
+A **Wardley Map**, created by Simon Wardley, has three parts:
+
+- **User need** at the top.
+- A **value chain** of components below it, showing what depends on what.
+- An **evolution** axis running left to right: genesis (brand new), then custom-built, then product, then commodity.
+
+Components move to the right over time, as the market matures.
+
+The point of a **platform bet** is to notice when you're *custom-building* something the market already treats as a product or commodity. Or the reverse: treating a genuinely new advantage as if you could just buy it.
 
 ## How to draw one in an afternoon
 
-Anchor: who is the user (internal developer, end customer). Need: "ship a service with observability." Components: CI, clusters, golden images, secrets, the actual product code. Position CI: if GitHub Actions is fine, it is **product/commodity**. If you run a unique regulated pipeline, it may sit left: **and that is a cost**. Invisible components (power, AWS) sit near commodity.
+1. **Anchor on a user.** Who is it: an internal developer, or an end customer?
+2. **Name the need.** For example: "ship a service with observability".
+3. **List the components** that need depends on: CI, clusters, golden images, secrets and the actual product code.
+4. **Place each component on the evolution axis.**
+
+For example, if GitHub Actions does the job, your CI is **product or commodity**. If you run a unique, regulated pipeline, it may sit further left, and that's a **cost** you're carrying.
+
+Invisible components, like electricity or AWS itself, sit near commodity.
 
 ```text
 Need: Deploy service
@@ -33,16 +50,31 @@ Need: Deploy service
   Compute (commodity)
 ```
 
-Climatic patterns: everything evolves; inertia (old contracts, skills) slows you. Doctrine: use common components where they are commodity.
+Two ideas from Wardley help when reading a map:
 
-## Platform bets
+- **Climatic patterns** are things that happen whatever you do. Everything evolves, and inertia (old contracts, existing skills) slows you down.
+- **Doctrine** is good practice. For example: use standard components wherever they're already commodity.
 
-Build a paved road when many stream teams duplicate **custom** work. Do not build a private cloud that clones EC2 unless you have a reason that survives the map (air gap, cost at insane scale). Buy observability if it is product; build the **glue** to your domain if that glue is still custom.
+## Making platform bets
 
-Maps are wrong; they are **less wrong** than a SWOT. Redraw quarterly. Fight about position (is our feature store genesis or product?): that fight is the strategy conversation.
+- **Build a paved road** when many teams keep duplicating the same custom work.
+- **Don't build a private cloud** that clones EC2, unless you have a reason that survives the map, like an air-gapped environment, or cost at truly enormous scale.
+- **Buy observability** if it's already a product. **Build the glue** to your own domain if that glue is still custom.
 
-## Pitfalls
+Maps are wrong, but they're *less wrong* than a SWOT analysis. Redraw them every quarter.
 
-Putting everything in the middle. Mapping org charts instead of components. Using the map as a wall poster nobody updates.
+Arguing about where something sits ("is our feature store genesis or product?") isn't a distraction. That argument *is* the strategy conversation.
 
-Read Wardley's introductory chapters (the book-on-medium). Then map "how a feature gets to production" with three engineers. If CI sits at genesis while the industry sits at commodity, you found a bet: migrate, or justify the custom with a constraint that is still true. The axis is the insight. The boxes without an axis are a whiteboard doodle.
+## Common pitfalls
+
+- Putting everything in the middle of the axis.
+- Mapping your org chart instead of your components.
+- Treating the map as a wall poster nobody ever updates.
+
+## Getting started
+
+Read Wardley's introductory chapters (his book is free to read on Medium). Then map "how a feature gets to production" together with three engineers.
+
+If your CI sits at genesis while the rest of the industry treats it as commodity, you've found a bet: migrate, or justify the custom build with a constraint that's still true.
+
+The evolution axis is where the insight comes from. Boxes without that axis are just a whiteboard doodle.

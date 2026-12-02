@@ -12,19 +12,31 @@ tags:
   - Engineering Culture
 ---
 
-Long-lived feature branches feel safe in the moment and expensive in aggregate. Each one defers integration to some future date, and the cost of merging doesn't shrink while it waits. It grows, because every day the branch and trunk diverge, both accumulate changes that have to be reconciled eventually. Trunk-based development is a bet that paying the integration cost continuously, in small daily increments, is cheaper than paying it all at once at the end.
+Long-lived feature branches feel safe in the moment, and turn out expensive overall.
 
-## What trunk-based development actually requires
+Each one postpones integration to some later date. And the cost of merging doesn't shrink while it waits. It grows, because every day the branch and the main line (the **trunk**) drift further apart, and all those changes have to be reconciled eventually.
 
-The practice itself is simple to state: everyone commits to a single shared branch frequently, typically at least daily, rather than working in isolation for days or weeks. What makes it viable is everything that has to be true for frequent integration to not break the trunk constantly.
+**Trunk-based development** is a bet that paying the integration cost continuously, in small daily pieces, is cheaper than paying it all at once at the end.
 
-Incomplete work has to be safe to merge, which means feature flags do the job branches used to do. A half-built feature lives behind a flag, gets merged into trunk in pieces, and stays dark in production until it's ready, rather than living in isolation on a branch until it's finished. This decouples "merged" from "released," which is the property that makes daily integration tolerable instead of terrifying.
+## What trunk-based development actually needs
 
-Fast, reliable CI is non-negotiable, because trunk-based development only works if a broken trunk gets caught and fixed within minutes, not discovered by the next person who pulls hours later. A test suite that takes forty minutes, or one with enough flaky tests that failures get reflexively re-run instead of investigated, undermines the entire premise.
+The practice is simple to state: everyone commits to one shared branch often, usually at least daily, instead of working alone for days or weeks.
+
+What makes it workable is everything that must be true so that frequent integration doesn't keep breaking trunk.
+
+**Unfinished work must be safe to merge.** Feature flags do the job that branches used to do. A half-built feature lives behind a flag, gets merged into trunk in pieces, and stays switched off in production until it's ready.
+
+This separates "merged" from "released". That's what makes daily integration bearable instead of terrifying.
+
+**Fast, reliable CI is essential.** Trunk-based development only works if a broken trunk is caught and fixed within minutes, not discovered hours later by the next person who pulls.
+
+A test suite that takes forty minutes, or one with so many flaky tests that people automatically re-run failures instead of investigating them, undermines the whole idea.
 
 ## Merge queues close the last gap
 
-Even with fast CI, two changes can each pass tests independently against trunk and still break trunk when combined, if they touch related code in incompatible ways. A merge queue closes this gap by testing each candidate change against the trunk state as it will actually exist after every change ahead of it in the queue has merged, not just against the trunk as it exists when the change was proposed.
+Even with fast CI, two changes can each pass their tests against trunk, and still break trunk *when combined*, if they touch related code in incompatible ways.
+
+A **merge queue** closes this gap. It tests each change against trunk *as it will actually be* after every change ahead of it in the queue has merged, not against the trunk as it was when the change was proposed.
 
 ```yaml
 # Example: GitHub merge queue configuration
@@ -36,34 +48,48 @@ merge_group:
 # not against a possibly-stale base branch snapshot.
 ```
 
-This matters more as team size and merge frequency grow. At low volume, the odds of two conflicting changes landing close together are low enough that manual rebasing catches most problems. At high volume, a merge queue is the difference between trunk staying green and trunk breaking multiple times a day from combinations nobody tested together.
+This matters more as the team and the number of merges grow:
 
-## What this trades away, and what it doesn't
+- **At low volume**, two conflicting changes rarely land close together, and manual rebasing catches most problems.
+- **At high volume**, a merge queue is the difference between trunk staying green and trunk breaking several times a day from combinations nobody tested together.
 
-Teams moving from long-lived branches often worry trunk-based development means losing the isolation that let them work on something risky without affecting others. In practice, feature flags provide that isolation at the runtime level instead of the source control level, which is usually a better trade. The code is integrated and tested continuously even while the feature is dark, instead of accumulating merge debt in the dark.
+## What you give up, and what you don't
 
-The real prerequisite most teams underestimate is investment in the test suite and CI infrastructure before adopting this workflow, not after. Trunk-based development doesn't create the discipline of small, frequent, well-tested changes. It requires that discipline already exist, or it just becomes a way to break trunk faster than a branch-heavy workflow ever could.
+Teams moving away from long-lived branches often worry they'll lose the isolation that let them work on something risky without affecting anyone.
 
-## A worked example
+In practice, **feature flags provide that isolation at runtime** instead of in source control, which is usually the better trade. The code is integrated and tested continuously, even while the feature is switched off, instead of piling up merge debt out of sight.
 
-Main is always green. PRs small, merge queue rebases and runs CI, then merge. Feature flags for unfinished work. No GitFlow release branches for a SaaS. A broken main stops the queue.
+The prerequisite most teams underestimate is investing in the test suite and CI *before* adopting this workflow, not after. Trunk-based development doesn't create the discipline of small, frequent, well-tested changes. It requires that discipline to exist already. Otherwise it just breaks trunk faster than a branch-heavy workflow ever could.
 
-You measure time in review, not branch age of weeks.
+## A good setup
 
-## Failure modes
+- Main is always green.
+- PRs are small. The merge queue rebases each one, runs CI, then merges.
+- Unfinished work hides behind feature flags.
+- No GitFlow-style release branches for a SaaS product.
+- A broken main stops the queue.
+- Measure how long PRs wait in review, not how many weeks branches live.
 
-Queues that serialize the company (one slow test). Long-lived feature branches labeled "trunk." Merge queue without required checks. Skipping the queue with admin merge. Flags without cleanup. Requiring 10 approvals plus the queue.
+## Common mistakes
 
-Nightly-only tests so the queue is theater.
+- **A queue that holds up the whole company** because of one slow test. If CI takes 40 minutes, the queue becomes a day long, and people start bypassing it.
+- **Long-lived feature branches** that are called "trunk-based".
+- **A merge queue without required checks.**
+- **Admins skipping the queue** with a direct merge.
+- **Feature flags that are never cleaned up.**
+- **Requiring ten approvals as well as the queue.**
+- **Tests that only run nightly**, so the queue is just theatre.
 
-## When this is the wrong tool
+The root mistake is a process that doesn't match how fast your CI is. Keep branches short, make tests faster, and keep the queue to a few minutes.
 
-Regulated release trains that need a branch: still integrate to main often. Open source with infrequent maintainers may use GitHub flow with longer PRs. A solo hobby repo does not need a merge queue. TBD is the wrong fight while CI is 90 minutes and flaky: fix CI first. Do not trunk-based a binary you cannot flag if you have no other hiding technique.
+## When it's the wrong tool
 
-## A worked failure mode
+- Regulated release trains that need a branch should still integrate into main often.
+- Open-source projects with occasional maintainers may use GitHub Flow with longer-lived PRs.
+- A solo hobby repo doesn't need a merge queue, and neither do two developers.
+- Don't fight for trunk-based development while CI takes 90 minutes and is flaky. Fix CI first.
+- Don't do it for a binary you can't hide behind a flag, if you have no other way of hiding unfinished work.
+- If you can't test, you can't do trunk-based development.
+- Never hide a broken main by skipping CI.
 
-Trunk-based is declared; branches live 3 weeks. A merge queue serializes 40-minute CI so the queue is a day long. People bypass. The failure is a process that does not match CI speed. Short branches, faster tests, and a queue that is a few minutes.
-
-Trunk-based is the wrong tool if you cannot test. Merge queues are overkill for two developers. Do not hide broken main with skip CI. Use them when integration is frequent and CI is honest.
-
-The wrong-tool test is easier with a concrete customer. If a user can lose money, lose access, or see someone else's data when "Trunk-Based Development and Merge Queues" is slightly misapplied, do not let the pattern ride on defaults. Tighten the API, add an assertion in CI, and refuse silent fallbacks that look like success. Most production failures here are not exotic; they are a missing bound, a missing key, or a missing check that the original paper assumed a careful operator would have.
+Use it when integration happens often and your CI is honest. Where a mistake could cost a user money or access, add checks in CI rather than trusting defaults.

@@ -12,11 +12,13 @@ tags:
   - Software Architecture
 ---
 
-A name is the smallest unit of API design a codebase has, and it's the one every single caller is forced to read. Bad names don't just look unpolished. They actively mislead, and misleading names cost more debugging time collectively than almost any other code smell, because the cost is paid silently, one confused reader at a time, never showing up as a single traceable incident.
+A name is the smallest piece of API design in a codebase, and it's the one every single caller has to read.
 
-## A Name Is a Promise
+Bad names don't just look untidy. They actively mislead. And misleading names probably cost more debugging time overall than almost any other code smell, because the cost is paid quietly, one confused reader at a time. It never shows up as a single incident you can trace.
 
-`getUser(id)` promises a lookup: cheap, side-effect-free, safe to call repeatedly. If it actually creates a user record when one doesn't exist, every caller who trusted the name just inherited a bug they had no way to see coming from the call site.
+## A name is a promise
+
+`getUser(id)` promises a lookup: cheap, with no side effects, safe to call again and again. If it actually *creates* a user when one doesn't exist, every caller who trusted the name has inherited a bug they couldn't see coming from the call site.
 
 ```java
 // The name lies about what happens
@@ -29,42 +31,68 @@ public User getUser(String id) {
 }
 ```
 
-The fix isn't a comment explaining the surprise. It's a name that doesn't need one: `getOrCreateUser(id)`. The rule underneath this: a name should make its side effects, its cost, and its failure behavior predictable *without* reading the implementation. If a reader has to open the function body to know whether it's safe to call in a loop, the name already failed at its job.
+The fix isn't a comment explaining the surprise. It's a name that doesn't need one: `getOrCreateUser(id)`.
 
-## Symmetry Signals Intent
+The rule underneath: **a name should make a function's side effects, cost and failure behaviour predictable without reading its code.** If a reader has to open the function to know whether it's safe to call in a loop, the name has already failed.
 
-Paired operations should read as pairs — `open`/`close`, `add`/`remove`, `lock`/`unlock` — not `open`/`terminate` or `add`/`discard`. Inconsistent naming for symmetric operations forces every reader to double-check whether `discard` really is the inverse of `add`, or whether it does something subtly different. This sounds pedantic until a codebase has both `deleteUser` (hard delete) and `removeUser` (soft delete, sets a flag) and nobody outside the original author can guess which is which without opening both implementations.
+## Matching pairs signal intent
 
-## Precision Over Brevity, Brevity Over Cleverness
+Operations that come in pairs should *read* as pairs:
 
-`data`, `info`, `manager`, `helper`, `handler` are the words that mean everything and therefore mean nothing. A `UserManager` could plausibly do anything from validation to persistence to sending emails, and the name gives the reader zero signal about which. The fix is usually mechanical: replace the vague noun with what the thing actually *does* — `UserManager` becomes `UserRegistrationService` or `UserRepository` depending on what's actually inside it, and the split often reveals the class was doing two unrelated jobs a vague name had been hiding.
+- `open` / `close`
+- `add` / `remove`
+- `lock` / `unlock`
 
-At the same time, `numberOfActiveUsersInCurrentBillingPeriod` is precise but unreadable at a glance. The goal is the shortest name that remains unambiguous in its actual scope, not the longest name that's technically correct. A loop variable named `i` is fine in a five-line loop and a liability in a fifty-line one; scope is part of how much a name needs to say.
+Not `open` / `terminate`, or `add` / `discard`. Mismatched names force every reader to check whether `discard` really undoes `add`, or does something subtly different.
 
-## Renaming Is Cheap; Living With a Bad Name Isn't
+That sounds pedantic, until a codebase has both `deleteUser` (a hard delete) and `removeUser` (a soft delete that just sets a flag), and nobody except the original author can tell which is which without opening both.
 
-Modern IDEs make a rename a mechanical, safe refactor. The actual cost of a bad name isn't fixing it, it's the compounding interest of everyone who reads it before someone finally does. Treating "this name doesn't say what it does" as worth a PR comment, the same way a bug would be, is the cultural shift that keeps names honest, not a naming convention doc nobody rereads after onboarding, but an ongoing willingness to say "this promise doesn't match what's inside" whenever it doesn't.
+## Precise beats short, and short beats clever
 
-## A worked example
+Words like `data`, `info`, `manager`, `helper` and `handler` mean everything, and so they mean nothing.
 
-`chargeCard` vs `processPayment` vs `handleData`. You name the module after the domain (`invoice`) not the pattern (`manager`). A PR that only renames after the model settled. Glossary in the README for `Leg` vs `Slice`. You avoid `Util`, `Helper`, `Manager` unless you can say what it manages.
+A `UserManager` could do anything from validation to saving to sending emails, and the name gives no clue which. The fix is usually mechanical: replace the vague noun with what the thing actually *does*. `UserManager` becomes `UserRegistrationService` or `UserRepository`, depending on what's inside. Often the split reveals that the class was doing two unrelated jobs, which the vague name had been hiding.
 
-A bad name that encoded a lie (`TemporaryCache` that is the source of truth) gets a ticket.
+At the other extreme, `numberOfActiveUsersInCurrentBillingPeriod` is precise but hard to read at a glance. Aim for **the shortest name that's still unambiguous in its scope**. A loop variable called `i` is fine in a five-line loop, and a liability in a fifty-line one. The size of the scope decides how much a name needs to say.
 
-## Failure modes
+## Renaming is cheap. Living with a bad name isn't.
 
-Hungarian notation in 2026. Names that encode types TypeScript already has. Joke names in prod. Inconsistent synonyms (`user`/`account`/`customer`). Renaming without updating logs and metrics. Abbreviations nobody shares.
+Modern IDEs make renaming a safe, mechanical refactor. The real cost of a bad name isn't fixing it. It's the interest paid by everyone who reads it before someone finally does.
 
-`data2`.
+Treat "this name doesn't say what it does" as worth a PR comment, just like a bug. That's the cultural shift that keeps names honest. A naming convention document nobody rereads after onboarding won't do it. A team willing to say "this promise doesn't match what's inside" will.
 
-## When this is the wrong tool
+## Examples
 
-A 20-minute spike. Do not bikeshed a throwaway script. Mass renames that break git blame for no semantic gain can wait. If the domain is unsettled, a slightly wrong name plus a comment beats a weekly rename. Generated code names should stay generated. Skip poetry.
+- `chargeCard`, `processPayment` and `handleData` tell you very different amounts about what happens.
+- Name modules after the domain (`invoice`), not the pattern (`manager`).
+- Do a rename-only PR once the domain model has settled.
+- Keep a glossary in the README for domain terms like `Leg` versus `Slice`.
+- Avoid `Util`, `Helper` and `Manager` unless you can say exactly what it manages.
+- A name that encodes a lie, like a `TemporaryCache` that's really the source of truth, deserves a ticket.
 
-## A worked failure mode
+## Common mistakes
 
-`data2` and `ManagerImpl` hide that the method charges a card. A rename PR bikesheds while the invariant is unnamed. The failure is names that do not encode the contract. Name after the domain event and the failure mode; then the code review is shorter.
+- Hungarian notation in 2026.
+- Names that repeat types TypeScript already knows.
+- Joke names in production code.
+- Mixing synonyms: `user`, `account` and `customer` for the same thing.
+- Renaming something without updating the logs and metrics that use the old name.
+- Abbreviations nobody else understands.
+- `data2`.
+- Names like `data2` and `ManagerImpl` that hide the fact the method charges a card.
+- Bikeshedding a rename PR while the actual rule the code enforces has no name at all.
 
-Renaming is the wrong tool to fix a wrong abstraction. Do not spend a week on synonyms. Name when the wrong word caused a bug.
+The root mistake is names that don't describe the contract. Name things after the domain event and how they can fail, and code reviews get shorter.
 
-A second, quieter failure is operational: the idea is copied from a talk into a path that has no rollback, no owner, and no metric that would show the invariant breaking. For "Naming as Design, Not Decoration", that usually means a Friday deploy with production as the first realistic test. Write down the user-visible symptom, the invariant, and the revert before you scale the pattern. If revert is a data rewrite, you do not have a revert. You have a project. Practice the failure in staging with production-sized data at least once, or you will practice it on customers.
+## When not to bother
+
+- A 20-minute spike.
+- A throwaway script.
+- Mass renames that break `git blame` for no gain in meaning can wait.
+- If the domain is still unsettled, a slightly wrong name plus a comment beats renaming every week.
+- Generated code should keep its generated names.
+- Skip poetry.
+- Renaming won't fix a wrong abstraction.
+- Don't spend a week debating synonyms.
+
+Rename when the wrong word has actually caused a bug, or clearly will.
