@@ -16,42 +16,76 @@ sources:
     url: "https://arxiv.org/abs/1502.03167"
 ---
 
-Deep nets change the distribution of each layer's inputs as weights update, which the authors called internal covariate shift. Their fix: for each activation channel, subtract the minibatch mean and divide by the minibatch standard deviation, then learn a scale and shift (`γ`, `β`) so the layer can still represent the identity. Ioffe and Szegedy showed faster training and higher learning rates on ImageNet-class CNNs. Whether the *theoretical* story about covariate shift is the full explanation has been debated; the *engineering* win is not in doubt.
+As a deep network trains, its weights keep changing. So the inputs to each layer keep shifting their distribution too. Ioffe and Szegedy called this **internal covariate shift**.
 
-BN also regularizes a bit because each example's normalization depends on its batch-mates. That is delightful until your batch size is 2.
+Their fix, **batch normalization (BN)**, works on each channel of activations:
 
-## Train stats versus population stats
+1. Subtract the mean of that channel across the current **minibatch**.
+2. Divide by the minibatch's standard deviation.
+3. Apply a learned scale and shift (`γ` and `β`), so the layer can still undo the normalization if that's what works best.
 
-During training you use batch moments. For inference you use running averages collected during training (or a dedicated pass). If you leave the layer in train mode at eval, accuracy jitters with batch composition. If you never update running stats (a frozen BN in a tiny fine-tune), you will normalize with the wrong mean. Detection and segmentation codebases are graveyards of "BN in eval vs train" bugs.
+They showed faster training, and the ability to use higher learning rates, on ImageNet-scale CNNs.
 
-Small batches make the batch mean a bad estimator. That is why GroupNorm, LayerNorm, and InstanceNorm exist. Transformers standardized on LayerNorm (and later RMSNorm) because the batch axis is not a reliable statistic when you pipeline or use batch 1 decode. BN is a CNN-era default, not a universal law.
+People have debated whether "covariate shift" is really the full *theoretical* explanation. The *engineering* win isn't in doubt.
 
-## A worked fine-tune trap
+BN also regularizes a little, because each example's normalization depends on the other examples in its batch. That's great, until your batch size is 2.
 
-You fine-tune a BN-filled ResNet with batch size 4 per GPU, no sync-BN. Each GPU sees a biased mean. Val in train mode looks okay; production batch-1 inference uses running stats from those noisy updates and drops. Fix: freeze BN stats (`eval` for BN modules) or use SyncBatchNorm or replace with GN. The paper assumed healthy batch sizes.
+## Training statistics versus inference statistics
 
-## Failure modes
+- **During training**, BN uses the mean and variance of the current batch.
+- **During inference**, it uses running averages collected during training (or computed in a separate pass).
 
-**BN + dropout stacked without a sweep.**
+Two classic bugs:
 
-**Virtual-batch or ghost-BN hacks** that you do not replicate at export.
+- **Leaving the layer in training mode at evaluation time.** Accuracy jitters depending on what else is in the batch.
+- **Never updating the running statistics**, for example with a frozen BN in a tiny fine-tune. The model normalizes with the wrong mean.
 
-**Applying BN to sequences across time** naively so future frames leak (video).
+Detection and segmentation codebases are graveyards of "BN in eval mode versus train mode" bugs.
 
-**Forgetting `γ` and `β`** and forcing unit Gaussian activations forever.
+**Small batches give bad estimates.** The mean of a tiny batch is a poor estimate of the true mean. That's why GroupNorm, LayerNorm and InstanceNorm exist.
 
+Transformers standardized on LayerNorm (and later RMSNorm), because the batch isn't a reliable source of statistics when you pipeline the model, or decode one example at a time. BN is a default from the CNN era, not a universal law.
 
-## SyncBN, GhostBN, and export
+## An example: the fine-tuning trap
 
-Multi-GPU training with per-replica batch 2 is not the paper's BN. SyncBatchNorm averages across devices so the statistic matches a larger logical batch; it costs a communication. Frozen BN (eval stats, trainable last layers) is the detection-fine-tune default. When you export to ONNX, fold `γ,β` and running stats into a scale-bias when possible so mobile runtimes do not implement BN wrong. If the folded graph and the train graph disagree on a unit test image, stop shipping. BN bugs are silent pixel shifts, not crashes.
+You fine-tune a ResNet full of BN layers, with a batch size of 4 per GPU and no synchronized BN.
 
+- Each GPU sees a biased mean.
+- Validation in training mode looks fine.
+- But production inference, one example at a time, uses running statistics built from those noisy updates, and accuracy drops.
 
-Do not mix FrozenBN and trainable BN in one model without writing it down. A neck with frozen stats plus a new head with live stats is a valid detection trick; an accidental mix from a copy-paste module is not. Unit-test `training` flags on export.
+The fixes:
 
-## What you can borrow
+- freeze the BN statistics (put the BN modules in eval mode),
+- use **SyncBatchNorm**, or
+- replace BN with GroupNorm.
 
-- Normalize per channel with learned affine parameters to stabilize deep CNN training.
-- Ship population statistics; never serve BN in train mode unless you mean MC noise.
-- Treat batch size as part of the BN spec; switch to LN/GN when the batch is tiny or sequential.
-- Freeze BN stats when fine-tuning with small batches.
-- Do not paste BN into transformers as a default; LayerNorm is the culture there for a reason.
+The paper assumed healthy batch sizes.
+
+## Common mistakes
+
+- **Stacking BN and dropout** without testing the combination.
+- **Virtual-batch or "ghost BN" tricks** that you don't reproduce when exporting the model.
+- **Applying BN across time in sequences** naively, so information from future video frames leaks in.
+- **Forgetting `γ` and `β`**, which forces activations to stay unit Gaussian forever.
+
+## SyncBN, ghost BN and exporting
+
+Multi-GPU training with a batch of 2 per device isn't the BN from the paper.
+
+- **SyncBatchNorm** averages the statistics across devices, so they match a larger logical batch. It costs extra communication.
+- **Frozen BN** (fixed statistics, with only the later layers training) is the default for fine-tuning detection models.
+
+When you export to ONNX, fold `γ`, `β` and the running statistics into a single scale and bias where possible, so mobile runtimes don't implement BN wrongly.
+
+If the folded graph and the training graph give different results on a test image, stop shipping. BN bugs don't crash. They silently shift pixels.
+
+Don't mix frozen BN and trainable BN in one model without writing it down. A neck with frozen statistics plus a new head with live statistics is a valid detection trick. An accidental mix from a copy-pasted module isn't. Unit-test the `training` flags when you export.
+
+## What to take away
+
+- Normalize each channel, with a learned scale and shift, to stabilize training of deep CNNs.
+- Ship the population statistics. Never serve BN in training mode, unless you deliberately want that noise.
+- Treat batch size as part of BN's specification. Switch to LayerNorm or GroupNorm when batches are tiny or sequential.
+- Freeze BN statistics when fine-tuning with small batches.
+- Don't drop BN into transformers by default. There's a reason LayerNorm is the norm there.

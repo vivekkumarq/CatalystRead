@@ -12,11 +12,18 @@ tags:
   - Python
 ---
 
-The same trained model can be deployed three structurally different ways, and picking the wrong one is a common source of unnecessary infrastructure cost or, worse, a latency requirement that quietly can't be met. The decision hinges on two questions: how fresh does the prediction need to be, and where does the compute need to happen?
+The same trained model can be deployed in three structurally different ways. Picking the wrong one is a common cause of unnecessary infrastructure cost, or worse, a latency requirement that quietly can't be met.
 
-## Batch inference: precompute everything, serve a lookup
+The decision comes down to two questions:
 
-Batch inference runs the model over a large set of inputs on a schedule, writes the predictions to a fast-lookup store, and the serving path becomes a simple key-value read rather than a live model call. This is the right choice whenever predictions don't depend on information that only exists at request time. A churn score recomputed nightly, product recommendations regenerated every few hours.
+1. How fresh does the prediction need to be?
+2. Where does the computation need to happen?
+
+## Batch inference: precompute everything, then look it up
+
+**Batch inference** runs the model over a large set of inputs on a schedule, and writes the predictions to a fast lookup store. Serving then becomes a simple key-value read, not a live model call.
+
+It's the right choice whenever predictions don't depend on information that only exists at request time. Examples: a churn score recomputed nightly, or product recommendations refreshed every few hours.
 
 ```python
 def run_batch_inference(model, customer_ids, feature_store, prediction_store):
@@ -25,11 +32,13 @@ def run_batch_inference(model, customer_ids, feature_store, prediction_store):
     prediction_store.write_batch(dict(zip(customer_ids, predictions)))
 ```
 
-The appeal is operational simplicity: no model-serving infrastructure in the request path at all, no latency SLA on the model itself, and you can throw as much compute at the batch job as you want without affecting user-facing systems. The cost is staleness: predictions are only as fresh as the last batch run, which is disqualifying for anything that needs to react to what a user just did.
+**The appeal is operational simplicity.** There's no model-serving infrastructure in the request path at all, no latency target on the model itself, and you can throw as much compute at the batch job as you like without touching user-facing systems.
+
+**The cost is staleness.** Predictions are only as fresh as the last batch run. That rules it out for anything that needs to react to what a user just did.
 
 ## Online inference: compute on request, with a real latency budget
 
-Online serving runs the model synchronously as part of a request, typically behind a REST or gRPC endpoint, when the prediction depends on real-time context: search ranking for the query just typed, fraud scoring for the transaction happening right now.
+**Online serving** runs the model as part of the request itself, usually behind a REST or gRPC endpoint. You need it when the prediction depends on real-time context: search ranking for the query just typed, or fraud scoring for a transaction happening right now.
 
 ```python
 from fastapi import FastAPI
@@ -45,13 +54,19 @@ def predict(features: dict):
     return {"score": float(score[0])}
 ```
 
-Online serving forces you to actually engineer for latency: model loading time, feature-fetch latency, network hops, and the model's own inference time all stack up in the critical path of a user-facing request. Batching requests, model quantization, and caching frequently-requested features become real engineering concerns here in a way they simply aren't for batch inference.
+Online serving forces you to engineer for latency. Model loading time, feature-fetching time, network hops and the model's own inference time all add up on the critical path of a user's request.
 
-## Edge inference: the model runs on the device, not your servers
+Batching requests, quantizing the model and caching popular features become real engineering concerns here, in a way they simply aren't for batch inference.
 
-Edge deployment ships the model itself to run on-device (a phone, a browser, an IoT sensor) rather than calling back to a server at all. This is the right call when network latency or connectivity is unreliable (offline-capable apps), when privacy requirements mean raw data shouldn't leave the device, or when round-trip latency to a server would be too slow for the use case regardless of how fast your server-side inference is (camera-based real-time effects, for instance).
+## Edge inference: the model runs on the device
 
-The trade-off is that edge deployment constrains the model heavily: you're bound by the device's compute, memory, and battery budget, which usually means aggressive quantization, pruning, or a smaller architecture chosen specifically for edge deployment rather than accuracy alone.
+**Edge deployment** ships the model itself to run on the device (a phone, a browser, an IoT sensor) instead of calling a server at all. It's the right call when:
+
+- the network is slow or unreliable, for example in an app that must work offline,
+- privacy rules mean raw data shouldn't leave the device,
+- a round trip to a server would be too slow however fast your server is, for example real-time camera effects.
+
+The trade-off: the device's compute, memory and battery tightly limit the model. That usually means aggressive quantization, pruning, or a smaller architecture chosen for the device rather than for accuracy alone.
 
 ## Comparing the three
 
@@ -63,16 +78,27 @@ The trade-off is that edge deployment constrains the model heavily: you're bound
 
 ## A pattern that combines batch and online
 
-A common hybrid: use batch inference for the expensive, slow-changing part of a prediction (a user's long-term preference profile, computed nightly) and combine it at request time with a cheap online computation that incorporates only what just happened (the last few actions in this session). This gets most of batch's cost efficiency while still reacting to real-time context, without needing the full model to run online.
+A common hybrid:
 
-Choosing between these three isn't a one-time architectural decision made at project kickoff. It's worth revisiting as a product's latency and freshness requirements change, since a model that started as a nightly batch job can genuinely outgrow that architecture once the product starts needing same-session responsiveness.
+- use **batch** inference for the expensive, slowly changing part of a prediction, like a user's long-term preference profile computed nightly,
+- combine it at request time with a cheap **online** calculation that only adds what just happened, like the last few actions in this session.
 
-## A worked failure mode
+You keep most of batch's cost efficiency, and still react to real-time context, without running the whole model online.
 
-An "online" service loads a 2GB model per request in a serverless function; cold starts miss the SLA. Features are computed differently than training. An edge model is quantized until recall collapses on rare classes. The failure is serving mode as a fashion. Batch for delayed decisions, online for bounded-latency scores with shared features, edge only with a quality floor and an update story.
+Choosing between these three isn't a one-off decision at kickoff. Revisit it as the product's latency and freshness needs change. A model that started as a nightly batch job can genuinely outgrow it once the product needs to respond within the same session.
 
-## When this is the wrong tool
+## A real way this goes wrong
 
-Online serving is the wrong tool for a nightly email. Edge is the wrong place for a 1B-parameter net. Do not build a feature store for a model with three inputs. Match serving to how fresh the decision must be.
+- An "online" service loads a 2 GB model on *every request* in a serverless function. Cold starts blow the latency target.
+- Features are computed differently from how they were in training.
+- An edge model is quantized so hard that recall collapses on rare classes.
 
-Copy-paste from an internal success is still a failure mode. The last team had different traffic, a different datastore, and six months of scars. "Model Serving Architectures: Batch, Online, and Edge" should be adopted with the scars attached: the dashboard they wished they had, the migration they feared, the incident that made the rule. If those artifacts are missing, you are adopting a slide. Spend a day interviewing the last on-call before you spend a quarter implementing their diagram.
+The root mistake is choosing a serving mode because it's fashionable. Use batch for decisions that can wait, online for scores with a bounded latency and shared feature code, and edge only with a quality floor and a plan for shipping updates.
+
+## When each is the wrong tool
+
+- Online serving is overkill for a nightly email.
+- Edge is the wrong place for a 1-billion-parameter network.
+- Don't build a feature store for a model with three inputs.
+
+Match the serving style to how fresh the decision really needs to be.

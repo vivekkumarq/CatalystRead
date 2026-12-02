@@ -16,48 +16,67 @@ sources:
     url: "https://arxiv.org/abs/1603.02754"
 ---
 
-Gradient boosting builds trees in sequence, each fitting the residual (more precisely, a Newton step on a second-order approximation). XGBoost made that a *system* people could run on billion-scale tabular problems: a regularized objective (shrinkage, leaf penalties), handling of missing values as learned default directions, weighted quantile sketch for approximate splits, and cache-aware, out-of-core, distributed implementations. Chen and Guestrin won Kaggle mindshare because the software matched the math.
+**Gradient boosting** builds decision trees one after another, each one fitting what the earlier trees got wrong. (More precisely, each tree takes a Newton step on a second-order approximation of the loss.)
 
-In 2026, LightGBM and CatBoost are cousins; neural tabular models sometimes win. The bake-off still starts with a boosted tree. If you jump to a 50M-parameter transformer on 20 numeric columns, you are skipping the paper that still pays the bills.
+**XGBoost**, from Chen and Guestrin, turned that into a *system* people could run on tabular problems with billions of rows. Its key pieces:
 
-## Regularization is first-class
+- a **regularized objective**, with shrinkage and penalties on leaves,
+- **missing values handled automatically**, by learning a default direction for them at each split,
+- a **weighted quantile sketch**, for finding approximate split points quickly,
+- **cache-aware, out-of-core and distributed** implementations.
 
-The objective penalizes leaf weights and tree complexity, not only training loss. `max_depth`, `min_child_weight`, `subsample`, `colsample_bytree`, `lambda`, `eta` are how you stop memorizing IDs. Early stopping on a validation set is part of the method. If you set `n_estimators=5000` with no early stop, you will overfit and then blame boosting.
+It won over the Kaggle crowd because the software lived up to the maths.
 
-Missing values: XGBoost can send NaNs down a learned branch. That is a feature. It is also a leakage path if "missing" encodes the label (a field only filled after the event). Audit missingness.
+In 2026, LightGBM and CatBoost are its cousins, and neural tabular models sometimes win. But the comparison still *starts* with a boosted tree. If you jump to a 50-million-parameter transformer on 20 numeric columns, you're skipping the paper that still pays the bills.
 
-## Systems choices change accuracy
+## Regularization is built in
 
-Histogram / approximate splits vs exact greedy disagree on small data. Random seeds and column sampling disagree more than people admit. Pin versions. Distributed training must split rows without leaking groups (time, user). A random row split on a user-keyed table is not an eval.
+The objective penalizes leaf weights and tree complexity, not just training loss. These are the settings that stop it memorizing IDs:
 
-Monotone constraints and interaction constraints exist because production models need to not reverse a known causal slope. Use them when legal or domain rules demand it; they are in the spirit of a controllable tree ensemble, not a black net.
+- `max_depth`, `min_child_weight`,
+- `subsample`, `colsample_bytree`,
+- `lambda`, `eta` (the learning rate).
 
-## A worked leakage
+**Early stopping** on a validation set is part of the method. Set `n_estimators=5000` with no early stopping, and you'll overfit, then blame boosting.
 
-You include `customer_lifetime_days` that is computed with the label date. XGBoost finds a perfect split. AUC 0.99. Production AUC 0.51. Feature importance looked "reasonable." Boosted trees are extremely good at leakage. They are not at fault. Your split is.
+**Missing values** can be sent down a learned branch. That's a feature. It's also a leakage path, if "missing" secretly encodes the label, for example a field that's only filled in after the event. Audit what missingness means.
 
-## Failure modes
+## System choices change accuracy
 
-**One-hot exploding** high-cardinality IDs; use native categorical handling or target encoding carefully.
+- Histogram (approximate) splits and exact greedy splits disagree on small data.
+- Random seeds and column sampling cause more disagreement than people admit.
+- So **pin your versions**.
+- Distributed training must split rows without leaking groups (time, user). A random row split on a table keyed by user isn't a fair evaluation.
 
-**Class imbalance** without `scale_pos_weight` or the right metric (use PR-AUC).
+**Monotone constraints** and **interaction constraints** exist because production models sometimes must not reverse a known relationship. Use them when legal or domain rules demand it. They fit the spirit of a controllable tree ensemble, not a black box.
 
-**Training on shuffled time series.**
+## An example: a perfect score that's a leak
 
-**Comparing to an untuned MLP** and declaring deep learning stronger.
+You include `customer_lifetime_days`, but it's computed using the label date. XGBoost finds a perfect split. AUC is 0.99. In production, AUC is 0.51.
 
+Feature importance looked "reasonable". Boosted trees are *extremely* good at finding leakage. That isn't their fault. Your split is.
 
-## Calibration and monotonicity
+## Common mistakes
 
-Boosted trees can be overconfident. If you ship probabilities, use a validation-set calibrator (Platt or isotonic) and never fit it on the train AUC set. Monotone constraints are how you encode "risk cannot fall as this credit variable rises" without a custom net. They reduce some interactions; that is the point. Export to a portable format (JSON, treelite) and run a golden-row test in the serving language. Python AUC is not a C++ scorer.
+- **Exploding one-hot encodings** for high-cardinality IDs. Use native categorical handling, or careful target encoding.
+- **Class imbalance** without `scale_pos_weight`, or without the right metric (use PR-AUC).
+- **Training on shuffled time series.**
+- **Comparing against an untuned MLP**, and declaring deep learning stronger.
 
+## Calibration, monotonicity and serving
 
-For ranking tasks use the ranking objectives rather than forcing a binary label. For count data, Poisson-style objectives exist. The default `reg:squarederror` on a 0/1 label is a common lazy mismatch. Pick the objective that matches the label semantics.
+Boosted trees can be **overconfident**. If you ship probabilities, calibrate them on a validation set (Platt scaling or isotonic regression), and never fit the calibrator on the same data you trained on.
 
-## What you can borrow
+**Monotone constraints** let you encode rules like "risk can't go down as this credit variable goes up", without building a custom network. They remove some interactions, and that's the point.
+
+Export the model to a portable format (JSON, or treelite), and run a **golden-row test** in your serving language. AUC measured in Python isn't the same as a correct C++ scorer.
+
+**Pick the objective that matches your labels.** Use the ranking objectives for ranking tasks, rather than forcing a binary label. For count data, Poisson-style objectives exist. Using the default `reg:squarederror` on a 0/1 label is a common lazy mismatch.
+
+## What to take away
 
 - Start tabular problems with regularized gradient-boosted trees and early stopping.
-- Treat missingness, sampling, and column subsample as core knobs, not extras.
-- Pin the system (histogram vs exact, version) because it is part of the model.
-- Hunt leakage before you hunt architecture.
-- Reach for nets when you have unstructured data, huge interaction depth that trees cannot express, or a need to share a representation with other modalities.
+- Treat missing values, row sampling and column sampling as core settings, not extras.
+- Pin the system details (histogram versus exact, the version), because they're part of the model.
+- Hunt for leakage before you hunt for a better architecture.
+- Reach for neural networks when you have unstructured data, interactions deeper than trees can express, or a need to share a representation with other kinds of data.

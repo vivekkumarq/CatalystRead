@@ -12,11 +12,17 @@ tags:
   - Data Science
 ---
 
-A model that improves offline AUC by two points can still make a product worse. Offline metrics measure prediction quality against historical labels; they don't measure what happens when the prediction changes user behavior, interacts with other systems, or gets served under real latency constraints. That gap is exactly what A/B testing is for, and treating it as a formality after the offline win is how teams ship regressions they never see coming until revenue does.
+A model that improves offline AUC by two points can still make a product worse.
 
-## Randomization is the entire point: don't compromise it
+Offline metrics measure how well the model predicts *past* labels. They don't measure what happens when its predictions change how users behave, interact with other systems, or have to be served within real latency limits. That gap is exactly what **A/B testing** is for.
 
-The core requirement is that assignment to control (existing model) or treatment (new model) is random and independent of anything that could correlate with the outcome. A common mistake: assigning by geographic region, time of day, or some other convenient but non-random split. If treatment runs only on weekday traffic and control includes weekends, any difference you measure is contaminated by that confound, not attributable to the model.
+Treat the A/B test as a formality after the offline win, and you'll ship regressions you never see coming, until revenue drops.
+
+## Randomization is the whole point
+
+The core requirement: whether a user gets the **control** (the existing model) or the **treatment** (the new model) must be random, and unrelated to anything that could affect the outcome.
+
+A common mistake is splitting by something convenient but not random, like region or time of day. If the treatment only runs on weekday traffic and the control includes weekends, any difference you measure is mixed up with that, and you can't credit it to the model.
 
 ```python
 import hashlib
@@ -27,15 +33,26 @@ def assign_variant(user_id: str, experiment_name: str) -> str:
     return "treatment" if bucket < 50 else "control"
 ```
 
-Hashing the user ID with the experiment name gives you deterministic, reproducible assignment. The same user always lands in the same bucket for a given experiment, which matters for a consistent user experience, and different experiments get independent, uncorrelated bucketing because the hash input differs.
+Hashing the user ID together with the experiment name gives you assignment that's both random-looking and repeatable:
 
-## Pick the metric before you look at results
+- The same user always lands in the same group for a given experiment, so their experience stays consistent.
+- Different experiments get independent groupings, because the hash input differs.
 
-Decide the primary success metric (conversion rate, revenue per user, click-through rate, whatever the model is actually meant to influence) before the experiment starts, and register it. Looking at a dozen metrics after the fact and reporting whichever one moved is how you end up celebrating noise; with enough metrics, something will cross a significance threshold by chance alone.
+## Choose the metric before you look at results
 
-## Sample size and duration aren't optional homework
+Decide your main success metric **before** the experiment starts, and write it down. It should be whatever the model is actually meant to influence: conversion rate, revenue per user or click-through rate.
 
-Running an underpowered test and calling a result "directionally positive" is a common way to ship a model that isn't actually better. Compute the required sample size upfront from your baseline conversion rate, the minimum effect size worth detecting, and your desired power, typically 80%:
+If you look at a dozen metrics afterwards and report whichever one moved, you're celebrating noise. With enough metrics, something will cross a significance threshold by pure chance.
+
+## Sample size and duration aren't optional
+
+Running a test that's too small, then calling the result "directionally positive", is a common way to ship a model that isn't actually better.
+
+Work out the sample size you need *before* starting. You need three things:
+
+- your baseline conversion rate,
+- the smallest effect worth detecting,
+- the statistical **power** you want, typically 80% (the chance of detecting a real effect of that size).
 
 ```python
 from statsmodels.stats.power import NormalIndPower
@@ -46,15 +63,19 @@ analysis = NormalIndPower()
 n_per_group = analysis.solve_power(effect_size, power=0.8, alpha=0.05)
 ```
 
-Small effect sizes need large samples, and if your traffic volume can't reach that sample size within a reasonable window, either the effect you're hoping to detect is too small to be worth this experiment, or you need to extend the test duration rather than call it early on a promising-looking but underpowered result.
+Small effects need large samples. If your traffic can't reach that sample size in a reasonable time, either the effect is too small to be worth this experiment, or you need to run longer. Don't stop early on a promising-looking result that doesn't have enough data behind it.
 
-## Guard against novelty effects and seasonality
+## Watch for novelty effects and weekly patterns
 
-A new model's early results can be skewed by users reacting to something merely being different, not better. This fades over 1-2 weeks in many consumer products. Running the test across at least one full weekly cycle, and ideally longer, controls for both novelty effects and day-of-week seasonality that a 3-day test would miss entirely.
+Early results can be skewed because users react to something simply being *different*, not better. In many consumer products this **novelty effect** fades over one to two weeks.
 
-## Shadow deployment before the real test
+Run the test for at least one full week, and ideally longer. That controls for both novelty and day-of-week patterns, which a three-day test would miss entirely.
 
-Before exposing real users to a new model's decisions, run it in shadow mode: serve predictions from both models, log both, but only act on the control model's output. This catches infrastructure problems (latency regressions, serialization bugs, unexpected input edge cases) without any user-facing risk, and it gives you an early read on how different the new model's predictions actually are before you spend experiment budget finding out.
+## Run in shadow mode first
+
+Before letting a new model make decisions for real users, run it in **shadow mode**: serve predictions from both models and log both, but only act on the control model's output.
+
+This catches infrastructure problems (latency regressions, serialization bugs, odd inputs) with no risk to users. It also shows you early how different the new model's predictions really are, before you spend experiment budget finding out.
 
 | Stage | Purpose | User impact |
 |---|---|---|
@@ -63,14 +84,21 @@ Before exposing real users to a new model's decisions, run it in shadow mode: se
 | A/B test | Measure real causal effect on business metric | Partial, randomized |
 | Full rollout | Ship | Full |
 
-Skipping straight from offline evaluation to full rollout is the step most postmortems trace back to. The A/B test isn't bureaucracy. It's the only stage that actually answers "does this model make the product better," as opposed to "does this model predict historical labels more accurately."
+Jumping straight from offline evaluation to full rollout is the step most postmortems trace back to. The A/B test isn't bureaucracy. It's the only stage that answers "does this model make the product better?", rather than "does it predict old labels more accurately?"
 
-## A worked failure mode
+## A real way this goes wrong
 
-A new ranker is A/B tested while training still uses all traffic, so treatment leaks into the next control model. Assignment is per request, users see both. The win metric is clicks; revenue falls. The failure is contamination and a proxy. User-level assignment, isolated training data, and a metric that matches money or retention.
+- A new ranking model is A/B tested, but the next model trains on *all* traffic, so the treatment's effects leak into the next control.
+- Assignment is per request instead of per user, so users see both versions.
+- The success metric is clicks, while revenue quietly falls.
 
-## When this is the wrong tool
+The root mistakes are contamination and measuring a stand-in for what matters. Assign per user, keep training data separate, and choose a metric tied to money or retention.
 
-A/B tests are the wrong tool for n=80 or for irreversible launches. Do not A/B a crash fix. Offline eval catches catastrophes. Use online tests when assignment is stable and the metric is user-level.
+## When an A/B test is the wrong tool
 
-A worked anti-pattern: the team ships the architecture, then staffs it like a toy. "A/B Testing Machine Learning Models in Production" needs boring operations: backups, timeouts, ownership, and a budget for the tax the idea always charges (compaction, replay, dual writes, extra latency, extra types). Unstaffed taxes come due at 2am. Put the tax in the design doc's cost section. If leadership wants the benefit without the tax, the honest answer is a smaller idea, not a heroic on-call rotation.
+- With only 80 users, it can't tell you anything.
+- For launches you can't reverse.
+- Don't A/B test a crash fix. Just ship it.
+- Offline evaluation is where you catch disasters.
+
+Use online tests when assignment is stable and the metric is measured per user.

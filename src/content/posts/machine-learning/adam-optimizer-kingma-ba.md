@@ -16,45 +16,63 @@ sources:
     url: "https://arxiv.org/abs/1412.6980"
 ---
 
-SGD with a global learning rate treats every parameter the same. Adam keeps an exponential moving average of the gradient (first moment) and of the squared gradient (second moment), then steps in the direction of the first divided by the sqrt of the second, plus epsilon. Kingma and Ba also added bias correction because those moving averages start at zero and would otherwise be too small in early steps. The algorithm became the default for language models, GANs of a certain era, and most "I just want it to train" notebooks.
+An **optimizer** decides how a model's weights change at each training step. Plain **SGD** (stochastic gradient descent) uses one global learning rate, and treats every parameter the same.
 
-The paper is an optimizer, not a guarantee of the best test accuracy. Several later works (including AdamW) exist because Adam's implicit regularization is not the same as SGD's, and because L2 weight decay was often implemented wrong with adaptive methods.
+**Adam**, from the paper by Kingma and Ba, gives each parameter its own effective step size. It keeps two running averages:
 
-## What the hyperparameters actually do
+- an average of the **gradient** (the "first moment"), which acts like momentum, and
+- an average of the **squared gradient** (the "second moment"), which measures how big and noisy that parameter's gradients usually are.
 
-`beta1` (often 0.9) is momentum-ish. `beta2` (often 0.999) is how long the second-moment memory lasts. A too-large `beta2` on non-stationary noise can keep a stale scale. `eps` prevents divide-by-zero and also sets a floor on adaptivity; extremely small eps can be unstable in fp16. The default LR of 0.001 is a classification-CNN era guess. Transformers often use 1e-4 or a warmup-to-peak schedule. Copying 0.001 into a 7B pretrain is how you get NaNs and then blame mixed precision.
+Each step moves in the direction of the first average, divided by the square root of the second, plus a tiny number called **epsilon**. So parameters with large, noisy gradients take smaller steps, and parameters with small, steady gradients take relatively bigger ones.
 
-Bias correction is not optional in the original. Some frameworks expose `adam` vs `adam` without correction. Match the paper if you are reproducing, match the framework's well-tested default if you are shipping.
+Kingma and Ba also added **bias correction**. Both averages start at zero, so without correction they'd be too small during the first steps.
+
+Adam became the default for language models, for GANs of a certain era, and for most "I just want this to train" notebooks.
+
+The paper gives you an optimizer, not a guarantee of the best test accuracy. Later work, including AdamW, exists because Adam regularizes differently from SGD, and because L2 weight decay was often implemented wrongly with adaptive methods.
+
+## What the settings actually do
+
+- **`beta1`** (often 0.9) controls the momentum-like average.
+- **`beta2`** (often 0.999) controls how long the second-moment memory lasts. If it's too large and the noise keeps changing, Adam can hold on to an out-of-date scale.
+- **`eps`** prevents division by zero, and also puts a floor on how adaptive the steps can be. A very tiny `eps` can be unstable in fp16.
+- **The default learning rate of 0.001** is a guess from the era of image classification CNNs. Transformers often use 1e-4, or a warmup that ramps up to a peak. Copying 0.001 into a 7-billion-parameter pretraining run is how you get NaNs, and then wrongly blame mixed precision.
+
+Bias correction isn't optional in the original paper. Some frameworks offer Adam with and without it. Match the paper if you're reproducing results. Match the framework's well-tested default if you're shipping.
 
 ## When SGD still wins
 
-Image classification with a well-tuned cosine SGD plus momentum can generalize better than Adam on some classic CNNs. If you have the budget to tune SGD, do not treat Adam as theoretically superior. If you have a transformer, a weekend, and a noisy loss, Adam (or AdamW) is the rational default. The paper's experiments are small by modern standards; the algorithm scaled anyway.
+For image classification, well-tuned SGD with momentum and a cosine schedule can generalize better than Adam on some classic CNNs. If you have the budget to tune SGD, don't assume Adam is better in theory.
 
-Sparse gradients (NLP embeddings, recommenders) were part of Adam's motivation versus plain SGD. Adagrad-style accumulators never forget; Adam's exponential second moment forgets. That is why it can keep moving late in training on features that became rare.
+But if you have a transformer, a weekend and a noisy loss, Adam (or AdamW) is the sensible default. The paper's experiments are small by today's standards, and the algorithm scaled anyway.
 
-## A worked divergence
+Part of Adam's original motivation was **sparse gradients**, as in NLP embeddings and recommenders. Adagrad-style optimizers add up squared gradients forever and never forget. Adam's average fades old values. That's why it can keep making progress late in training on features that have become rare.
 
-Loss explodes at step 200. LR is 1e-3, beta2 0.999, fp16, no warmup. You add warmup, drop LR, raise eps, switch to AdamW. If it still explodes, the bug is the net (init, residual scale), not Adam's Wikipedia pseudocode. Optimizers get blamed for architecture fires.
+## An example: training blows up
 
-## Failure modes
+The loss explodes at step 200. The learning rate is 1e-3, `beta2` is 0.999, training is in fp16, and there's no warmup.
 
-**Weight decay implemented as L2 on the Adam update** (see AdamW).
+Try, in order: add warmup, lower the learning rate, raise `eps`, and switch to AdamW. If it *still* explodes, the bug is probably in the network (initialization, residual scaling), not in Adam. Optimizers often get blamed for architecture fires.
 
-**No warmup on large-batch transformers.**
+## Common mistakes
 
-**Comparing Adam 3 epochs to SGD 90 epochs** and declaring a winner.
-
-**eps so large** that the second moment does nothing and you have signed SGD with extra RAM.
-
+- **Implementing weight decay as L2 inside the Adam update.** See AdamW.
+- **No warmup** for large-batch transformer training.
+- **Comparing 3 epochs of Adam with 90 epochs of SGD**, and declaring a winner.
+- **An `eps` so large** that the second moment does nothing, leaving you with something like sign-SGD that uses extra memory.
 
 ## Memory and fused implementations
 
-Adam stores two extra tensors per parameter. That is why ZeRO exists. Fused Adam kernels cut bandwidth on the update but must still implement bias correction and eps the way you think they do. When you switch from a textbook loop to `fused=True`, run a few steps of a tiny net and compare. Also remember that sparse embedding bags sometimes use a sparse Adam variant; mixing dense Adam on embeddings can densify the update and blow memory. Read which parameter groups use which optimizer.
+Adam stores two extra tensors for every parameter. That's why techniques like ZeRO exist, to spread that memory across devices.
 
-## What you can borrow
+**Fused** Adam kernels reduce memory traffic during the update, but they must still apply bias correction and `eps` the way you expect. When you switch from a textbook loop to `fused=True`, run a few steps on a tiny network and compare the results.
 
-- Use per-parameter adaptive steps with bias-corrected moments when the loss is noisy and the model is heterogeneous.
-- Treat 0.001 / 0.9 / 0.999 as a starting point, not a law; retune LR and warmup for scale.
-- Keep eps visible in mixed precision.
-- Try SGD+momentum when a mature CV recipe already exists.
-- Do not implement "Adam + L2" without reading Loshchilov and Hutter.
+Also, sparse embedding bags sometimes use a sparse version of Adam. Using dense Adam on embeddings can make the update dense and blow up memory. Check which parameter groups use which optimizer.
+
+## What to take away
+
+- Use per-parameter adaptive steps, with bias-corrected averages, when the loss is noisy and the model has very different kinds of parameters.
+- Treat 0.001 / 0.9 / 0.999 as a starting point, not a law. Retune the learning rate and warmup as you scale.
+- Keep an eye on `eps` in mixed precision.
+- Try SGD with momentum when a mature computer-vision recipe already exists.
+- Don't combine "Adam + L2" without reading Loshchilov and Hutter's AdamW paper.

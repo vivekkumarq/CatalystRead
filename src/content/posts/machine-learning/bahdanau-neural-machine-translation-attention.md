@@ -16,43 +16,69 @@ sources:
     url: "https://arxiv.org/abs/1409.0473"
 ---
 
-Seq2seq's encoder packed the source into one vector. Bahdanau, Cho, and Bengio keep all encoder hidden states and, at each decoder step, compute a score between the decoder state and each encoder state, softmax those scores, and take a weighted sum (the context vector) as extra input to the decoder. The scores are a soft alignment. You can plot them and sometimes see word-to-word correspondences. Machine translation quality jumped on longer sentences, which is the empirical reason attention became non-optional.
+Early sequence-to-sequence (seq2seq) models had an **encoder** that packed the whole source sentence into a single vector, and a **decoder** that generated the translation from it.
 
-This is *additive* attention: a small MLP on `[decoder state; encoder state]`. Luong later popularized dot-product forms. Vaswani made scaled dots the default. If you say "attention" in 2026 you usually mean the transformer. If you say "why attention exists in NMT," you mean this paper.
+Bahdanau, Cho and Bengio changed that. Their model keeps **all** of the encoder's hidden states. Then, at each step of the decoder:
 
-## Alignment is a diagnostic, not a proof
+1. It scores how well the decoder's current state matches each encoder state.
+2. It turns the scores into weights with softmax.
+3. It takes a weighted sum of the encoder states (the **context vector**), and feeds that in as extra input to the decoder.
 
-Pretty alignment plots can lie (the model still mistranslates). They are still better than a black 1024-d soup. In production, if attention is uniformly smeared, the decoder is not looking; if it is a delta on the wrong token, you have a bug or a reordering the model cannot represent. Bidirectional encoders (they used one) matter so the annotation at position `t` has right-context.
+Those weights act as a **soft alignment** between output and input words. You can plot them, and sometimes see clear word-to-word matches.
 
-Teacher forcing plus attention can cheat in subtle ways on copy-heavy tasks. Measure generation, not only token CE.
+Translation quality jumped on longer sentences. That result is the practical reason attention became essential.
 
-## Computational shape
+This version is called **additive attention**: the score comes from a small neural network applied to `[decoder state; encoder state]`. Luong later popularized dot-product scoring, and Vaswani and colleagues made *scaled* dot-products the default in the transformer.
 
-You pay O(source length) per decoder step. For translation that is fine. For very long sources you will want chunking, local attention (later), or transformers with sparse patterns. Bahdanau attention is not a 100k-token algorithm. It is the right complexity for sentence-level NMT.
+So in 2026, "attention" usually means the transformer kind. But if you're asking why attention exists in machine translation at all, this is the paper.
 
-## A worked copy task
+## Alignment plots help, but don't prove anything
 
-Source: `A B C D`. Target: `C D A B` with a toy vocab. Without attention, a tiny seq2seq fails as length grows. With Bahdanau, alignments hop in the right order. If alignments are right and tokens are wrong, the generator softmax is the issue. If alignments are wrong, the score MLP or the bidirectional encoder is the issue. Split those failures.
+A tidy alignment plot can still lie: the model may still mistranslate. But it's far more readable than a 1,024-dimensional blur. In production, alignment plots work as a debugging tool:
 
-## Failure modes
+- If attention is **smeared evenly** across everything, the decoder isn't really looking.
+- If it's **sharply focused on the wrong word**, you have a bug, or a reordering the model can't represent.
 
-**Forgetting to mask encoder padding** so attention mass sits on pads.
+The paper used a **bidirectional** encoder, which reads the sentence in both directions. That matters, so the representation at each position also knows about the words to its right.
 
-**Using decoder state from the wrong time** (off-by-one).
+Training with teacher forcing (feeding in the correct previous word) plus attention can quietly cheat on tasks that mostly copy the input. Measure the actual generated output, not just the token-level loss.
 
-**Additive attention in float16** without care; scores saturate.
+## How much it costs
 
-**Calling transformer attention a 'Bahdanau layer'** in a design doc and confusing the team about masks and heads.
+Each decoder step costs time proportional to the length of the source. For sentence-level translation, that's fine. For very long inputs, you'll want chunking, local attention (a later idea), or transformers with sparse patterns.
 
+Bahdanau attention isn't an algorithm for 100,000-token inputs. It's the right complexity for translating sentences.
 
-## From additive scores to production NMT
+## An example: a copy task
 
-Most teams will not ship additive attention LSTMs now, but they will still implement "decoder looks at encoder." The failure modes transfer: pad masks, length mismatch, and alignments that look confident while the token is wrong. If you build a custom pointer-generator, start from this additive or dot-product block and add the copy head later. Do not start from a 12-layer transformer if the product is a 40-token form filler: Bahdanau-scale seq2seq may already be enough and is easier to debug with alignment plots.
+- Source: `A B C D`. Target: `C D A B`, with a tiny vocabulary.
+- **Without attention**, a small seq2seq model fails as the sequences get longer.
+- **With Bahdanau attention**, the alignments jump around in the right order.
 
-## What you can borrow
+This also splits failures neatly:
 
-- Condition each decoder step on a soft sum of encoder states when a single vector bottlenecks.
-- Plot alignments as a debugging surface.
-- Mask pads; use bidirectional source annotations when the task is offline.
-- Know additive vs dot-product as different score functions with the same softmax-sum shape.
-- Move to transformers when you want parallel encoding/decoding training and multi-head mixing; keep this paper for the origin of "look back."
+- If the alignments are right but the output words are wrong, the problem is the decoder's final softmax.
+- If the alignments are wrong, the problem is the scoring network or the bidirectional encoder.
+
+## Common mistakes
+
+- **Not masking padding** in the encoder, so attention weight lands on padding tokens.
+- **Using the decoder state from the wrong time step** (an off-by-one error).
+- **Additive attention in float16** without care, so the scores saturate.
+- **Calling transformer attention a "Bahdanau layer"** in a design doc, which confuses the team about masks and heads.
+
+## From additive scores to production translation
+
+Most teams won't ship additive-attention LSTMs today. But they'll still build "the decoder looks back at the encoder", and the same failures carry over: padding masks, length mismatches, and alignments that look confident while the word is wrong.
+
+If you're building a custom pointer-generator model (one that can copy words directly from the input), start from this additive or dot-product block, and add the copy mechanism afterwards.
+
+Don't start with a 12-layer transformer if the product fills in a 40-token form. A Bahdanau-sized seq2seq model may already be enough, and it's easier to debug with alignment plots.
+
+## What to take away
+
+- When a single vector is a bottleneck, condition each decoder step on a weighted sum of the encoder states.
+- Plot alignments as a debugging tool.
+- Mask padding, and use a bidirectional encoder when you have the whole input up front.
+- Additive and dot-product attention are different scoring functions with the same softmax-then-sum shape.
+- Move to transformers when you want parallel training and multi-head mixing. Keep this paper as the origin of "look back at the input".

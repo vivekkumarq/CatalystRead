@@ -12,11 +12,17 @@ tags:
   - Python
 ---
 
-Hyperparameter tuning is one of the easiest places to burn a compute budget for very little return, mostly because the default mental model (grid search over a reasonable-looking range) scales far worse than intuition suggests. Understanding why, and what actually replaces it, saves real time and real money.
+**Hyperparameters** are the settings you choose before training, like the learning rate or tree depth. Tuning them is one of the easiest ways to burn a compute budget for very little return.
 
-## Grid search's hidden cost is combinatorial, not linear
+That's mostly because the default approach, a grid search over a reasonable-looking range, scales far worse than intuition suggests. Knowing why, and what to use instead, saves real time and real money.
 
-Grid search evaluates every combination of specified values across every hyperparameter. Five hyperparameters with five values each isn't 25 combinations, it's 5^5 = 3,125 full training runs. Worse, grid search spends equal effort on every dimension regardless of how much that dimension actually matters: if only two of your five hyperparameters meaningfully affect performance, grid search still pays the combinatorial cost for the other three doing effectively nothing.
+## Grid search's hidden cost multiplies
+
+**Grid search** tries every combination of the values you list, for every hyperparameter.
+
+Five hyperparameters with five values each isn't 25 combinations. It's 5^5 = 3,125 full training runs.
+
+Worse, grid search spends the same effort on every dimension, whether it matters or not. If only two of your five hyperparameters really affect performance, you still pay the full combinatorial cost for the other three, which are doing almost nothing.
 
 ```python
 from sklearn.model_selection import GridSearchCV
@@ -29,9 +35,11 @@ param_grid = {
 # 5 x 5 x 5 = 125 full training runs, before adding a single more parameter
 ```
 
-## Random search beats grid search on the same budget, for a specific reason
+## Random search beats grid search on the same budget
 
-Bergstra and Bengio's well-known result is that random search outperforms grid search under a fixed compute budget precisely because most hyperparameters don't matter much for a given problem, and random search naturally explores more distinct values along the dimensions that do matter, instead of wasting evaluations on a dense grid along dimensions that don't.
+Bergstra and Bengio's well-known result is that **random search** beats grid search for the same compute budget.
+
+The reason: for any given problem, most hyperparameters don't matter much. Random search naturally tries more *different* values along the dimensions that do matter, instead of wasting runs on a dense grid along the ones that don't.
 
 ```python
 from sklearn.model_selection import RandomizedSearchCV
@@ -46,11 +54,13 @@ param_dist = {
 search = RandomizedSearchCV(model, param_dist, n_iter=50, cv=5, scoring="roc_auc")
 ```
 
-50 random draws here explores a comparable range to the 125-run grid above, at less than half the cost, and empirically tends to find a better configuration because it isn't wasting draws on redundant combinations along low-impact dimensions.
+Here, 50 random draws cover a similar range to the 125-run grid above, at less than half the cost. In practice, they tend to find a better configuration, because they don't waste draws on repeat combinations along unimportant dimensions.
 
-## Bayesian optimization: spend your budget where it's informative
+## Bayesian optimization: spend the budget where it teaches you something
 
-Both grid and random search treat each trial as independent of the others. Nothing learned from trial 10 informs trial 11. Bayesian optimization (via libraries like Optuna or Hyperopt) builds a probabilistic model of how hyperparameters map to performance, using every completed trial to decide where to sample next, concentrating search in promising regions rather than sampling uniformly at random.
+Grid and random search treat every trial as independent. Nothing learned from trial 10 informs trial 11.
+
+**Bayesian optimization** (through libraries like Optuna or Hyperopt) builds a probabilistic model of how the hyperparameters affect performance. It uses every completed trial to decide where to try next, concentrating on promising regions instead of sampling evenly at random.
 
 ```python
 import optuna
@@ -68,18 +78,20 @@ study = optuna.create_study(direction="maximize")
 study.optimize(objective, n_trials=50)
 ```
 
-The `log=True` on `learning_rate` matters: learning rate performance differences tend to be roughly log-uniform, so sampling on a log scale explores 0.01-0.1 and 0.1-1.0 with comparable density instead of oversampling the larger range.
+The `log=True` on `learning_rate` matters. Differences in learning rate tend to matter on a log scale, so sampling on a log scale explores 0.01 to 0.1 about as densely as 0.1 to 1.0, instead of over-sampling the larger range.
 
-## Early stopping trials is free compute savings most people skip
+## Stopping bad trials early is free savings
 
-A large fraction of hyperparameter combinations are clearly bad within the first handful of training iterations. There's no need to run them to completion to know they'll lose. Optuna's pruning callbacks, or a manual early-stopping check against a running best score, cut wasted compute on trials that were never going to be competitive:
+Many hyperparameter combinations are clearly bad within the first few training iterations. You don't need to run them to the end to know they'll lose.
+
+Optuna's **pruning** callbacks, or a manual check against the best score so far, cut the compute wasted on trials that were never going to compete:
 
 ```python
 pruner = optuna.pruners.MedianPruner(n_startup_trials=5, n_warmup_steps=10)
 study = optuna.create_study(direction="maximize", pruner=pruner)
 ```
 
-## Matching strategy to budget
+## Match the strategy to the budget
 
 | Strategy | Best when |
 |---|---|
@@ -88,14 +100,22 @@ study = optuna.create_study(direction="maximize", pruner=pruner)
 | Bayesian optimization | Larger budget available, expensive individual trials, want to exploit learned structure |
 | Bayesian + pruning | Same as above, plus trials that reveal early whether they're worth finishing |
 
-The general lesson holds regardless of which tool you pick: treat the search strategy itself as a decision with a cost, not a formality to run once and forget, and match the sophistication of the search to how expensive each individual trial actually is, Bayesian optimization's overhead isn't worth it for a model that trains in two seconds, but it pays for itself quickly once individual trials take twenty minutes.
+Whatever tool you pick, the lesson is the same: the search strategy is itself a decision with a cost. Match how sophisticated it is to how expensive each trial is.
 
-## A worked failure mode
+Bayesian optimization's overhead isn't worth it for a model that trains in two seconds. It pays for itself quickly once each trial takes twenty minutes.
 
-A 10,000-trial grid searches learning rate and tree depth while the target is leaked. The "best" model is a lottery ticket on the test set. Random search on a log grid with 40 trials and early stopping would have been cheaper and more honest. Another team tunes on production live. The failure is compute as a substitute for a clean split. Budget trials, use successive halving, and freeze test.
+## A real way this goes wrong
 
-## When this is the wrong tool
+- A 10,000-trial grid search tunes the learning rate and tree depth, while the target is leaking into the features. The "best" model is just a lucky draw on the test set.
+- Random search on a log scale, with 40 trials and early stopping, would have been cheaper and more honest.
+- Another team tunes directly on live production traffic.
 
-Giant search is the wrong tool before a baseline works. Do not tune 30 knobs on 200 rows. AutoML will not fix leakage. Tune when the pipeline is clean and extra points of metric matter.
+The root mistake is using compute as a substitute for a clean data split. Budget your trials, use successive halving (dropping the weakest half of trials at each round), and keep the test set frozen.
 
-Copy-paste from an internal success is still a failure mode. The last team had different traffic, a different datastore, and six months of scars. "Hyperparameter Tuning Strategies That Don't Waste Compute" should be adopted with the scars attached: the dashboard they wished they had, the migration they feared, the incident that made the rule. If those artifacts are missing, you are adopting a slide. Spend a day interviewing the last on-call before you spend a quarter implementing their diagram.
+## When a big search is the wrong tool
+
+- Before you even have a working baseline.
+- Don't tune 30 settings on 200 rows.
+- AutoML won't fix leakage.
+
+Tune once the pipeline is clean, and the extra points of metric actually matter.

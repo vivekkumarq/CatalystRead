@@ -12,11 +12,18 @@ tags:
   - Python
 ---
 
-Recommendation systems come down to answering one question in one of two fundamentally different ways: "what do people similar to you like?" or "what is similar to what you already like?" Almost every production recommender is some combination of these two ideas, and the trade-offs between them explain most of the design decisions you'll actually make.
+A recommendation system answers one question, in one of two fundamentally different ways:
 
-## Collaborative filtering: recommendations from behavior, not content
+- **"What do people like you enjoy?"** That's **collaborative filtering**.
+- **"What is similar to what you already enjoy?"** That's **content-based filtering**.
 
-Collaborative filtering ignores what an item actually is and instead uses patterns in interaction data, who bought, watched, or rated what. The classic formulation is matrix factorization: represent the user-item interaction matrix as the product of two lower-dimensional matrices, a user embedding matrix and an item embedding matrix, learned so that their dot product approximates observed interactions.
+Almost every production recommender combines the two, and their trade-offs explain most of the design decisions you'll actually make.
+
+## Collaborative filtering: learning from behaviour, not content
+
+Collaborative filtering ignores what an item actually *is*. It uses patterns in interaction data instead: who bought, watched or rated what.
+
+The classic approach is **matrix factorization**. You take the big user-by-item table of interactions, and represent it as the product of two smaller matrices: one of **user embeddings** and one of **item embeddings**. They're learned so that the dot product of a user and an item approximates how that user interacted with that item.
 
 ```python
 import numpy as np
@@ -33,24 +40,33 @@ def matrix_factorization(R, k, steps=500, lr=0.01, reg=0.02):
     return P, Q
 ```
 
-The strength of this approach is that it discovers patterns no one would think to hand-engineer. It might learn that people who like a particular obscure film also tend to like a specific genre of music, purely from co-occurrence in behavior, with no notion of "film" or "music" ever encoded. The weakness is the cold-start problem: a brand-new user with no interaction history, or a brand-new item nobody has interacted with yet, has no signal for the factorization to work with.
+**Its strength** is finding patterns nobody would think to hand-code. It might learn that people who like one obscure film also tend to like a particular genre of music, purely from behaviour, without ever knowing what a "film" or "music" is.
 
-## Content-based filtering: recommendations from item attributes
+**Its weakness** is the **cold-start problem**. A brand-new user with no history, or a brand-new item nobody has interacted with yet, gives the factorization nothing to work with.
 
-Content-based approaches represent items by their actual features (genre, cast, text description, product category, price) and recommend items similar to ones a user has already liked, using similarity in that feature space rather than similarity in behavior. This directly solves the item cold-start problem: a brand-new item can be recommended immediately based on its attributes, without needing any interaction history to accumulate first.
+## Content-based filtering: learning from item attributes
 
-The trade-off is that content-based recommendations tend to stay narrow. A user who likes one true-crime podcast gets recommended more true-crime podcasts, with little of the serendipitous cross-category discovery collaborative filtering can surface by exploiting patterns across the whole user base.
+Content-based approaches describe items by their actual features: genre, cast, text description, product category, price. They recommend items similar to ones the user has already liked, using similarity of those features rather than similarity of behaviour.
 
-## Where each one actually breaks
+**This directly solves item cold start.** A brand-new item can be recommended immediately, based on its attributes, with no interaction history needed.
+
+**The trade-off is narrowness.** A user who likes one true-crime podcast gets recommended more true-crime podcasts, with little of the surprising cross-category discovery that collaborative filtering can find by using patterns across all users.
+
+## Where each one breaks
 
 | Approach | Strength | Failure mode |
 |---|---|---|
 | Collaborative filtering | Discovers non-obvious behavioral patterns | Cold start for new users and items |
 | Content-based | Works immediately for new items | Narrow, low-serendipity recommendations |
 
-## Hybrid systems are the practical default
+## Hybrids are the practical default
 
-Most production systems blend both: using content-based signals to handle new items and new users, and collaborative signals once enough interaction data has accumulated to make them reliable, often via a learned model that takes both sets of features as input rather than choosing one output over the other:
+Most production systems blend both:
+
+- content-based signals handle new items and new users,
+- collaborative signals take over once enough interaction data has built up to be reliable.
+
+Often this happens through a learned model that takes *both* sets of features as input, rather than choosing one output over the other:
 
 ```python
 features = np.concatenate([
@@ -62,18 +78,28 @@ features = np.concatenate([
 score = ranking_model.predict(features)
 ```
 
-## Retrieval versus ranking is the architecture that actually ships
+## Retrieval then ranking: the architecture that actually ships
 
-At real scale, you rarely score every item for every user directly, with millions of items, that's computationally infeasible per request. Production systems split the problem into a fast retrieval stage that narrows millions of items down to a few hundred plausible candidates (often using approximate nearest-neighbor search over embeddings), followed by a more expensive, more accurate ranking model that scores just that shortlist. Collaborative and content-based signals both feed into this pipeline, but usually at different stages: content features are often cheap enough to use in retrieval, while the richer, slower ranking model is where most of the modeling complexity and most of the offline/online evaluation effort actually lives.
+At real scale, you can't score every item for every user. With millions of items, that's far too slow per request. Production systems split the problem in two:
 
-Getting this two-stage structure right typically matters more to production quality than which single algorithm you pick for either stage. A mediocre ranking model over well-chosen candidates beats a great model with no efficient way to narrow the field first.
+1. **Retrieval:** a fast stage that narrows millions of items down to a few hundred plausible candidates, often using approximate nearest-neighbour search over embeddings.
+2. **Ranking:** a more expensive, more accurate model that scores just that shortlist.
 
-## A worked failure mode
+Both collaborative and content signals feed into this pipeline, usually at different stages. Content features are often cheap enough for retrieval. The richer, slower ranking model is where most of the modelling complexity, and most of the offline and online evaluation effort, really lives.
 
-Collaborative filtering is launched on day one of a catalog; new items and new users get nothing (cold start). A popularity model would have been the right default. Content-based is then fed product descriptions that are SEO spam, so similar items are keyword clones. The failure is a method that does not match density. Hybrid: popularity and content for cold, collaborative when you have overlap, and an exploration budget.
+Getting this two-stage structure right usually matters more to production quality than which algorithm you pick for either stage. A mediocre ranking model over well-chosen candidates beats a great model with no efficient way to narrow the field first.
 
-## When this is the wrong tool
+## A real way this goes wrong
 
-Collaborative filtering is the wrong tool with almost no overlap. Content-based is the wrong tool if items have no features. Do not recommend from raw clicks without a dwell or purchase signal. Start with simple rankers you can explain.
+- Collaborative filtering is launched on day one of a new catalogue. New items and new users get nothing. A simple popularity model would have been the right default.
+- Content-based filtering is then fed product descriptions full of SEO spam, so "similar" items are just keyword clones.
 
-A worked anti-pattern: the team ships the architecture, then staffs it like a toy. "Recommendation Systems: Collaborative vs. Content-Based Filtering" needs boring operations: backups, timeouts, ownership, and a budget for the tax the idea always charges (compaction, replay, dual writes, extra latency, extra types). Unstaffed taxes come due at 2am. Put the tax in the design doc's cost section. If leadership wants the benefit without the tax, the honest answer is a smaller idea, not a heroic on-call rotation.
+The root mistake is a method that doesn't match how much data you have. Go hybrid: popularity and content for cold starts, collaborative filtering once users and items overlap, plus a budget for exploration.
+
+## When each is the wrong tool
+
+- Collaborative filtering fails when there's almost no overlap between users.
+- Content-based filtering fails when items have no useful features.
+- Don't recommend from raw clicks without a stronger signal, like time spent or purchases.
+
+Start with simple rankers you can explain.

@@ -12,15 +12,29 @@ tags:
   - MLOps
 ---
 
-Teams routinely spend weeks tuning a model architecture and a single afternoon auditing the labels it's trained on, which is roughly backwards in terms of expected return. A model architecture change might buy you a point or two of accuracy. Fixing systematically wrong labels can buy you far more, because every hour spent training on bad labels is an hour spent teaching the model a pattern that isn't real, and no amount of tuning fixes a target that's wrong.
+Teams often spend weeks tuning a model's architecture, and a single afternoon checking the labels it's trained on. In terms of payoff, that's roughly backwards.
 
-## Label noise doesn't average out the way people assume
+A change of architecture might buy you a point or two of accuracy. Fixing labels that are systematically wrong can buy far more.
 
-The comforting assumption is that random label noise "averages out" and the model learns the true pattern anyway, given enough data. This is true only for genuinely random noise at moderate rates, and it's rarely what real label noise looks like. Real label noise is usually systematic: a particular annotator consistently mislabels a specific edge case, a labeling instruction was ambiguous for a whole category of examples, or an automated labeling heuristic fails identically on a specific data segment every time. Systematic noise doesn't average out. It teaches the model a specific, reproducible wrong pattern for that segment, and you'll only notice as a persistent blind spot in production that no amount of additional random noise-free data elsewhere fixes.
+Every hour spent training on bad labels teaches the model a pattern that isn't real. No amount of tuning can fix a target that's wrong.
 
-## Finding likely label errors without manually reviewing everything
+## Label noise doesn't simply average out
 
-You don't need to hand-review an entire dataset to find where labels are probably wrong. Training a model, then looking at where it disagrees with the label with high confidence, is a strong signal, either the model has learned something genuinely wrong, or the label is:
+The comforting assumption is that random label noise "averages out", so the model learns the true pattern anyway, given enough data.
+
+That's only true for genuinely **random** noise at moderate levels, and real label noise rarely looks like that. Real noise is usually **systematic**:
+
+- one annotator consistently mislabels a particular edge case,
+- a labelling instruction was ambiguous for a whole category of examples,
+- an automated labelling rule fails the same way on one slice of data, every time.
+
+Systematic noise doesn't average out. It teaches the model a specific, repeatable wrong pattern for that slice. You'll only notice it as a stubborn blind spot in production, and adding more clean data elsewhere won't fix it.
+
+## Finding likely label errors without reviewing everything
+
+You don't need to review a whole dataset by hand to find where labels are probably wrong.
+
+Train a model, then look for places where it **confidently disagrees** with the label. Either the model learned something wrong, or the label is wrong:
 
 ```python
 model.fit(X_train, y_train)
@@ -34,11 +48,15 @@ suspects = (
 review_queue = X_train[suspects]
 ```
 
-A high-confidence disagreement between model and label, on training data the model has already seen, is disproportionately likely to be a label error rather than a hard example. A genuinely hard example tends to produce low-confidence, uncertain predictions, not confident disagreement. This doesn't replace a real audit, but it turns "review everything" into "review this specific, much smaller, high-yield subset first."
+When a model confidently disagrees with a label on data it has already trained on, that's much more likely to be a label error than a hard example. Genuinely hard examples tend to get *uncertain*, low-confidence predictions, not confident disagreement.
+
+This doesn't replace a proper audit. But it turns "review everything" into "review this much smaller, high-yield set first".
 
 ## Consistency matters as much as correctness
 
-Two annotators can each be individually reasonable and still disagree with each other on a meaningful fraction of examples, especially on genuinely ambiguous cases near a category boundary. Measuring inter-annotator agreement (Cohen's kappa for two annotators, Fleiss' kappa for more) tells you whether your labeling task itself is well-specified before you spend money scaling up collection:
+Two annotators can each be reasonable and still disagree on a meaningful share of examples, especially ambiguous cases near the boundary between categories.
+
+Measuring **inter-annotator agreement** tells you whether the labelling task itself is well defined, before you spend money collecting more. Use **Cohen's kappa** for two annotators, and **Fleiss' kappa** for more:
 
 | Kappa range | Interpretation |
 |---|---|
@@ -47,22 +65,38 @@ Two annotators can each be individually reasonable and still disagree with each 
 | 0.6 - 0.8 | Good. Some genuine edge-case ambiguity remains |
 | > 0.8 | Strong agreement: task is well-specified |
 
-Low kappa isn't just a data quality problem, it's information: it usually means the category boundary itself needs a clearer written definition, and no amount of additional annotator training fixes an ambiguous instruction.
+Low kappa isn't just a data quality problem. It's information. It usually means the boundary between categories needs a clearer written definition, and no amount of annotator training fixes an ambiguous instruction.
 
-## Distribution mismatch between labeled data and production data
+## The data doesn't match production
 
-A dataset can have perfectly correct labels and still be low quality for your purposes, if the examples it contains don't represent what the model will actually see in production. Historical fraud data collected before a major product change, or labeled images that skew toward well-lit studio conditions when production traffic is mostly low-light phone cameras, both produce a model that's accurate on its own training distribution and disappointing in the real one. This is a data quality problem, not a modeling problem, and no architecture change fixes it. The fix is collecting or reweighting data to actually match production conditions.
+A dataset can have perfectly correct labels and still be poor quality *for your purpose*, if its examples don't represent what the model will actually see. For example:
 
-## Where to actually spend the marginal hour
+- fraud data collected before a major product change,
+- labelled images taken mostly in bright studio lighting, when production traffic is mostly dim phone-camera photos.
 
-Given a fixed amount of time before a model needs to ship, the return on an hour spent auditing high-confidence label disagreements, checking inter-annotator agreement on ambiguous categories, or comparing training data distribution against production traffic tends to exceed the return on an additional hour of hyperparameter tuning, especially once tuning has already found a reasonable configuration. Model quality has a ceiling set by label quality; past a certain point, better tuning just gets you closer to that ceiling faster. It doesn't raise it.
+Both produce a model that's accurate on its own training data, and disappointing in the real world. That's a data problem, not a modelling problem, and no architecture change fixes it. The fix is collecting, or reweighting, data to match real production conditions.
 
-## A worked failure mode
+## Where to spend the next hour
 
-A model is retrained weekly on production labels from a weak heuristic. Accuracy vs the heuristic rises; accuracy vs a held-out human set falls. Nobody budgeted relabeling. A second dataset has 12% swapped labels on the minority class; a bigger net memorizes them. The failure is treating data as free fuel. Spend on agreement checks, gold slices, and a process to stop training on your own bad outputs.
+With a fixed amount of time before a model ships, an hour spent on any of these usually pays off more than another hour of hyperparameter tuning, especially once tuning has already found a reasonable setup:
 
-## When this is the wrong tool
+- auditing high-confidence disagreements between model and label,
+- checking annotator agreement on ambiguous categories,
+- comparing the training data distribution with production traffic.
 
-A data-quality program is the wrong first hire if you have no task definition. Do not delay a v0 with 10k clean rows to wait for a perfect lake. Audits will not help if the label cannot be observed. Invest in data quality when models already fit and errors look like the training set.
+**Label quality sets the ceiling on model quality.** Past a certain point, better tuning just gets you to that ceiling faster. It doesn't raise it.
 
-Treat the counterexample as part of the spec. Someone will apply "The Hidden Cost of Training Data Quality" to a problem that only looks similar at the noun level: same words, different constraints. Require a one-page fit check: scale, consistency, failure domains, and who is on call. If two of those are guesses, run a spike, not a rewrite. The expensive bugs are not the ones in the happy-path tutorial; they are the ones where the tutorial's silent assumptions were load-bearing.
+## A real way this goes wrong
+
+- A model is retrained every week on production labels produced by a weak heuristic. Its accuracy against the heuristic goes up, while its accuracy against a held-out set of *human* labels goes down. Nobody budgeted for relabelling.
+- Another dataset has 12% of its minority-class labels swapped. A bigger network simply memorizes them.
+
+The root mistake is treating data as free fuel. Spend on agreement checks and gold-standard slices, and put a process in place to stop training on your own bad outputs.
+
+## When a data-quality programme is the wrong first move
+
+- If you haven't defined the task, start there.
+- Don't delay a first version that has 10,000 clean rows, waiting for a perfect data lake.
+- Audits can't help if the true label can't actually be observed.
+
+Invest in data quality once models already fit, and their errors look like they come from the training data.

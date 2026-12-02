@@ -16,43 +16,69 @@ sources:
     url: "https://arxiv.org/abs/2111.06377"
 ---
 
-BERT masks tokens; images have more redundancy, so a 15% mask is too easy. The net inpaints from nearby texture. MAE masks a *high* fraction of patches (they like 75%), runs a ViT encoder on the *visible* patches only, then a small decoder that sees encoded patches plus mask tokens and predicts pixel values. He and colleagues get a sample-efficient, compute-efficient pretrain: the encoder never looks at mask tokens until after pretraining, so it processes a quarter of the sequence.
+BERT learns language by hiding (masking) some words and predicting them. Images have far more redundancy than text, so hiding 15% of an image is too easy: the network just fills in the gap from the nearby texture.
 
-After pretrain you throw the decoder away and fine-tune or linear-probe the encoder. That is the product: an initialization, not an inpainting demo, even though the reconstructions are the debugging vis.
+**MAE** (masked autoencoders), from He and colleagues, works like this:
 
-## Asymmetry is the systems trick
+1. Split the image into patches, and hide a **high** fraction of them. They prefer 75%.
+2. Run a **ViT encoder** on the *visible* patches only.
+3. Run a small **decoder** that sees the encoded patches plus placeholder "mask tokens", and predicts the pixel values of the hidden patches.
 
-A heavy encoder on few tokens and a light decoder on the full set (with masks) is how they keep FLOPs down. If you encode all patches plus masks like a naïve BERT-vision, you lose the win. If you mask only 15%, the task is too local. The high mask ratio is conceptual, not a cute number: it forces global reasoning.
+That makes pretraining efficient in both data and compute. The encoder never sees mask tokens during pretraining, so it only processes about a quarter of the sequence.
 
-Pixel reconstruction is a simple loss (they use MSE on pixels, with optional per-patch normalization). Contrastive methods need big batches and careful augmentations. MAE needs a decoder and a mask sampler. Different production constraints. If you cannot hold SimCLR batches, MAE is friendlier. If you need invariance to a specific aug (color jitter for your domain), contrastive might still match the product better.
+After pretraining, you **throw the decoder away**, and either fine-tune the encoder or train a linear probe on top of it. The product is a good starting point for the encoder, not an inpainting demo, even though the reconstructed images are a useful debugging view.
 
-## Fine-tune protocol matters
+## The lopsided design is the trick
 
-They report linear probes and end-to-end fine-tunes. A weak probe does not mean a weak encoder. Use the paper's fine-tune recipe (LR, layer decay, epochs) before you abandon MAE. Detection and segmentation need adapters (FPN on ViT): MAE does not emit a pyramid by itself.
+A heavy encoder working on few patches, plus a light decoder working on the full set, is how MAE keeps FLOPs down.
 
-## A worked mask bug
+- If you encode *all* patches plus mask tokens, like a naive "BERT for vision", you lose that win.
+- If you only mask 15%, the task stays too local.
 
-You sample random patches but accidentally leak mask positions into the encoder via a bad implementation that inserts mask tokens early. Compute goes up, accuracy behaves like a different paper. Unit-test that encoder sequence length is `(1 - mask_ratio) * N`. Visualize reconstructions: if they are too sharp too early, the task may be too easy (mask ratio too low).
+The high mask ratio isn't just a cute number. It forces the model to reason about the whole image.
 
-## Failure modes
+**MAE versus contrastive learning:**
 
-**Decoder left attached** at fine-tune, wasting RAM, or encoder not receiving the right weights.
+- MAE's loss is simple: mean squared error on pixels, optionally normalized per patch. You need a decoder and a mask sampler.
+- Contrastive methods need large batches and carefully chosen augmentations.
 
-**MSE on a dataset where semantics ≠ pixels** (you reconstruct lighting, not objects). Try a HOG or perceptual target only if you measure.
+These suit different production limits. If you can't afford SimCLR-sized batches, MAE is friendlier. If you need the model to ignore a specific change, like colour jitter in your domain, contrastive learning may match the product better.
 
-**Tiny data pretrain** that memorizes images; MAE is not magic few-shot.
+## The fine-tuning recipe matters
 
-**Comparing to supervised ViT pretrained on JFT** as if the data matched.
+The paper reports both linear probes and full fine-tuning. A weak linear probe doesn't mean the encoder is weak.
 
+Use the paper's fine-tuning recipe (learning rate, layer-wise decay, number of epochs) before giving up on MAE.
 
-## Transfer beyond classification
+For detection and segmentation, you need adapters such as an FPN on top of the ViT. MAE doesn't produce a multi-scale feature pyramid on its own.
 
-MAE encoders feed detectors and segmenters via ViT adapters (simple FPN, ViTDet). Pixel pretraining does not magically create multi-scale maps; you still build a neck. If detection mAP is weak after a great ImageNet fine-tune, the neck and resolution, not the MAE loss, are the first suspects. Keep a reconstruction visualization in the training job: if it stops looking like the image family you care about (x-rays vs ImageNet), your pretrain domain is wrong.
+## An example: a masking bug
 
-## What you can borrow
+You sample random patches correctly, but a bad implementation inserts the mask tokens *before* the encoder. Compute goes up, and accuracy behaves like a different paper.
 
-- Mask aggressively so reconstruction cannot be local copy-paste.
-- Encode visible patches only; keep the decoder small and disposable.
-- Use MAE when you want ViT inits without contrastive batch taxes.
-- Follow a known fine-tune recipe before judging the encoder.
-- Prefer contrastive or supervised pretrain when your invariances are specific and labels or augs already encode them.
+Unit-test that the encoder's sequence length is `(1 - mask_ratio) * N`.
+
+Also look at the reconstructions. If they're too sharp too early, the task may be too easy, meaning the mask ratio is too low.
+
+## Common mistakes
+
+- **Leaving the decoder attached** during fine-tuning, wasting memory, or not loading the right weights into the encoder.
+- **Pixel loss on data where meaning isn't in the pixels.** You end up reconstructing lighting, not objects. Try a HOG or perceptual target, but only if you measure the difference.
+- **Pretraining on tiny datasets**, where the model just memorizes images. MAE isn't magic few-shot learning.
+- **Comparing with a supervised ViT pretrained on JFT**, as if the data were the same.
+
+## Beyond classification
+
+MAE encoders feed detectors and segmenters through ViT adapters, like a simple FPN or ViTDet. Pixel pretraining doesn't magically create multi-scale feature maps. You still need to build a neck.
+
+If detection mAP is weak after a great ImageNet fine-tune, suspect the neck and the input resolution first, not the MAE loss.
+
+Keep a reconstruction view in your training job. If the reconstructions stop looking like the kind of images you care about (X-rays versus ImageNet photos), your pretraining domain is wrong.
+
+## What to take away
+
+- Mask aggressively, so the model can't just copy from neighbouring patches.
+- Encode only the visible patches, and keep the decoder small and disposable.
+- Use MAE when you want good ViT starting weights without the large-batch cost of contrastive learning.
+- Follow a known fine-tuning recipe before judging the encoder.
+- Prefer contrastive or supervised pretraining when the invariances you need are specific, and your labels or augmentations already capture them.

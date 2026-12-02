@@ -12,17 +12,27 @@ tags:
 trending: true
 ---
 
-A model that scored 0.91 AUC at launch doesn't stay at 0.91 forever. The world it was trained on keeps moving, and the model doesn't know that. Drift is the term for that gap growing, and the uncomfortable part is that it's usually invisible until someone downstream notices revenue or conversion dipping: long after the model itself started degrading.
+A model that scored 0.91 AUC at launch doesn't stay at 0.91 forever. The world it was trained on keeps moving, and the model doesn't know.
+
+**Drift** is the name for that gap growing. The uncomfortable part is that it's usually invisible until someone downstream notices revenue or conversion dipping, long after the model itself started getting worse.
 
 ## Two different problems that get lumped together
 
-**Data drift** (also called covariate shift) is when the distribution of input features changes, but the underlying relationship between features and target stays the same. A fraud model trained on pre-holiday transaction patterns seeing a flood of gift-card purchases in December is data drift. The inputs look different, but fraud is still fraud the same way.
+**Data drift** (also called **covariate shift**): the distribution of the input features changes, but the relationship between the features and the answer stays the same.
 
-**Concept drift** is when the relationship itself changes. The same input now maps to a different output. A churn model where "cancels within 30 days of a price increase" used to mean price sensitivity, but after a competitor's product launch means something else entirely, is concept drift. This one is more dangerous because retraining on old labels won't fix it. You need new labels that reflect the new relationship.
+> Example: a fraud model trained on normal spending sees a flood of gift-card purchases in December. The inputs look different, but fraud still looks like fraud.
 
-## Detecting it before the dashboard tells you
+**Concept drift**: the relationship itself changes. The same input now leads to a different answer.
 
-The most direct approach is comparing the distribution of live features against the training distribution, using a statistical test per feature. Population Stability Index (PSI) is the standard for this in industry:
+> Example: in a churn model, "cancels within 30 days of a price increase" used to mean price sensitivity. After a competitor launches a product, it means something else entirely.
+
+Concept drift is more dangerous, because retraining on the old labels won't fix it. You need new labels that reflect the new relationship.
+
+## Catching it before the dashboard does
+
+The most direct approach is comparing the distribution of each live feature with its distribution in the training data, using a statistical test.
+
+The **Population Stability Index (PSI)** is the industry standard for this:
 
 ```python
 import numpy as np
@@ -37,9 +47,18 @@ def psi(expected, actual, buckets=10):
     return np.sum((a_pct - e_pct) * np.log(a_pct / e_pct))
 ```
 
-A rough industry convention: PSI below 0.1 means no significant shift, 0.1–0.25 means moderate shift worth watching, above 0.25 means the distribution has meaningfully changed and you should treat the model's outputs with suspicion. Run this per feature, not just on the overall prediction distribution. A single dominant feature drifting can be masked by aggregate metrics staying flat.
+A rough industry rule of thumb:
 
-For concept drift, PSI on inputs won't catch it, because the inputs haven't necessarily moved. You need either delayed ground truth (comparing predictions to actual outcomes once they arrive) or a proxy: model confidence distribution shifting, or an increase in disagreement between the production model and a periodically retrained shadow model.
+- **PSI below 0.1:** no significant shift.
+- **0.1 to 0.25:** a moderate shift worth watching.
+- **Above 0.25:** the distribution has meaningfully changed. Treat the model's outputs with suspicion.
+
+Run it **per feature**, not just on the overall prediction distribution. One important feature drifting can be hidden by aggregate metrics that stay flat.
+
+**PSI won't catch concept drift**, because the inputs may not have moved at all. For that you need either:
+
+- **delayed ground truth**: comparing predictions with actual outcomes once they arrive, or
+- **a proxy**: a shift in how confident the model is, or growing disagreement between the production model and a regularly retrained shadow model.
 
 ## Building the monitoring loop
 
@@ -50,20 +69,33 @@ For concept drift, PSI on inputs won't catch it, because the inputs haven't nece
 | Label-based accuracy/AUC | Both, definitively | Delayed by feedback loop |
 | Shadow model disagreement | Concept drift | Immediate, but noisy |
 
-The immediate signals are your early warning system; the label-based signal is ground truth but arrives too late to prevent damage on its own. Most mature setups alert on the immediate signals and use the delayed signal to confirm.
+The immediate signals are your early warning system. The label-based signal is the ground truth, but on its own it arrives too late to prevent damage. Most mature setups alert on the immediate signals, and use the delayed one to confirm.
 
-## What to actually do when drift fires
+## What to do when drift fires
 
-Don't auto-retrigger a full retrain the moment PSI crosses a threshold. That's how you end up retraining on a one-day anomaly (a marketing campaign, a holiday) and baking noise into production. Instead: alert a human, hold the affected feature or segment for review, and only retrain once you've confirmed the shift is structural rather than transient. For concept drift specifically, retraining on the same labeling logic that's now stale won't help. You often need to revisit label definitions before touching the model at all.
+**Don't automatically retrain** the moment PSI crosses a threshold. That's how you end up retraining on a one-day blip, like a marketing campaign or a holiday, and baking noise into production.
 
-Drift monitoring isn't a nice-to-have you add after an incident. It's the mechanism that turns "the model is degrading somewhere" into "feature X on segment Y drifted starting three days ago," which is the difference between a two-hour fix and a two-week investigation.
+Instead:
 
-## A worked failure mode
+1. Alert a person.
+2. Hold the affected feature or segment for review.
+3. Retrain only once you've confirmed the shift is structural, not temporary.
 
-PSI on inputs pages every Monday because a weekly batch shift is expected. Nobody watches score distributions or delayed labels. A retrain on drifted heuristic labels cements the new (worse) world. The failure is a noisy monitor without an action. Monitor features and predictions, confirm with labels, then retrain or fall back to a known model.
+For concept drift, retraining with the same labelling logic, which is now out of date, won't help. You often need to revisit how labels are defined before touching the model at all.
 
-## When this is the wrong tool
+Drift monitoring isn't a nice extra to add after an incident. It's what turns "the model is getting worse somewhere" into "feature X drifted on segment Y, starting three days ago". That's the difference between a two-hour fix and a two-week investigation.
 
-Drift dashboards are the wrong tool if you cannot retrain or roll back. Do not retrain daily on 200 rows. Detect drift when you have a response; otherwise you have a graph.
+## A real way this goes wrong
 
-When this pattern is stretched past its assumptions, the first outage looks like a mysterious performance cliff instead of a design limit. "Detecting and Handling Model Drift in Production" fails that way when traffic mix, data shape, or team skill does not match the blog that sold the approach. Keep a kill switch: feature flag, smaller blast radius, or an older path that still works. Measure the thing the idea claims to improve, not a vanity graph. If you cannot name a workload where you would refuse to use it, you have not finished the design.
+- PSI on the inputs pages someone every Monday, because of a weekly batch shift that everyone already expects.
+- Nobody watches the score distribution or the delayed labels.
+- A retrain on drifted labels, produced by a rough heuristic, locks in the new, worse world.
+
+The root mistake is a noisy monitor with no action attached. Monitor features and predictions, confirm with labels, then either retrain or fall back to a known-good model.
+
+## When drift monitoring is the wrong tool
+
+- If you can't retrain or roll back, a drift dashboard just shows you a problem you can't fix.
+- Don't retrain daily on 200 rows.
+
+Detect drift when you have a response ready. Otherwise all you have is a graph. And keep a way back, like a feature flag or an older model that still works.

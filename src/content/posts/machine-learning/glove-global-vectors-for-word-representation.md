@@ -16,43 +16,73 @@ sources:
     url: "https://aclanthology.org/D14-1162/"
 ---
 
-Word2Vec trains on local windows with SGD. GloVe first counts how often words co-occur in a corpus, then trains vectors so the dot product of two words' vectors approximates the logarithm of their co-occurrence, with a weighting function that downplays rare and very frequent pairs. Pennington, Socher, and Manning argued that this uses global statistics more efficiently and showed strong results on word analogy and similarity tasks.
+**Word2Vec** learns word vectors from small local windows of text, one window at a time, using SGD.
 
-Static embeddings are no longer the default for sentence meaning. They are still a baseline for classic NLP, a teaching tool for "vector arithmetic," and sometimes the right lightweight feature for a linear model. If your "embeddings" are GloVe-300 concatenated and fed to a huge transformer, you are mixing eras.
+**GloVe**, from Pennington, Socher and Manning, takes a different route:
 
-## The weighting function is the method
+1. First, count how often every pair of words appears near each other across the whole corpus (the **co-occurrence** counts).
+2. Then train vectors so that the dot product of two words' vectors approximates the **logarithm** of how often they co-occur.
+3. Use a **weighting function** that reduces the influence of very rare and very frequent pairs.
 
-Raw log co-occurrence would let `the` and `and` dominate. Their `f(X_ij)` caps the influence of large counts. If you skip it, you will learn a syntax-heavy space. Window size and whether you distinguish left/right context change the geometry. Analogy tasks are a particular probe, not a universal quality metric. Downstream POS or NER with a frozen GloVe can disagree with analogy scores.
+The authors argued this uses the corpus's global statistics more efficiently, and showed strong results on word analogy and similarity tasks.
 
-OOV is the operational pain. GloVe is a finite vocab. Subword models (fastText, later BPE) exist because of this. If your domain is biomedical, Wikipedia GloVe will miss the terms that matter. Retrain counts on domain text; do not expect 2014 Wikipedia vectors to know your SKUs.
+Static word vectors like these are no longer the default way to capture what a sentence means. But they're still:
 
-## Contextual vs static
+- a baseline for classic NLP,
+- a teaching tool for "vector arithmetic",
+- sometimes the right lightweight feature for a linear model.
 
-BERT-style models give a different vector per occurrence. GloVe gives one vector per type. Polysemy is smashed together. That is fine for bag-of-words classifiers, bad for "bank" the river vs the firm. Do not use cosine on GloVe as a modern semantic search stack without admitting you are in 2014.
+If your "embeddings" are 300-dimensional GloVe vectors glued onto a huge transformer, you're mixing eras.
 
-## A worked domain retrain
+## The weighting function *is* the method
 
-You build a 20k-term co-occurrence on support tickets, train GloVe, and nearest neighbors for `refund` look like your product, not like Wikipedia. A linear SVM on averaged GloVe beats TF-IDF slightly. A fine-tuned sentence encoder beats both. You keep GloVe as a cheap baseline in CI so the encoder cannot regress below a count-based floor. That is a healthy borrow.
+Without it, raw log co-occurrence would let words like "the" and "and" dominate everything. GloVe's weighting function `f(X_ij)` caps the influence of large counts. Skip it, and you learn a space that's mostly about grammar.
 
-## Failure modes
+The window size, and whether you separate left context from right context, also change the shape of the space.
 
-**L2-normalizing inconsistently** between train and query.
+Analogy tasks are one particular probe, not a universal quality measure. With frozen GloVe vectors, downstream tasks like part-of-speech tagging or named-entity recognition can disagree with analogy scores.
 
-**Using analogy puzzles as a ship gate** for a classifier.
+**Out-of-vocabulary words** are the real operational pain. GloVe has a fixed vocabulary. Subword models (fastText, and later BPE) exist because of this.
 
-**Adding GloVe to a model that already has a learned embedding table** and double-counting.
+If your domain is biomedical, GloVe trained on Wikipedia will miss the terms that matter. Retrain the counts on your own domain's text. Don't expect 2014 Wikipedia vectors to know your product SKUs.
 
-**Huge vocab, tiny embedding dim**, underfitting rare words.
+## Contextual versus static vectors
 
+- **BERT-style models** give a different vector for each *occurrence* of a word, depending on its sentence.
+- **GloVe** gives one vector per *word*, whatever the context.
+
+So different meanings of a word get squashed together. That's fine for bag-of-words classifiers, but bad for "bank" the river versus "bank" the company.
+
+Don't build a modern semantic search system on cosine similarity over GloVe without admitting you're working in 2014.
+
+## An example: retraining on your own domain
+
+You build a co-occurrence table over 20,000 terms from your support tickets and train GloVe on it. Now the nearest neighbours of `refund` look like *your* product, not like Wikipedia.
+
+- A linear SVM on averaged GloVe vectors slightly beats TF-IDF.
+- A fine-tuned sentence encoder beats both.
+
+You keep GloVe as a cheap baseline in CI, so the encoder can never quietly regress below a simple count-based floor. That's a healthy way to use it.
+
+## Common mistakes
+
+- **Normalizing vectors inconsistently** between training and querying.
+- **Using analogy puzzles as a gate** for shipping a classifier.
+- **Adding GloVe to a model that already learns its own embedding table**, and counting the same information twice.
+- **A huge vocabulary with a tiny vector size**, which underfits rare words.
 
 ## Vector arithmetic is a demo
 
-`king - man + woman` is a teaching visualization, not a fairness or semantics guarantee. Gender and stereotype axes sit in the same space. If you use GloVe in a ranking product, test for those axes. Count-based methods make the corpus statistics obvious: they will reflect the crawl. That honesty is useful compared with a mysterious 768-d sentence encoder, but it is not neutrality. Combine GloVe with a stopword policy and a domain stoplist so cosine on `the` does not dominate.
+`king - man + woman` is a teaching visual, not a guarantee about fairness or meaning. Gender and stereotype directions live in the same space.
 
-## What you can borrow
+If you use GloVe in a ranking product, test for those directions. Count-based methods make the corpus's statistics obvious: they'll reflect whatever was crawled. That openness is useful compared with a mysterious 768-dimensional sentence encoder, but it isn't neutrality.
 
-- Fit vectors to global log co-occurrence with a cap on frequent pairs when you want cheap static word features.
-- Retrain on domain counts; off-the-shelf Wikipedia GloVe is a generic prior.
-- Keep a static-embedding baseline under neural encoders.
-- Plan for OOV; static vocab is a product constraint.
+Combine GloVe with a stopword policy and a domain-specific stoplist, so similarity isn't dominated by words like "the".
+
+## What to take away
+
+- When you want cheap, static word features, fit vectors to global log co-occurrence counts, with a cap on very frequent pairs.
+- Retrain on your own domain's counts. Off-the-shelf Wikipedia GloVe is only a generic starting point.
+- Keep a static-embedding baseline underneath your neural encoders.
+- Plan for out-of-vocabulary words. A fixed vocabulary is a real product limit.
 - Use contextual encoders when meaning depends on the sentence.

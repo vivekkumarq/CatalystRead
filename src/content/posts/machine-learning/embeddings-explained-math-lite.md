@@ -12,17 +12,31 @@ tags:
   - Embeddings
 ---
 
-An embedding is a list of numbers that represents something (a word, an image, a product, a user) in a way that makes similar things end up with similar lists of numbers. That's the entire idea. Everything else (dot products, cosine similarity, the specific dimensionality you choose) is implementation detail in service of that one property.
+An **embedding** is a list of numbers that represents something (a word, an image, a product, a user) so that **similar things end up with similar lists of numbers**.
+
+That's the whole idea. Everything else, like dot products, cosine similarity or how many dimensions you choose, is implementation detail serving that one property.
 
 ## Why not just use a one-hot vector?
 
-The naive way to represent a category is one-hot encoding: a vector of all zeros except a single 1 marking which category it is. This works but throws away all relationships between categories: "cat" and "dog" end up exactly as different from each other as "cat" and "spreadsheet," because every pair of one-hot vectors is equally far apart by construction. There's no way to express "these two are similar" in that representation.
+The simplest way to represent a category is **one-hot encoding**: a vector of all zeros, with a single 1 marking which category it is.
 
-Embeddings fix this by learning a lower-dimensional, dense vector for each item such that the geometry of the space reflects real similarity. Two words that appear in similar contexts end up close together; two products frequently bought by the same customers end up close together. The dimensions themselves usually aren't individually interpretable (you can't point at dimension 47 and say "that's formality") but the overall geometry carries meaning.
+That works, but it throws away every relationship between categories. "Cat" and "dog" end up exactly as different as "cat" and "spreadsheet", because every pair of one-hot vectors is the same distance apart. There's no way to say "these two are similar".
 
-## How the numbers get learned, without the calculus
+Embeddings fix this. They learn a shorter, dense vector for each item, arranged so the geometry of the space reflects real similarity:
 
-You don't hand-design embeddings; you learn them by training a model on a task where getting the embedding "right" helps the model perform better, then keeping the learned vectors and discarding the rest of the model. Word2Vec's skip-gram objective is a clean example: given a word, predict the words that appear near it in real text. A model that's good at this prediction task has necessarily learned to place words with similar neighbors close together in vector space, because that's what makes the prediction easy.
+- two words that appear in similar contexts end up close together,
+- two products often bought by the same customers end up close together.
+
+The individual dimensions usually don't mean anything you can name. You can't point at dimension 47 and say "that's formality". But the overall geometry carries meaning.
+
+## How the numbers are learned, without the calculus
+
+You don't design embeddings by hand. You **learn** them:
+
+1. Train a model on a task where good embeddings help it do well.
+2. Keep the learned vectors, and throw away the rest of the model.
+
+Word2Vec's skip-gram objective is a clean example. Given a word, predict the words that appear near it in real text. A model that's good at this has *had* to place words with similar neighbours close together, because that's what makes the prediction easy.
 
 ```python
 from sklearn.metrics.pairwise import cosine_similarity
@@ -35,13 +49,17 @@ queen = np.array([0.24, 0.91, -0.10, 0.05])
 similarity = cosine_similarity([king], [queen])[0][0]
 ```
 
-Cosine similarity measures the angle between two vectors, ignoring magnitude. It answers "do these point in the same direction," which tends to be a more robust notion of similarity than raw Euclidean distance, especially in the high-dimensional spaces embeddings typically live in.
+**Cosine similarity** measures the angle between two vectors, ignoring their length. It answers "do these point in the same direction?" That tends to be a more robust measure of similarity than straight-line (Euclidean) distance, especially in the high-dimensional spaces where embeddings live.
 
 ## The famous analogy trick isn't magic, it's geometry
 
-The classic demonstration — `king - man + woman ≈ queen` — works because the training objective pushes the model to encode relationships as consistent directions in the space. If "man to king" and "woman to queen" both represent the same relationship (person to monarch), and the model has learned that relationship consistently, then the vector difference for one pair approximates the vector difference for the other. This doesn't always work as cleanly as the famous example suggests, but the underlying mechanism (relationships as directions, not just points as locations) is real and shows up throughout embedding-based systems.
+The classic demonstration is `king - man + woman ≈ queen`.
 
-## What dimensionality actually trades off
+It works because training pushes the model to encode relationships as **consistent directions** in the space. If "man to king" and "woman to queen" both represent the same relationship (person to monarch), and the model has learned that relationship consistently, then the difference between one pair roughly equals the difference between the other.
+
+It doesn't always work as neatly as the famous example suggests. But the underlying idea, relationships as *directions* and not just items as *points*, is real, and shows up throughout embedding-based systems.
+
+## What the number of dimensions trades off
 
 | Dimensionality | Trade-off |
 |---|---|
@@ -49,18 +67,31 @@ The classic demonstration — `king - man + woman ≈ queen` — works because t
 | Medium (e.g. 300-768) | Common default for text; balances capacity and cost |
 | High (e.g. 1500+) | Captures finer distinctions; more storage and compute per comparison |
 
-More dimensions aren't free: every dimension adds storage and compute cost to every similarity search you run, and past a certain point additional dimensions mostly encode noise or redundant information rather than new signal.
+More dimensions aren't free. Every dimension adds storage and compute to every similarity search you run. Past a certain point, extra dimensions mostly hold noise or repeated information, not new signal.
 
-## Where this shows up beyond NLP
+## Where this shows up beyond language
 
-The same idea powers recommendation systems (user and item embeddings, where proximity means "likely to be a good match"), image search (visually similar images end up close together), and semantic search over documents (retrieving by meaning rather than keyword overlap). In every case, the actual work happens in two stages: train or download a model that produces good embeddings for your domain, then build an efficient nearest-neighbor search (libraries like FAISS or HNSW-based indexes) over the resulting vectors, since brute-force distance computation stops being practical well before you reach a few million items.
+The same idea powers:
 
-## A worked failure mode
+- **recommendation systems**: user and item embeddings, where being close means "likely a good match",
+- **image search**: visually similar images end up close together,
+- **semantic search** over documents: finding things by meaning rather than shared keywords.
 
-Cosine 0.82 is shown to users as "82% match" across two models trained differently. One batch of vectors is L2-normalized and the next is not, so nearest-neighbor ranks shuffle after a re-embed of half the corpus. The failure is treating a geometric score as a calibrated probability and mixing spaces. Normalize with a documented policy, rebuild indexes atomically, and evaluate with labeled pairs.
+In every case, the work has two stages:
 
-## When this is the wrong tool
+1. Train, or download, a model that produces good embeddings for your domain.
+2. Build a fast **nearest-neighbour search** over the vectors, with a library like FAISS or an HNSW-based index. Comparing against every item one by one stops being practical well before a few million items.
 
-Embeddings are the wrong tool for exact identifier lookup. Do not explain legal relevance with a pretty 2D plot. Use them for similarity you can measure, with a frozen model version on the index.
+## A real way this goes wrong
 
-Copy-paste from an internal success is still a failure mode. The last team had different traffic, a different datastore, and six months of scars. "Embeddings, Explained With Minimal Math" should be adopted with the scars attached: the dashboard they wished they had, the migration they feared, the incident that made the rule. If those artifacts are missing, you are adopting a slide. Spend a day interviewing the last on-call before you spend a quarter implementing their diagram.
+- A cosine score of 0.82 is shown to users as an "82% match", even when comparing vectors from two differently trained models.
+- One batch of vectors is L2-normalized and the next isn't. After half the corpus is re-embedded, the nearest-neighbour rankings shuffle.
+
+The root mistake is treating a geometric score as a calibrated probability, and mixing vectors from different spaces. Normalize according to a documented policy, rebuild indexes all at once, and evaluate with labelled pairs.
+
+## When embeddings are the wrong tool
+
+- Looking up an exact ID.
+- Explaining legal relevance with a pretty 2D plot.
+
+Use embeddings for similarity you can actually measure, with one fixed model version per index.

@@ -16,45 +16,67 @@ sources:
     url: "https://papers.nips.cc/paper/2012/hash/c399862d3b9d6b76c8436e924a68c45b-Abstract.html"
 ---
 
-The 2012 ILSVRC winner was not a better SIFT pipeline. It was an eight-layer convolutional net (five conv, three dense) with ReLUs, local response normalization (later unfashionable), overlapping pooling, dropout in the dense layers, heavy augmentation, and a two-GPU split of the filters. Krizhevsky, Sutskever, and Hinton cut top-5 error by a huge margin relative to the previous year's vision systems. The field's default features became *learned*.
+The winner of the 2012 ImageNet competition (ILSVRC) wasn't a better hand-crafted feature pipeline, like the SIFT-based systems of the time. It was **AlexNet**, by Krizhevsky, Sutskever and Hinton: an eight-layer **convolutional neural network** (five convolutional layers, then three fully connected ones).
 
-You should not ship AlexNet as a 2026 backbone. You should remember which pieces were load-bearing: depth plus compute plus regularization plus a dataset large enough to feed them.
+Its key ingredients were:
 
-## ReLU and dropout were systems choices
+- **ReLU** activations,
+- local response normalization (which later fell out of fashion),
+- overlapping pooling,
+- **dropout** in the fully connected layers,
+- heavy **data augmentation**,
+- splitting the filters across **two GPUs**.
 
-ReLU made training deeper nets easier than saturating sigmoids. Dropout in the 4096-d layers fought co-adaptation on a model that was huge for the time. Augmentation (crops, flips, color jitter) multiplied ImageNet without new labels. If you reimplement AlexNet without dropout and aug, you will overfit and then announce that "convnets do not generalize." They generalized with the whole recipe.
+It cut the top-5 error rate dramatically compared with the previous year's best vision systems. After that, the field's default way to get image features changed: instead of designing them by hand, you *learned* them.
 
-The two-GPU scheme (splitting channels across cards) is a historical parallel-training artifact. It is not how you should shard a ResNet today. It *is* a reminder that the model was designed around memory limits. Today's "the architecture is the architecture" talk forgets that AlexNet's connectivity was partly a VRAM diagram.
+You shouldn't use AlexNet as a backbone in 2026. But it's worth remembering which parts carried the weight: **depth, plus compute, plus regularization, plus a dataset big enough to feed them**.
 
-## What died and what remained
+## ReLU and dropout were system-level choices
 
-Local response normalization mostly died. Dense 4096-d heads died in favor of global average pooling (later papers). ReLU, conv stacks, dropout-as-regularizer, and GPU training remained. Data augmentation remained and grew. The paper is the origin story of that stack, not the end of it.
+- **ReLU** made deeper networks easier to train than "saturating" activations like sigmoid, whose gradients shrink to almost nothing.
+- **Dropout** randomly switched off units in the huge 4,096-unit layers during training. That stopped them from co-adapting, which mattered for a model that was enormous for its time.
+- **Augmentation** (random crops, flips and colour changes) effectively multiplied the ImageNet dataset without new labels.
 
-## A worked lesson for small data
+If you reimplement AlexNet without dropout and augmentation, it will overfit, and you might wrongly conclude that "convnets don't generalize". They did generalize, with the whole recipe.
 
-You train AlexNet-sized dense heads on 2k images. It memorizes. The 2012 system had 1.2M images. Capacity without data is the opposite of the paper. Use a smaller convnet or a modern pretrained encoder. Citing AlexNet to justify a huge dense classifier on a toy set is the inverse of the contribution.
+The two-GPU split, where channels were divided between two cards, is a historical workaround for training in parallel. It isn't how you'd split a ResNet today. But it's a reminder that the model was partly designed around memory limits. Some of AlexNet's connections exist because of how much VRAM a card had.
 
-## Failure modes
+## What died, and what stayed
 
-**Reproducing without the augmentation pipeline.**
+**Died:** local response normalization, and big 4,096-wide fully connected heads, which later papers replaced with global average pooling.
 
-**Using sigmoid activations** and wondering why 2012 depth will not train.
+**Stayed:** ReLU, stacks of convolutional layers, dropout as a regularizer, training on GPUs, and data augmentation, which became even more important.
 
-**Evaluating top-1 only** when the paper's headline was top-5 in a 1000-way problem.
+The paper is the origin story of that toolkit, not its final form.
 
-**Ignoring the GPU implementation details** then claiming a CPU reimplementation "doesn't match."
+## A lesson for small datasets
 
+Train AlexNet-sized fully connected layers on 2,000 images and the model will simply memorize them. The 2012 system had 1.2 million images.
+
+Capacity without data is the *opposite* of the paper's lesson. On small data, use a smaller convnet, or a modern pretrained encoder. Citing AlexNet to justify a huge classifier on a toy dataset gets the contribution backwards.
+
+## Common mistakes
+
+- **Reproducing it without the augmentation pipeline.**
+- **Using sigmoid activations** and wondering why 2012-depth networks won't train.
+- **Only reporting top-1 accuracy**, when the paper's headline number was top-5 accuracy on a 1,000-class problem.
+- **Ignoring the GPU implementation details**, then claiming a CPU reimplementation "doesn't match".
 
 ## What a 2012 winner still teaches a 2026 team
 
-AlexNet's depth is modest by ResNet standards, but the jump versus hand-crafted features was a systems jump: GPUs, ReLU, dropout, and a dataset that could feed them. If your current project is stuck on features you engineered by hand, the 2012 lesson is to put capacity next to data and regularization, not to clone five conv layers. Conversely, if you already have a pretrained 2024 encoder, reimplementing AlexNet for production vision is nostalgia. Use the paper in postmortems when someone proposes a shallow custom net with no aug on a million images: that is leaving the 2012 trick on the table.
+By ResNet standards, AlexNet isn't deep. But the leap over hand-crafted features was a *systems* leap: GPUs, ReLU, dropout, and a dataset big enough to use them.
 
-Local response normalization is a museum piece. Do not add it because it appears in a diagram you copied from a tutorial.
+- If your project is stuck on hand-engineered features, the 2012 lesson is to put capacity next to data and regularization, not to clone five conv layers.
+- If you already have a pretrained encoder from 2024, reimplementing AlexNet for production vision is just nostalgia.
 
-## What you can borrow
+The paper is useful in postmortems, when someone proposes a shallow custom network with no augmentation on a million images. That leaves the 2012 trick on the table.
 
-- Pair deep conv feature extractors with the regularization (dropout, aug) that makes them feedable.
+Local response normalization belongs in a museum. Don't add it just because it appears in a diagram you copied from a tutorial.
+
+## What to take away
+
+- Pair deep convolutional feature extractors with the regularization (dropout, augmentation) that lets you feed them.
 - Treat compute (GPUs) as part of the architecture.
 - Read historical models as recipes, not as drop-in backbones.
-- Match dataset scale to capacity.
-- Do not use 2012 LRN and 4096-d FC heads as modern defaults.
+- Match the size of the dataset to the capacity of the model.
+- Don't use 2012-style LRN and 4,096-wide fully connected heads as modern defaults.
