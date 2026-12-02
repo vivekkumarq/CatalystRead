@@ -19,29 +19,103 @@ sources:
     url: "https://queue.acm.org/detail.cfm?id=1394128"
 ---
 
-Two-phase commit promises a comforting sentence: either every participant commits or none do. PayPal, like other large payment platforms, discovered that 2PC across independently failing databases and network partitions is a different sentence: either every participant commits, or you stall holding locks while a coordinator wonders whether a cohort died. Dan Pritchett's well-known writing from his PayPal era (and the industry that cited it) argued that availability and partition tolerance for a global payments UX pushed them toward eventual consistency, explicit reconciliation, and compensating transactions rather than a single distributed commit over the whole estate.
+**Two-phase commit (2PC)** promises a comforting sentence: **either every participant commits, or none do**.
+
+PayPal, like other large payment platforms, discovered that 2PC across **independently failing databases**, and **network partitions**, gives you a different sentence:
+
+> Either every participant commits, or you **stall, holding locks**, while a coordinator wonders whether a participant died.
+
+Dan Pritchett's well-known writing from his PayPal era (and the industry that cited it) argued that **availability** and **partition tolerance**, for a global payments experience, pushed them towards:
+
+- **eventual consistency**,
+- **explicit reconciliation**,
+- **compensating transactions**,
+
+instead of **one distributed commit** over the whole estate.
 
 ## Why 2PC feels right for money
 
-Money should not fork. If the wallet decrements and the merchant credit fails, you want an abort. 2PC's prepare/commit protocol is the textbook fix. At PayPal's scale the participants are not two MySQL nodes in a rack. They are wallet services, risk, merchant accounts, and later entirely different datastores. A coordinator that must hear from all of them extends the failure domain to the slowest and the most partitioned. Locks held in prepare are how a regional blip becomes a global queue of stuck transfers.
+**Money shouldn't fork.** If the wallet is debited and the merchant credit fails, you want an **abort**.
 
-The operational reality of 2PC is heuristic recovery: after a crash, you may not know if the cohort committed. You log, you inquire, you hope the resource managers agree. Payments already need that inquiry loop for card networks that are not in your 2PC. Putting 2PC in front does not remove the need for recovery; it adds a coordinator that can itself become the incident.
+2PC's **prepare / commit** protocol is the textbook fix.
+
+**But at PayPal's scale**, the participants aren't two MySQL nodes in one rack. They're:
+
+- wallet services,
+- risk,
+- merchant accounts,
+- and later, entirely different datastores.
+
+A coordinator that must hear from **all** of them extends the failure domain to the **slowest**, and the **most partitioned**.
+
+**Locks held during prepare** are how a **regional blip** becomes a **global queue** of stuck transfers.
+
+**Recovery is heuristic.** The operational reality of 2PC is **heuristic recovery**. After a crash, you may **not know** whether a participant committed. You log, you inquire, and you hope the resource managers agree.
+
+**Payments already need that inquiry loop** for card networks that **aren't in** your 2PC anyway.
+
+Putting 2PC in front **doesn't remove** the need for recovery. It **adds a coordinator**, which can itself become the incident.
 
 ## Sagas, compensations, and the ledger as coordinator
 
-The pattern that replaced "one commit" is "a sequence of local commits with an explicit undo." Debit the wallet with an idempotent hold; credit the merchant; if the credit cannot happen, release or reverse the hold. The ledger's state machine is the coordinator, not XA. Users may see pending. Pending is a feature. It is better than a locked table and a timeout.
+The pattern that replaced "one commit" is **"a sequence of local commits, with an explicit undo"** (a **saga**):
 
-This is not an argument that ACID inside one database is optional. PayPal still needed strict local transactions. The lesson is about the boundary of a transaction: keep it inside one resource when you can, and design the cross-resource protocol as a business workflow with retries.
+1. **Debit** the wallet, with an **idempotent hold**.
+2. **Credit** the merchant.
+3. If the credit **can't** happen, **release or reverse** the hold.
 
-## Failure modes of abandoning 2PC without a workflow
+**The ledger's state machine is the coordinator**, not XA.
 
-The concrete failure is "eventual consistency" as an excuse for fire-and-forget: debit succeeds, credit message is dropped, nobody compensates, a user has vanished money. Mid-size steal: an orchestration record per transfer, timeouts, and a sweeper. 2PC was at least trying to keep a list of participants.
+Users may see **"pending"**. **Pending is a feature.** It's better than a locked table, and a timeout.
 
-Operational gotcha: compensations that are not inverses. A partial FX conversion cannot always be undone at the same rate. Define the money you guarantee versus the money you estimate. Another is dual writes from the application without an outbox: the process writes DB A, crashes before DB B, and you have rebuilt the 2PC failure without a prepare log. Use an outbox or a ledger event as the source. If you still run XA for a narrow pair of databases, isolate it; do not let a reporting warehouse join the commit. Timeouts on prepare should fail toward a state you can explain to a customer, not toward a silent unknown. Document the customer-visible states: pending, completed, reversed. Unknown is not a state you should show without a ticket.
+**ACID still matters locally.** This **isn't** an argument that ACID inside one database is optional. PayPal still needed **strict local transactions**.
 
-## What you can borrow
+The lesson is about **where a transaction's boundary sits**:
 
-- Keep ACID local; treat cross-service money movement as a workflow with compensations, not XA by default.
-- Persist the transfer's participant list and state; sweep unknowns.
-- Prefer holds and pending over locks that span network calls.
-- Dual-write without an outbox is 2PC's failure mode with less recovery.
+- Keep it **inside one resource** whenever you can.
+- Design the **cross-resource** protocol as a **business workflow**, with retries.
+
+## How abandoning 2PC goes wrong, without a workflow
+
+**"Eventual consistency" as an excuse.** "Eventual consistency" used as an excuse for **fire-and-forget**:
+
+1. The debit **succeeds**.
+2. The credit message is **dropped**.
+3. **Nobody compensates**.
+4. A user's money has **vanished**.
+
+The fix:
+
+- an **orchestration record** per transfer,
+- **timeouts**,
+- a **sweeper** that finds and resolves stuck ones.
+
+At least 2PC was **trying** to keep a list of participants.
+
+**Compensations that aren't true inverses.** A **partial currency conversion** can't always be undone at the **same rate**.
+
+Define the money you **guarantee**, versus the money you **estimate**.
+
+**Dual writes without an outbox.** **Dual writes** from the application **without an outbox**:
+
+1. The process writes **database A**.
+2. It **crashes** before writing **database B**.
+
+You've rebuilt 2PC's failure, **without** a prepare log.
+
+Use an **outbox**, or a **ledger event**, as the source of truth.
+
+**XA spreading too far.** If you still use **XA** for a narrow pair of databases, **isolate it**. Don't let a **reporting warehouse** join the commit.
+
+**Unexplainable unknowns.** **Prepare timeouts** should fail towards a state you can **explain to a customer**, not a silent unknown.
+
+**Document the customer-visible states**: pending, completed, reversed.
+
+**"Unknown" isn't a state you should show**, without a ticket.
+
+## What to take away
+
+- Keep ACID local. Treat cross-service money movement as a workflow with compensations, not XA by default.
+- Persist each transfer's list of participants and its state, and sweep up the unknowns.
+- Prefer holds and "pending" over locks that span network calls.
+- Dual writes without an outbox are 2PC's failure mode, with less recovery.
