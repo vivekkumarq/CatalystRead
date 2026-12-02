@@ -16,17 +16,47 @@ sources:
     url: "https://engineering.linkedin.com"
 ---
 
-LinkedIn's entire premise as a product rests on a graph: members, connections, companies, schools, and the edges between them. Features like showing whether someone is a 1st, 2nd, or 3rd-degree connection, finding a path of introductions to reach someone, or powering "People You May Know" all require traversing that graph, often multiple hops deep, in the time it takes a page to load. A relational database, even a well-indexed one, is a poor fit for this: a multi-hop connection query translates into a chain of joins that gets prohibitively expensive as the hop count grows, and the graph itself (hundreds of millions of members and their relationships) is far too large and too frequently updated to treat as a batch-computed artifact refreshed occasionally. LinkedIn built an internal distributed graph engine, referred to internally as LIquid, specifically to serve these traversal queries online, with fresh data, at the latency a live product page demands.
+LinkedIn's entire premise as a product rests on a **graph**: members, connections, companies, schools, and the edges between them.
 
-## Keeping the graph in memory, sharded across a cluster
+Many features need to **traverse** that graph, often several hops deep, in the time it takes a page to load:
 
-LIquid's core design decision was to keep the graph resident in memory rather than treating disk as the primary access path, because graph traversal patterns are dominated by random access to whatever node a hop happens to land on: exactly the access pattern that punishes disk-backed storage. To handle a graph too large for a single machine, LIquid partitioned members across a cluster of nodes, each holding an in-memory shard of the overall graph along with the adjacency information needed to answer traversal queries touching that shard.
+- showing whether someone is a **1st, 2nd or 3rd-degree** connection,
+- finding a **path of introductions** to reach someone,
+- powering **"People You May Know"**.
 
-A multi-hop query (like computing connection degree or finding a path between two members) typically needs to fan out across shards as the traversal crosses partition boundaries, since a member's connections are rarely confined to a single shard. LIquid's query execution handled this fan-out internally, coordinating partial traversals across nodes and merging results, so that the complexity of a distributed, multi-hop breadth-first search was hidden behind a query interface that looked like a single logical graph to the caller.
+A relational database, even a well-indexed one, is a poor fit:
 
-## Staying fresh as the graph constantly changes
+- A multi-hop connection query becomes a **chain of joins**, which gets prohibitively expensive as the number of hops grows.
+- The graph (hundreds of millions of members and their relationships) is far too **large**, and **changes too often**, to treat as a batch artifact refreshed occasionally.
 
-Unlike a graph computed periodically in Hadoop for offline analysis, LIquid needed to reflect new connections, profile updates, and other graph mutations close to real time, since a member expects a brand-new connection to be reflected the next time they check someone's degree. This meant LIquid's ingestion path had to apply a continuous stream of graph mutations into the in-memory structure without requiring a full rebuild, consistent with the broader LinkedIn pattern of using a change stream to keep a specialized serving store current rather than periodically recomputing it wholesale.
+LinkedIn built an internal **distributed graph engine**, called **LIquid** internally, to serve these traversal queries **online**, with **fresh** data, at the latency a live product page needs.
+
+## The graph lives in memory, sharded across a cluster
+
+LIquid's core decision was to keep the graph **in memory**, instead of treating disk as the main access path.
+
+Why? Graph traversal is dominated by **random access** to whichever node a hop happens to land on. That's exactly the access pattern that punishes disk-backed storage.
+
+The graph is too big for one machine, so LIquid **partitioned members** across a cluster. Each node holds an **in-memory shard** of the graph, along with the adjacency information needed to answer traversals touching that shard.
+
+**Queries fan out across shards.** A **multi-hop query** (computing connection degree, or finding a path between two members) usually has to **fan out across shards**, because a member's connections are rarely confined to one shard.
+
+LIquid's query execution handled that internally:
+
+- coordinating **partial traversals** across nodes,
+- **merging** the results.
+
+So the complexity of a distributed, multi-hop **breadth-first search** was hidden behind an interface that looked like **one logical graph** to the caller.
+
+## Staying fresh while the graph changes
+
+Unlike a graph computed periodically in Hadoop for offline analysis, LIquid had to reflect new connections, profile updates and other changes **close to real time**.
+
+A member expects a brand-new connection to show up the very next time they check someone's degree.
+
+So LIquid's ingestion path applies a **continuous stream of graph mutations** into the in-memory structure, **without a full rebuild**.
+
+That's consistent with a broader LinkedIn pattern: use a **change stream** to keep a specialized serving store current, instead of periodically recomputing it wholesale.
 
 ```
 member/connection updates --> mutation stream --> in-memory graph shards
@@ -34,15 +64,33 @@ member/connection updates --> mutation stream --> in-memory graph shards
                                           multi-hop query --> fan-out across shards --> merge --> result
 ```
 
-## What a mid-size team can steal from an in-memory graph
+## What a mid-size team can borrow
 
-LIquid existed because degree and shortest-path queries over a professional graph do not fit a generic relational join if they must complete while a page loads. Most companies do not need a custom in-memory graph engine. They do need an honest split between the system of record and the structure that answers "are these two people close?" A mid-size steal is a periodically rebuilt adjacency snapshot in Redis, RocksDB, or even a sharded SQL pair table, with a strict SLA: if the snapshot is stale beyond N minutes, the product degrades to "connect" without path explanations rather than blocking the request.
+LIquid existed because degree and shortest-path queries over a professional graph can't be done with a generic relational join, if they must finish while a page loads.
 
-The failure mode is treating the graph engine as writable truth. Product teams start issuing mutations against the in-memory copy because it is fast, then a restart or rebalance loses an edge that never landed in the system of record. Another gotcha is supernodes: recruiters, celebrities, and company pages with millions of edges blow up BFS unless you cap expansion, sample, or precompute. Random-walk and degree features for recommendations have the same hotspot. Steal the query budget idea (hop limits, timeouts, and a fallback) before you steal distributed shared memory. Graph features also leak privacy if hop-2 results include people who opted out of being found; authorization has to sit inside the traversal, not as a filter after you already fetched the path.
+**Most companies don't need a custom in-memory graph engine.** They *do* need an honest split between:
 
-## What you can borrow
+- the **system of record**,
+- the structure that answers "are these two people close?"
 
-- When your access pattern is dominated by random, multi-hop traversal, an in-memory graph-native structure will usually beat trying to force the same queries through relational joins, even well-indexed ones.
-- Sharding a graph forces you to design for cross-shard fan-out from day one: don't assume queries will stay conveniently local to a single partition as the dataset grows.
-- Keep specialized serving stores fresh with a continuous mutation stream rather than periodic full rebuilds, especially when users notice staleness immediately (a just-added connection that doesn't show up yet).
-- Hide distributed query complexity (fan-out, partial results, merging) behind a single logical interface so calling code doesn't need to know how the data is partitioned.
+A practical version:
+
+- a **periodically rebuilt adjacency snapshot**, in Redis, RocksDB, or even a sharded SQL table of pairs,
+- with a strict service level: if the snapshot is stale beyond N minutes, the product **degrades** to a plain "Connect" button, without path explanations, instead of blocking the request.
+
+## How graph serving goes wrong
+
+**Treating the graph engine as writable truth.** Product teams start writing mutations straight to the in-memory copy, because it's fast. Then a restart, or a rebalance, **loses an edge** that never landed in the system of record.
+
+**Supernodes.** Recruiters, celebrities and company pages, with **millions of edges**, blow up breadth-first search, unless you cap expansion, sample, or precompute. Random-walk and degree features for recommendations have the same hotspot.
+
+Borrow the **query budget** idea (hop limits, timeouts, and a fallback) before you borrow distributed shared memory.
+
+**Privacy leaks.** Graph features can **leak privacy**, if hop-2 results include people who opted out of being found. **Authorization has to sit inside the traversal**, not as a filter applied after you've already fetched the path.
+
+## What to take away
+
+- When your access pattern is dominated by random, multi-hop traversal, an in-memory, graph-native structure usually beats forcing the same queries through relational joins, however well indexed.
+- Sharding a graph forces you to design for cross-shard fan-out from day one. Don't assume queries will stay neatly inside one partition as the data grows.
+- Keep specialized serving stores fresh with a continuous mutation stream, instead of periodic full rebuilds, especially when users notice staleness immediately (a new connection that doesn't show up yet).
+- Hide distributed query complexity (fan-out, partial results, merging) behind one logical interface, so calling code doesn't need to know how the data is partitioned.
