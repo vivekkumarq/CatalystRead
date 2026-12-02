@@ -12,11 +12,19 @@ tags:
   - Frontend Engineering
 ---
 
-For years, "state management in React" meant picking one library and routing everything through it: Redux for a while, then a wave of lighter alternatives. What actually happened by 2026 is that the question split into three separate, smaller questions, each with a different right answer: where does UI-local state live, where does cross-cutting app state live, and where does server-derived state live. Treating all three the same is what made early state management advice feel heavier than it needed to be.
+For years, "state management in React" meant choosing one library and routing everything through it. First it was Redux, then a wave of lighter alternatives.
 
-## Local State Is Still Just useState
+By 2026, the question has split into three smaller questions, each with a different answer:
 
-The most common state management mistake is still reaching for a global store to hold state only one component tree actually needs. A form's draft value, whether a dropdown is open, the active tab. If nothing outside that subtree reads it, it doesn't belong in global state regardless of which library you're using.
+1. Where does state that only one part of the UI needs live?
+2. Where does app-wide state live?
+3. Where does data from the server live?
+
+Treating all three the same is what made early state management advice feel so heavy.
+
+## Local state is still just useState
+
+The most common mistake is still putting state in a global store when only one part of the tree needs it: a form's draft, whether a dropdown is open, the active tab. If nothing outside that subtree reads it, it doesn't belong in global state, whatever library you use.
 
 ```jsx
 function AccordionItem({ title, children }) {
@@ -30,9 +38,12 @@ function AccordionItem({ title, children }) {
 }
 ```
 
-## Cross-Cutting State: Context Plus a Store, Not Context Alone
+## App-wide state: Context plus a store
 
-Context's known weakness hasn't changed: every consumer re-renders on any value change, because Context doesn't do selective subscription on its own. For state that's read broadly but changes rarely (theme, current user, feature flags) plain Context is fine. For state that changes frequently and is read by many components with different slices of interest (a shopping cart, a multi-step wizard's state) a store library with selector-based subscriptions avoids the over-rendering:
+Context has a well-known weakness. Every component that reads a context re-renders whenever *any* part of its value changes, because Context can't subscribe to just one slice.
+
+- **For state that's read widely but rarely changes**, like the theme, the current user or feature flags, plain Context is fine.
+- **For state that changes often and is read by many components that each care about different parts**, like a shopping cart or a multi-step wizard, use a store library with **selectors**. That avoids unnecessary re-renders:
 
 ```jsx
 import { create } from 'zustand';
@@ -50,11 +61,15 @@ function CartBadge() {
 }
 ```
 
-That selector — `state => state.items.length` — is the mechanism Context can't give you without extra work: a component subscribes to a derived slice, not the whole store, so unrelated updates skip it entirely.
+The selector `state => state.items.length` is the thing Context can't easily give you. The component subscribes to one derived value, not the whole store, so unrelated updates skip it entirely.
 
-## Signals Made It Into React's Orbit, Not Its Core
+## Signals arrived as libraries, not in React itself
 
-Signal-based fine-grained reactivity (popularized outside React by Solid and adopted by Angular and Vue) has arrived in the React ecosystem as libraries (Preact Signals being the most common bridge) rather than as a core React primitive, because React's rendering model is fundamentally re-render-and-diff, not fine-grained dependency tracking. Where teams do adopt signals in a React codebase, it's usually for state that updates very frequently and needs to bypass component re-renders entirely (animation values, real-time data feeds) read directly by a DOM binding rather than triggering a React render at all.
+**Signals** are a kind of fine-grained reactivity. A value knows exactly which parts of the UI read it, and updates only those. They were popularized by Solid, and adopted by Angular and Vue.
+
+In React, signals arrived as libraries (Preact Signals is the most common bridge), not as a core feature. That's because React's model is "re-render and compare", not fine-grained dependency tracking.
+
+Teams that use signals in React usually save them for values that change *very* often and need to skip React re-renders entirely, like animation values or real-time data feeds, which the DOM reads directly:
 
 ```jsx
 import { signal } from '@preact/signals-react';
@@ -67,20 +82,38 @@ function Cursor() {
 }
 ```
 
-## Server State Is Not the Same Problem
+## Server data is a different problem
 
-The biggest shift in state management thinking has been recognizing that data fetched from a server (cached, potentially stale, revalidated on an interval or on focus) is not the same category of problem as client-only UI state, and forcing it into a Redux-style store meant hand-building cache invalidation, deduplication, and refetch logic that a dedicated data-fetching library (React Query, SWR, or a framework's built-in equivalent) already solves. Mixing the two in one store is the pattern most likely to produce stale-data bugs, because generic state stores have no concept of "this value expires."
+The biggest shift has been recognizing that data fetched from a server is a different kind of thing from UI state. It's cached, it can go stale, and it gets refreshed on a timer or when the window regains focus.
 
-## The Practical Layering
+Forcing it into a Redux-style store meant hand-building cache invalidation, de-duplication and refetching. A data-fetching library (React Query, SWR or your framework's own) already solves all of that.
 
-A typical 2026 React app ends up with `useState`/`useReducer` for local component state, Context for rarely-changing global values, a lightweight store for frequently-changing cross-cutting state, and a data-fetching library for anything that originated from a server. The question worth asking before adding a dependency isn't "which state library is best". It's "which of these four categories is this state actually in."
+Mixing the two in one store is the pattern most likely to cause stale-data bugs, because a general state store has no idea that a value can expire.
 
-## A worked failure mode
+## How it fits together
 
-Context holds the entire app state; every keystroke rerenders the tree. A signal library is added beside Redux beside server cache, and three sources disagree on the cart. The failure is too many truths. Server cache for server data, local state for widgets, a store only for true cross-cutting client state.
+A typical React app in 2026 uses:
 
-## When this is the wrong tool
+| Kind of state | Where it lives |
+|---|---|
+| Local component state | `useState` / `useReducer` |
+| App-wide values that rarely change | Context |
+| App-wide values that change often | A lightweight store with selectors |
+| Data from the server | A data-fetching library |
 
-A global store is the wrong tool for a form's draft. Signals are the wrong rewrite if the profiler shows a missing key, not a state library. Do not duplicate TanStack Query into Zustand. Pick the smallest store that matches update patterns.
+Before adding a dependency, don't ask "which state library is best?" Ask "which of these four categories does this state actually belong to?"
 
-Treat the counterexample as part of the spec. Someone will apply "React State Management in 2026: Signals, Stores, and Context" to a problem that only looks similar at the noun level, same words, different constraints. Require a one-page fit check: scale, consistency, failure domains, and who is on call. If two of those are guesses, run a spike, not a rewrite. The expensive bugs are not the ones in the happy-path tutorial; they are the ones where the tutorial's silent assumptions were load-bearing.
+## A real way this goes wrong
+
+- All the app's state lives in one Context, so every keystroke re-renders the whole tree.
+- A signals library gets added alongside Redux *and* a server cache, and now three sources disagree about what's in the cart.
+
+The root mistake is having too many sources of truth. Use the server cache for server data, local state for widgets, and a store only for truly app-wide client state.
+
+## When not to reach for a library
+
+- A global store is the wrong place for a form's draft.
+- Don't rewrite everything with signals if the profiler shows the real problem is a missing `key`.
+- Don't copy TanStack Query's data into Zustand.
+
+Pick the smallest tool that matches how your state actually changes.

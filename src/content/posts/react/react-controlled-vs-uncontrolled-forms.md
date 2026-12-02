@@ -12,9 +12,11 @@ tags:
   - Frontend Engineering
 ---
 
-Most React developers learn controlled inputs first — `value` and `onChange` wired to `useState` — and it becomes the unquestioned default for every form afterward. That default is worth revisiting. Controlled inputs buy you something specific: React state as the single source of truth, updated on every keystroke. A lot of forms don't actually need that, and paying for it anyway means more re-renders and more code than the form requires.
+Most React developers learn **controlled inputs** first: `value` and `onChange` wired up to `useState`. It then becomes the automatic choice for every form.
 
-## What "Controlled" Actually Costs
+That habit is worth questioning. Controlled inputs give you one specific thing: React state as the single source of truth, updated on every keystroke. Many forms don't need that. Paying for it anyway means more re-renders and more code than the form actually requires.
+
+## What "controlled" really costs
 
 ```jsx
 function ControlledForm() {
@@ -32,9 +34,9 @@ function ControlledForm() {
 }
 ```
 
-Every keystroke in any field triggers a re-render of the whole form component. For three fields that's irrelevant. For a form with thirty fields, or one embedded in a component tree that isn't optimized for frequent re-renders, it's the difference between a form that feels instant and one that visibly lags on fast typing.
+Every keystroke in any field re-renders the whole form component. With three fields, that doesn't matter. With thirty fields, or a form inside a component tree that isn't built for frequent re-renders, it's the difference between a form that feels instant and one that visibly lags when you type fast.
 
-## The Uncontrolled Alternative
+## The uncontrolled alternative
 
 ```jsx
 function UncontrolledForm() {
@@ -56,16 +58,18 @@ function UncontrolledForm() {
 }
 ```
 
-The DOM holds the current value of each field, exactly as it would in a plain HTML form with no JavaScript at all. React only reads the values once, at submit time, via `FormData`. No re-render fires per keystroke because React state never changes per keystroke. There isn't any.
+With **uncontrolled inputs**, the browser's DOM holds each field's current value, exactly as in a plain HTML form with no JavaScript. React only reads the values once, when the form is submitted, using `FormData`.
 
-## Where Controlled Genuinely Earns Its Cost
+Nothing re-renders on each keystroke, because there's no React state changing on each keystroke. There isn't any.
 
-Controlled inputs are the right choice whenever the UI needs to *react* to the value as it's being typed, not just read it at submission:
+## When controlled is worth it
 
-- Live validation feedback ("this username is taken") that needs a value on every change.
-- Formatting-as-you-type (credit card grouping, phone number masking).
-- One field's value derived from another (a "total" field recalculating as quantity changes).
-- Instant, synchronous enable/disable of a submit button based on the current field values.
+Use controlled inputs when the UI needs to *react* to the value while it's being typed, not just read it at the end:
+
+- Live validation messages, like "this username is taken", which need the value on every change.
+- Formatting as you type, like grouping credit card digits or masking a phone number.
+- A field calculated from another, like a total that updates as the quantity changes.
+- Instantly enabling or disabling the submit button based on the current values.
 
 ```jsx
 function SearchBox({ onSearch }) {
@@ -78,11 +82,13 @@ function SearchBox({ onSearch }) {
 }
 ```
 
-Here the value genuinely needs to live in React state, because something downstream reacts to it continuously.
+Here the value really does need to live in React state, because something downstream keeps reacting to it.
 
-## Libraries Split the Difference
+## Form libraries give you both
 
-Most production forms use a library precisely because it lets fields stay uncontrolled by default while still exposing validation state reactively. React Hook Form is the clearest example. It registers refs on uncontrolled inputs and only triggers re-renders for the specific pieces of state (errors, dirty fields) that actually changed:
+Most production forms use a library, because it lets fields stay uncontrolled by default while still giving you validation state that updates.
+
+React Hook Form is the clearest example. It attaches refs to uncontrolled inputs, and only re-renders for the specific pieces of state that actually changed, like errors or "dirty" fields:
 
 ```jsx
 function LoginForm() {
@@ -97,18 +103,29 @@ function LoginForm() {
 }
 ```
 
-Typing in the email field doesn't re-render `LoginForm` at all. The library subscribes to field state outside React's render cycle and only surfaces a render when `errors.email` actually changes.
+Typing in the email field doesn't re-render `LoginForm` at all. The library watches the field outside React's render cycle, and only triggers a render when `errors.email` actually changes.
 
-## The Decision in One Question
+## The decision in one question
 
-Ask whether anything needs to read a field's value before submit. If nothing does, default to uncontrolled — `defaultValue`, a ref, `FormData` on submit, and skip the state entirely. If something does (live validation, derived values, formatting), go controlled for that specific field, not the whole form by reflex. Mixing both within one form is normal and often the most efficient shape: uncontrolled for plain text fields, controlled only where reactivity is actually needed.
+**Does anything need to read this field's value before the form is submitted?**
 
-## A worked failure mode
+- **No:** go uncontrolled. Use `defaultValue`, a ref, and `FormData` on submit, and skip the state entirely.
+- **Yes** (live validation, calculated values, formatting): make *that field* controlled, not the whole form by reflex.
 
-A form starts uncontrolled, then a parent passes `value` after fetch; the input ignores typing (switched to controlled without `onChange`). Another controlled field updates on every keystroke through a global store and lags. A file input is made controlled and cannot be set. The failure is mixing modes and over-controlling. Pick one: controlled for derived/validated fields, uncontrolled for simple mounts, never flip after mount without a reset.
+Mixing both in one form is normal, and often the most efficient setup: uncontrolled for plain text fields, controlled only where you need live reactions.
 
-## When this is the wrong tool
+## A real way this goes wrong
 
-Fully controlled forms are the wrong tool for a giant survey if you do not need per-keystroke validation. Uncontrolled is the wrong tool when the UI must mirror server state live. Do not control `<input type=file>`. Match the mode to who owns the source of truth.
+- A form starts uncontrolled. Then a parent passes in a `value` after fetching data, without an `onChange`. The input is now controlled, and ignores typing.
+- A controlled field updates a global store on every keystroke, and lags.
+- Someone tries to make a file input controlled. You can't set a file input's value.
 
-A worked anti-pattern: the team ships the architecture, then staffs it like a toy. "Controlled vs Uncontrolled Forms: Picking the Right Default" needs boring operations, backups, timeouts, ownership, and a budget for the tax the idea always charges (compaction, replay, dual writes, extra latency, extra types). Unstaffed taxes come due at 2am. Put the tax in the design doc's cost section. If leadership wants the benefit without the tax, the honest answer is a smaller idea, not a heroic on-call rotation.
+The root mistake is switching modes and controlling too much. Pick one mode per field: controlled for fields that are validated or calculated, uncontrolled for simple ones. Never switch a field's mode after it mounts without resetting it.
+
+## When each mode is wrong
+
+- Fully controlled forms are overkill for a giant survey that doesn't need per-keystroke validation.
+- Uncontrolled is wrong when the UI must mirror server data live.
+- Never try to control `<input type=file>`.
+
+Match the mode to whoever owns the source of truth: React state, or the DOM.

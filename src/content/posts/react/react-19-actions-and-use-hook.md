@@ -12,11 +12,13 @@ tags:
   - Frontend Engineering
 ---
 
-Before React 19, wiring up a form submission meant manually tracking `isPending`, catching errors, and remembering to reset all of it on success: three or four `useState` calls for what is conceptually one operation. Actions and `use()` are React's answer: they push the async lifecycle into the framework itself, so components describe what should happen rather than manage the bookkeeping around it.
+Before React 19, wiring up a form submission meant tracking `isPending` by hand, catching errors, and remembering to reset everything on success. That was three or four `useState` calls for what is really one operation.
+
+**Actions** and the **`use()`** hook are React's answer. They move the async bookkeeping into React itself, so your components describe *what* should happen, instead of managing all the state around it.
 
 ## Actions: pending state without useState
 
-A function passed to `<form action={...}>`, or invoked through `useTransition`, is treated as an action: React automatically tracks its pending state and marks the resulting UI update as non-urgent.
+An **action** is a function you pass to `<form action={...}>`, or run through `useTransition`. React automatically tracks whether it's still running, and treats the resulting UI update as non-urgent.
 
 ```jsx
 function ProfileForm({ userId }) {
@@ -42,11 +44,17 @@ function ProfileForm({ userId }) {
 }
 ```
 
-`useActionState` returns the latest state, a wrapped action to pass to the form, and a pending flag, all derived from one function instead of separate `useState` calls that could drift out of sync. React also automatically resets uncontrolled form fields after a successful action, which used to require a manual ref reset.
+`useActionState` gives you three things from one function:
 
-## use(): reading promises and context conditionally
+1. the latest state (here, an error message or `null`),
+2. a wrapped action to pass to the form,
+3. a pending flag.
 
-`use()` lets a component read a promise or a context value directly during render, and, unlike hooks, it can be called conditionally or inside loops, because it isn't bound by the Rules of Hooks the same way.
+Before, these were separate `useState` calls that could drift out of sync. React also resets uncontrolled form fields automatically after a successful action, which used to need a manual ref reset.
+
+## use(): reading promises and context, even conditionally
+
+`use()` lets a component read a promise or a context value directly while it renders. Unlike other hooks, you can call it **inside conditions and loops**, because it isn't bound by the Rules of Hooks in the same way.
 
 ```jsx
 function Comments({ commentsPromise }) {
@@ -64,11 +72,13 @@ function Page({ commentsPromise, showComments }) {
 }
 ```
 
-The conditional call there — `use()` only running when `showComments` is true: is not legal with `useState` or `useEffect`. That flexibility is deliberate: `use()` is meant to be called from render logic that already branches, not hoisted above every conditional the way hooks require.
+While the promise is pending, the component **suspends**: it pauses, and the nearest `<Suspense>` boundary shows its fallback, here a spinner.
 
-## Reading context without the top-of-component restriction
+Rendering `Comments` only when `showComments` is true is fine with `use()`. You couldn't call `useState` or `useEffect` conditionally like that. This flexibility is on purpose: `use()` is meant to be called from render logic that already branches, not hoisted above every condition the way other hooks must be.
 
-The same relaxation applies to context. You can call `use(ThemeContext)` after an early return, inside a loop building a list of components, or nested in a helper closure, none of which work with `useContext`.
+## Reading context without the top-of-component rule
+
+The same freedom applies to context. You can call `use(ThemeContext)` after an early return, inside a loop or inside a helper. None of those work with `useContext`.
 
 ```jsx
 function Panel({ items, collapsed }) {
@@ -78,30 +88,36 @@ function Panel({ items, collapsed }) {
 }
 ```
 
-## Where the two meet
+## How they work together
 
-Actions and `use()` compose naturally: an action can kick off a mutation, and a sibling component reading the resulting data via `use()` suspends automatically while it's in flight, with no manual loading state threaded between them. The net effect is fewer state variables dedicated purely to tracking "is this async thing done yet," and more components that just describe the data and let Suspense boundaries and action pending flags handle the rest. It's a meaningful shift away from imperative async bookkeeping and toward declarative data dependencies: closer to how server-rendered frameworks have always modeled data, but now native to client components too.
+Actions and `use()` fit together naturally. An action starts a change, and a sibling component reading the resulting data with `use()` suspends automatically while it's in flight. You don't need to pass a loading flag between them by hand.
 
-## A worked example
+The result is fewer state variables whose only job is "is this async thing done yet?", and more components that simply describe their data, letting Suspense boundaries and action pending flags handle the rest. It's a shift away from manual async bookkeeping towards declaring what data you depend on. That's closer to how server-rendered frameworks have always worked, but now built into client components too.
 
-A form `action={save}` where `save` is async. `useFormStatus` disables the button while pending. `use(commentsPromise)` in a child reads a promise passed from a Server Component. An error in `use` is caught by the nearest boundary. You pass the promise from the server layout, not create it during client render without caching.
+## A few more examples
 
-A client button `startTransition(() => useOptimistic)` pairs with an action for likes.
+- A form with `action={save}`, where `save` is async. A child using `useFormStatus` disables the button while it's pending.
+- A child calls `use(commentsPromise)` on a promise passed down from a Server Component. If the promise rejects, the nearest error boundary catches it.
+- Create the promise on the server (for example, in the layout) and pass it down. Don't create a new one during client render without caching it.
+- A "like" button combines `useOptimistic` inside `startTransition` with an action, so the count updates instantly.
 
-## Failure modes
+## Common mistakes
 
-Calling `use(promise)` conditionally. Creating a new promise every render so `use` suspends forever. Actions that are not idempotent on double submit. Mixing `action` and `onSubmit` preventDefault incorrectly, breaking progressive enhancement. `use` of a rejected promise without a boundary.
+- **A new promise on every render.** If you create the promise during render without caching, each render makes a fresh one, so `use` keeps suspending and can trigger waterfalls of requests.
+- **Breaking the Rules of Hooks around `use`.** `use()` itself may be conditional, but ordinary hooks like `useState` still can't be. Don't move them inside the same `if`.
+- **Actions that aren't safe to run twice.** Users double-submit. Make the action idempotent.
+- **Mixing `action` with an `onSubmit` that calls `preventDefault`** in the wrong way, which breaks progressive enhancement (the form working before JavaScript loads).
+- **A rejected promise with no error boundary** to catch it.
+- **Passing uncached fetch promises** from a client component.
+- **No error path for optimistic updates.** The optimistic UI says "saved", the server fails, and the form never recovers. Make sure errors from actions reset the UI.
 
-Passing uncached fetch promises from a client component.
+## When not to use them
 
-## When this is the wrong tool
+- `use` doesn't replace TanStack Query in a highly interactive, client-only single-page app.
+- Don't use actions for search-as-you-type GET requests.
+- Class components can't call `use`.
+- For a simple local toggle, plain `useState` is enough.
+- If you must support browsers where form actions don't behave the way you need, keep a client-side fetch path too.
+- `use` on a "thenable" that never settles will hang that part of the tree forever.
 
-`use` is not a replacement for TanStack Query on a highly interactive client-only SPA. Do not use Actions for a search-as-you-type GET. Class components cannot `use`. If you must support browsers without the form action behavior you need, keep a client fetch path. `use` for non-promise thenables that never settle will hang the tree.
-
-## A worked failure mode
-
-`use()` is called conditionally after a hook, violating rules; another `use(promise)` in render without a cache creates a waterfalls of new promises each time. An Action succeeds on the client optimistic path and fails on the server; the form does not recover. The failure is new APIs without cache and error UI. Deduplicate promises, keep hooks unconditional, and reconcile Actions with errors.
-
-Actions/`use` are the wrong tool for a local toggle. Do not `use()` a new Promise each render. Prefer them for framework-integrated data and forms you will test.
-
-When this pattern is stretched past its assumptions, the first outage looks like a mysterious performance cliff instead of a design limit. "React 19 Actions and the use() Hook Explained" fails that way when traffic mix, data shape, or team skill does not match the blog that sold the approach. Keep a kill switch: feature flag, smaller blast radius, or an older path that still works. Measure the thing the idea claims to improve, not a vanity graph. If you cannot name a workload where you would refuse to use it, you have not finished the design.
+Use actions and `use()` for framework-integrated data loading and forms that you test properly.

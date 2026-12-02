@@ -18,11 +18,17 @@ sources:
     url: "https://www.w3.org/WAI/ARIA/apg/"
 ---
 
-A `<div onClick>` is not a button. A custom listbox that ignores `aria-activedescendant` is not a select. **React Aria** (Adobe) is a set of **headless** hooks and components that implement keyboard interaction, focus management, and ARIA from the APG, while you supply markup and CSS. React Spectrum is the styled cousin. If you already fight a huge CSS-in-JS theme to change a border, headless is the point.
+A `<div onClick>` is not a button. A custom dropdown that ignores `aria-activedescendant` is not a real select.
+
+**React Aria**, from Adobe, is a set of **headless** hooks and components. "Headless" means they handle the behaviour (keyboard interaction, focus management and the right ARIA attributes, following the W3C's ARIA Authoring Practices Guide, or APG), while you provide all the markup and CSS. React Spectrum is its fully styled sibling.
+
+If you've ever fought a huge CSS-in-JS theme just to change a border, that's exactly the problem headless solves.
 
 ## What you still have to do
 
-You must put the hooks on the right DOM (`useButton` on a real `<button>` when you can). You must not break focus by wrapping in a div that eats clicks. You must test with a keyboard and a screen reader; the library reduces the chance you skip `role` and `tabIndex`, it does not certify your layout.
+- **Put the hooks on the right element.** Use `useButton` on a real `<button>` whenever you can.
+- **Don't break focus**, for example by wrapping things in a div that swallows clicks.
+- **Test with a keyboard and a screen reader.** The library makes it less likely you'll forget a `role` or `tabIndex`. It doesn't certify your layout.
 
 ```jsx
 const ref = useRef(null);
@@ -30,18 +36,32 @@ const { buttonProps } = useButton({ onPress: submit }, ref);
 return <button {...buttonProps} ref={ref} className={css.primary} />;
 ```
 
-Combobox, DatePicker, GridList, Overlay: these are where homemade implementations fail (focus traps, typeahead, disabled items). Use them instead of npm roulette of outdated a11y mixins.
+Comboboxes, date pickers, grid lists and overlays are where homemade versions fail. Typical problems are focus traps, type-to-search and disabled items. Use React Aria's versions instead of gambling on outdated accessibility helpers from npm.
 
-## Headless versus copy-paste ARIA
+## Headless libraries compared
 
-Headless UI (Tailwind), Radix, Ark, React Aria overlap. React Aria's strength is completeness of collections and i18n (Adobe's internationalized date/number). Radix's strength is often composition and docs for styling. Pick one **focus primitive** set per app. Mixing two modal stacks is how focus restores to the wrong place.
+Headless UI (from Tailwind), Radix, Ark and React Aria all overlap.
 
-Styling: data attributes (`data-focused`, `data-pressed`) are the usual hook. Do not restyle by targeting `[role=button]` globally.
+- **React Aria's strengths** are complete support for collections (lists, grids, trees) and internationalization, including Adobe's localized date and number handling.
+- **Radix's strengths** are often composition, and good docs on styling.
+
+Pick **one** set of focus-handling building blocks per app. Mixing two different modal systems is how focus ends up returning to the wrong place when a dialog closes.
+
+**Styling:** components expose data attributes like `data-focused` and `data-pressed` for you to style. Don't restyle by targeting `[role=button]` across the whole page.
 
 ## Testing
 
-Testing Library plus `userEvent.keyboard`. axe-core in CI. A screenshot of a pretty dropdown is not a test of Escape to close. React Aria's docs include interaction notes: treat them as spec.
+- Use Testing Library with `userEvent.keyboard` to test keyboard behaviour.
+- Run axe-core in CI.
+- A screenshot of a pretty dropdown doesn't test that Escape closes it.
+- React Aria's docs include notes on how each component should behave. Treat them as the spec.
 
-If the design system is "Bootstrap with extra steps," you may not need headless. If the design system is custom and legal cares about WCAG, React Aria is cheaper than a second year of ARIA bugs.
+## Is it worth it?
 
-Read the React Aria getting started and the APG pattern for the widget you are shipping. Then unplug the mouse. Headless means you own the pixels and they own the contract with assistive tech. That split is the design system.
+If your design system is basically "Bootstrap with extra steps", you may not need a headless library. If it's custom, and your legal team cares about WCAG compliance, React Aria is cheaper than another year of accessibility bugs.
+
+## Getting started
+
+Read React Aria's getting started guide, and the APG pattern for the widget you're building. Then unplug your mouse and try it.
+
+Headless means you own the pixels, and the library owns the contract with assistive technology. That split is what your design system is built on.

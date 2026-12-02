@@ -16,59 +16,82 @@ sources:
     url: "https://react.dev/learn/react-compiler"
 ---
 
-For years the advice was `useMemo`, `useCallback`, and `React.memo` sprinkled until the profiler went quiet. The React Compiler (the "React Forget" line of work) analyzes your function components and inserts memoization where it can prove values are safe to reuse. The pitch is not "never think about renders." It is "stop writing dependency arrays that lie."
+For years, the advice for slow React apps was to sprinkle `useMemo`, `useCallback` and `React.memo` around until the profiler went quiet. **Memoization** means remembering a result so it doesn't have to be worked out again.
 
-## What it is allowed to cache
+The **React Compiler** (the work once called "React Forget") reads your function components and adds memoization automatically wherever it can prove a value is safe to reuse.
 
-The compiler assumes components are **pure with respect to props, state, and the hooks they call**: same inputs, same JSX and side-effect schedule. Mutation of a prop object during render, reading `Date.now()` to decide children, or writing a ref during render in a way that affects output can make it bail out and leave the component unoptimized.
+The promise isn't "you'll never think about renders again". It's "stop writing dependency arrays that lie".
 
-When it succeeds, extra `useMemo` around a mapped list often becomes noise. You can delete it after you confirm the compiler ran on that file (the ESLint plugin and compiler runtime logs are there for this). Blindly deleting every memo in a codebase that is not compiled yet is still a regression.
+## What it's allowed to cache
 
-## Rules of React are now mechanical
+The compiler assumes your components are **pure**: given the same props, state and hook results, they produce the same JSX and schedule the same side effects.
 
-The compiler encodes rules humans used to debate:
+It may give up (bail out) on a component and leave it unoptimized if the component:
 
-- Do not mutate props or hook return values.
-- Side effects belong in effects, event handlers, or server actions, not in the render path that the compiler wants to skip.
-- Hooks still have to be unconditional; the compiler is not a license to `if` a `useState`.
+- changes a prop object during render,
+- reads `Date.now()` to decide what to render,
+- writes to a ref during render in a way that affects the output.
 
-If a third-party component mutates arrays it receives, wrapping it in a compiler-optimized parent will not save you. Purity is a property of the whole subtree's data flow.
+When it succeeds, a hand-written `useMemo` around a mapped list often becomes pointless. You can delete it, *after* confirming the compiler actually ran on that file. The ESLint plugin and the compiler's runtime logs exist for this. Deleting every memo in a codebase that isn't being compiled yet just makes it slower.
 
-## Measuring instead of believing the blog post
+## The Rules of React are now enforced by a machine
 
-Compile a route, then look at React DevTools "rendered at" and the compiler's "memo slots." If a leaf still renders because the parent creates a new `style={{}}` object that the compiler could not hoist, you still have a data-flow problem, just a smaller one.
+The compiler encodes rules that people used to argue about:
 
-Keep `key` discipline; the compiler does not fix list identity. Keep splitting giant components when they do unrelated work; memoization of a 2,000-line component that always invalidates is a slower render of the same mess.
+- Don't change props, or values returned by hooks.
+- Side effects belong in effects, event handlers or server actions, not in the render code the compiler wants to skip.
+- Hooks must still be called unconditionally. The compiler doesn't let you put `useState` inside an `if`.
 
-Adopt the compiler when your React version and build pipeline support it, with the lint plugin on from day one. Treat remaining `useMemo` as documentation of a constraint the compiler could not see (a cache keyed by a Map, a stable subscription handle) not as a house style.
+If a third-party component changes the arrays you pass it, wrapping it in a compiler-optimized parent won't save you. Purity is a property of the data flow through the whole subtree.
 
-## A worked example
+## Measure, don't believe the blog post
 
-A list parent maps rows and passes `onSelect={() => select(row.id)}`. Before the compiler, that new function broke `React.memo` on each row. After compilation, the compiler caches the callback per `row.id` when it can prove purity. You delete a hand-written `useCallback` that listed the wrong deps. Confirm with the compiler's eslint rule and a DevTools highlight: selecting one row should not paint every row.
+Compile a route, then check React DevTools ("rendered at") and the compiler's memo slots.
 
-A counterexample: `rows.sort()` during render mutates the prop array. The compiler bails out. Copy first: `rows.toSorted()`.
+If a leaf component still re-renders because its parent creates a new `style={{}}` object the compiler couldn't move out, you still have a data-flow problem. It's just smaller.
 
-## Failure modes
+Some things the compiler doesn't change:
 
-Mutating refs during render to stash "previous props" in a way that changes output. Reading `window.innerWidth` in render without subscribing. Spreading props into a child (`{...obj}`) where `obj` is a new object every time and the compiler cannot hoist. Incompatible libraries that mutate drafts. Enabling the compiler only on some routes so performance "depends on which folder you edited."
+- Keep your `key` discipline. The compiler doesn't fix list identity.
+- Keep splitting huge components that do unrelated jobs. Memoizing a 2,000-line component that always changes just gives you a slower render of the same mess.
 
-False confidence: deleting `useMemo` in a file excluded from compilation.
+Adopt the compiler when your React version and build pipeline support it, with the lint plugin turned on from day one. Treat any remaining `useMemo` as documentation of something the compiler couldn't see, like a cache keyed by a `Map` or a stable subscription handle, not as house style.
 
-## When this is the wrong tool
+## An example
 
-The compiler will not fix waterfalls, huge lists, or CSS thrash. Do not adopt it as a substitute for `key` correctness or for moving work off the main thread. If you are on a React version without compiler support, keep manual memoization. It is the wrong tool for impure rendering that is load-bearing (legacy ads code). For a 20-line component that renders rarely, compiler output is noise. Measure a route; do not enable it only because a keynote said memoization is over.
+A list parent maps over rows and passes `onSelect={() => select(row.id)}` to each one. Before the compiler, that brand-new function on every render defeated `React.memo` on every row.
 
-## Review checklist
+After compiling, the compiler caches the callback per `row.id` when it can prove it's pure. You delete a hand-written `useCallback` that had the wrong dependencies anyway. Check with the compiler's ESLint rule, and with DevTools' render highlighting: selecting one row should no longer repaint every row.
 
-- Lint plugin is on wherever the compiler runs; files excluded from compile keep their `useMemo`.
-- Purity bailouts are treated as bugs in the component, not as “turn the compiler off.”
-- Keys and list identity are unchanged; compiler is not a substitute.
-- DevTools still shows which leaves render after a parent state tick.
+A counterexample: `rows.sort()` during render changes the prop array in place, so the compiler bails out. Copy it first with `rows.toSorted()`.
 
-## A worked failure mode
+## Common mistakes
 
-The compiler is enabled while a component mutates props and reads a ref during render; memoization skips needed updates or bakes stale values. The team deletes `useMemo` everywhere, including a 200ms compute that the compiler cannot prove safe. The failure is treating the compiler as a license to break purity. Keep render pure; measure; leave manual memo on expensive impure edges you have not yet cleaned.
+- Writing to refs during render to store "previous props" in a way that changes the output.
+- Reading `window.innerWidth` during render without subscribing to changes.
+- Spreading props into a child (`{...obj}`) where `obj` is a new object every time and the compiler can't move it out.
+- Libraries that change draft objects in place.
+- Turning the compiler on for only some routes, so performance depends on which folder you happened to edit.
+- False confidence: deleting `useMemo` in a file that isn't being compiled.
+- Turning the compiler on while components still break purity (changing props, reading refs during render). Memoization then skips updates you needed, or keeps stale values.
+- Deleting `useMemo` everywhere, including around a 200 ms calculation the compiler can't prove safe.
 
-The compiler is the wrong tool if the app is impure by design. It will not fix a bad list key. Do not expect it to save a 10MB render. Use it on code that already follows the rules.
+The root mistake is treating the compiler as permission to break purity. Keep rendering pure, measure, and keep manual memoization on expensive, impure spots you haven't cleaned up yet.
 
-A worked anti-pattern: the team ships the architecture, then staffs it like a toy. "React Compiler: Automatic Memoization and the Rules It Still Needs You to Follow" needs boring operations, backups, timeouts, ownership, and a budget for the tax the idea always charges (compaction, replay, dual writes, extra latency, extra types). Unstaffed taxes come due at 2am. Put the tax in the design doc's cost section. If leadership wants the benefit without the tax, the honest answer is a smaller idea, not a heroic on-call rotation.
+## When the compiler won't help
+
+- It won't fix request waterfalls, very long lists or CSS that triggers layout over and over.
+- It doesn't replace correct `key`s, or moving heavy work off the main thread.
+- If your React version doesn't support it, keep memoizing by hand.
+- It's the wrong tool for code that relies on impure rendering, such as old ad scripts.
+- It won't save a render that produces 10 MB of output.
+- For a 20-line component that rarely renders, the compiler's output is just noise.
+
+Measure a route. Don't turn it on just because a keynote said memoization is over.
+
+## Checklist
+
+- The lint plugin is on wherever the compiler runs. Files that aren't compiled keep their `useMemo`.
+- When the compiler bails out because of impurity, fix the component. Don't just turn the compiler off.
+- Keys and list identity are unchanged. The compiler doesn't replace them.
+- DevTools still shows which leaf components render after a parent's state changes.

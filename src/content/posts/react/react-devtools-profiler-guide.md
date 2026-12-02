@@ -12,11 +12,19 @@ tags:
   - Debugging
 ---
 
-Sprinkling `React.memo` and `useMemo` across a codebase without measuring first is how you end up with code that's harder to read and no faster than before: memoization has its own comparison cost, and applying it to a component that wasn't the bottleneck is pure overhead. The Profiler tab in React DevTools exists to answer the question "what's actually slow" before you touch anything, and reading its output correctly is the difference between a targeted fix and guesswork.
+If you sprinkle `React.memo` and `useMemo` across a codebase without measuring first, you end up with code that's harder to read and no faster. Memoization has its own cost, the comparison it runs every time. On a component that wasn't the bottleneck, it's pure overhead.
+
+The **Profiler** tab in React DevTools answers the question "what's actually slow?" before you change anything. Reading it correctly is the difference between a targeted fix and guesswork.
 
 ## Recording a profile
 
-Open the Profiler tab, hit record, perform the interaction you suspect is slow (typing in a search box, opening a panel, scrolling a list) and stop recording. Each render produces a "commit," and the flame graph shows every component that rendered during that commit, sized by render duration.
+1. Open the Profiler tab and click record.
+2. Do the interaction you think is slow: typing in a search box, opening a panel, scrolling a list.
+3. Stop recording.
+
+Each time React updates the screen, it makes a **commit**. The **flame graph** shows every component that rendered during a commit, with each bar's width showing how long it took.
+
+You can also measure in code with the `Profiler` component, which is handy for automated regression checks outside DevTools:
 
 ```jsx
 // wrap a suspect subtree in the Profiler API for programmatic measurement,
@@ -34,38 +42,67 @@ function onRenderCallback(id, phase, actualDuration) {
 </Profiler>
 ```
 
-The 16ms threshold there isn't arbitrary. It's roughly one frame budget at 60fps, so anything over it is a candidate for dropped frames during the interaction.
+The 16 ms threshold isn't random. It's roughly the time budget for one frame at 60 frames per second. Anything slower is likely to drop frames during the interaction.
 
 ## Reading the flame graph correctly
 
-Bar width represents render time, and color intensity (in the default theme) indicates relative cost within that commit: yellow and orange bars are the ones actually worth investigating. Gray bars mean the component didn't render at all during that commit, which is useful for confirming that `memo` is working as intended.
+- **Width** shows render time.
+- **Colour** (in the default theme) shows relative cost within that commit. Yellow and orange bars are the ones worth investigating.
+- **Gray** bars mean the component didn't render in that commit. That's useful for confirming `memo` is doing its job.
 
-The trap: a wide bar for a parent component doesn't necessarily mean the parent's own logic is slow. It usually means everything underneath it re-rendered too, and the parent's bar includes that entire subtree's time. Click into the commit and check each child's individual bar before concluding the parent needs optimization; the actual expensive component might be three levels down.
+The trap: a wide bar on a *parent* doesn't necessarily mean the parent's own code is slow. Usually it means everything underneath it re-rendered too, and the parent's bar includes the whole subtree.
+
+Click into the commit and check each child's own bar before deciding the parent needs fixing. The expensive component might be three levels down.
 
 ## "Why did this render?"
 
-Click any bar and the sidebar shows why that component re-rendered: props changed, state changed, or a parent re-rendered without a memoization boundary stopping propagation. This is usually more useful than the timing itself, because it points directly at the fix: if a component re-rendered purely because its parent did, and its own props are referentially unchanged, wrapping it in `memo` will actually help. If it re-rendered because a prop's value genuinely changed, no amount of memoization fixes that. The fix belongs upstream, in whether that prop needed to change at all.
+Click any bar, and the sidebar tells you why that component re-rendered:
 
-## Ranked view for finding the worst offenders across a session
+- its props changed,
+- its state changed, or
+- its parent re-rendered and nothing (no memo boundary) stopped it.
 
-Instead of a single commit's flame graph, the ranked view lists every component from a recorded session sorted by total render time, which is the fastest way to find the one component responsible for most of the profiling session's cost rather than eyeballing individual commits.
+This is often more useful than the timing, because it points straight at the fix:
+
+- If it re-rendered *only* because its parent did, and its props are the same objects as before, wrapping it in `memo` will genuinely help.
+- If it re-rendered because a prop's value really changed, no memoization will fix it. The fix is further up: did that prop really need to change?
+
+## The ranked view
+
+Instead of one commit's flame graph, the **ranked** view lists every component from the whole recording, sorted by total render time. It's the fastest way to find the single component responsible for most of the cost, rather than eyeballing commits one by one.
 
 ## A workflow that avoids wasted memoization
 
-Record before touching code, identify the actual slow commit and the actual slow component within it (not just the widest bar), check the "why did this render" reason, and only then decide between `memo`, `useMemo`, moving state down closer to where it's used, or splitting a component so unrelated state doesn't force sibling re-renders. Re-record after the change and confirm the specific commit actually got faster: profiling before and after is what turns a plausible-sounding optimization into a verified one.
+1. Record *before* touching any code.
+2. Find the slow commit, and the slow component inside it (not just the widest bar).
+3. Check the "why did this render" reason.
+4. Only then choose a fix: `memo`, `useMemo`, moving state down closer to where it's used, or splitting a component so unrelated state stops forcing siblings to re-render.
+5. Record again, and confirm that specific commit actually got faster.
 
-## A worked example
+Profiling before and after is what turns a plausible-sounding optimization into a proven one.
 
-You record a click on "Sort". The flamegraph shows `App` then `Table` then 500 `Row`s. Ranked view puts `Row` at the top of commit time. You see props as "changed" because `style={{}}` is new. You hoist the style, re-profile, and Row commits drop. Why-did-you-render or the compiler then confirm.
+## An example
 
-For INP, you also look at the browser performance panel; DevTools Profiler is React commits, not paint.
+You record a click on "Sort". The flame graph shows `App`, then `Table`, then 500 `Row`s. The ranked view puts `Row` at the top. The sidebar says its props "changed", because a `style={{}}` object is created fresh on every render.
 
-## Failure modes
+You move the style object out of the render, profile again, and the `Row` commits drop. Tools like why-did-you-render, or the React Compiler, can then confirm it stays fixed.
 
-Profiling with React DevTools extension in production mode without profiling build: missing info. Recording 60s of idle. Interpreting yellow as "slow" without reading ms. Comparing two profiles with different data sizes. Ignoring the commit that happened because of Strict Mode double render in dev.
+For INP (how quickly the page responds to input), also look at the browser's Performance panel. The DevTools Profiler shows React commits, not painting.
 
-Using the profiler to argue about 0.2ms.
+## Common mistakes
 
-## When this is the wrong tool
+- Profiling a production build without the profiling build enabled, so information is missing.
+- Recording 60 seconds of nothing happening.
+- Treating yellow as "slow" without reading the actual milliseconds.
+- Comparing two profiles that used different amounts of data.
+- Forgetting the extra commit caused by Strict Mode's double render in development.
+- Arguing over 0.2 ms.
 
-It will not show CSS layout or network. For allocation, use the memory panel. For server render time, use server logs. If the app is not React, this is the wrong profiler. Do not profile a Redux DevTools time-travel session as if it were user traffic. Lighthouse is the wrong substitute for a commit flamegraph when the question is "why did Table render."
+## When the Profiler is the wrong tool
+
+- It won't show CSS layout or network time.
+- For memory allocation, use the browser's Memory panel.
+- For server rendering time, use server logs.
+- If the app isn't React, use a different profiler.
+- Don't profile a Redux DevTools time-travel session as if it were real user traffic.
+- Lighthouse can't replace a commit flame graph when the question is "why did `Table` render?"

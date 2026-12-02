@@ -12,9 +12,11 @@ tags:
   - Frontend Engineering
 ---
 
-`useEffect` is the hook that gets reached for by default and misused most often, largely because early React tutorials framed it as "the place code that isn't rendering goes." That framing is too broad. `useEffect` has one specific job: synchronizing your component with a system outside React. The DOM, a subscription, a network connection, browser storage. Most of the pitfalls come from using it for things that aren't synchronization at all.
+`useEffect` is the hook people reach for by default, and the one most often misused. Part of the reason is that early React tutorials described it as "the place for code that isn't rendering". That's far too broad.
 
-## Pitfall 1: Deriving State You Already Have
+`useEffect` has one specific job: **keeping your component in sync with a system outside React**, such as the DOM, a subscription, a network connection or browser storage. Most of the pitfalls come from using it for things that aren't syncing at all.
+
+## Pitfall 1: storing a value you can just calculate
 
 ```jsx
 // Wrong: an extra render, an extra state variable, a sync bug waiting to happen
@@ -35,9 +37,11 @@ function ProductList({ products, filter }) {
 }
 ```
 
-The first version renders with stale `filtered` on every prop change, then re-renders a moment later with correct data. A visible flash on anything but trivial computations, and a class of bug where `filtered` and `products`/`filter` drift out of sync if some code path updates one but not the other. If the computation is genuinely expensive, wrap the *value*, not an effect, in `useMemo`.
+The first version renders with an *old* `filtered` list every time the props change, then renders again a moment later with the right data. On anything but trivial work, that's a visible flash. It also invites bugs where `filtered` drifts out of sync with `products` and `filter`, if some code path updates one but not the other.
 
-## Pitfall 2: Resetting State on Prop Change
+Just calculate it during render. If the calculation really is expensive, wrap the *value* in `useMemo`, not an effect.
+
+## Pitfall 2: resetting state when a prop changes
 
 ```jsx
 // Wrong: effect fires after the old UI already rendered once
@@ -55,9 +59,9 @@ function Comments({ postId }) {
 <Comments postId={postId} key={postId} />
 ```
 
-Changing the `key` tells React this is conceptually a different component instance, so all state resets automatically. No stale-comments flash, no manual reset call to remember.
+Changing the `key` tells React this is a *different* component instance, so all its state resets automatically. No flash of the old comments, and no reset call to remember.
 
-## Pitfall 3: The Missing Cleanup, and the Race It Creates
+## Pitfall 3: no cleanup, and the race condition it causes
 
 ```jsx
 // Wrong: a fast postId change can let an old response overwrite a newer one
@@ -77,9 +81,11 @@ useEffect(() => {
 }, [postId]);
 ```
 
-This race is easy to miss in development, where network latency is near zero, and common in production, where two fetches issued in quick succession can resolve out of order.
+If `postId` changes quickly, two requests are in flight at once, and they can finish in the wrong order. Without cleanup, the older response can arrive last and overwrite the newer one.
 
-## Pitfall 4: Calling a Function "Because the Value Changed"
+This race is easy to miss in development, where network delay is almost zero, and common in production.
+
+## Pitfall 4: running code "because a value changed"
 
 ```jsx
 // Wrong: reaching for an effect to respond to a state change
@@ -98,11 +104,16 @@ function handleSubmit() {
 }
 ```
 
-If you know exactly which event caused a state change, respond to that event directly. Reserve effects for cases where you're reacting to a render, not an action, like syncing a signal from an external source into React state.
+If you know exactly which event caused the state change, respond to *that event* directly. Save effects for when you're reacting to a render, not an action, like syncing a value from an outside source into React state.
 
-## When useEffect Is Genuinely the Right Tool
+## When useEffect really is the right tool
 
-Subscribing to an external store, setting up a WebSocket connection, manually mutating a non-React DOM node (a `<canvas>`, a third-party map widget), or synchronizing `document.title` with component state. These are cases where React's render output alone can't express the side effect, because it's happening outside React's model entirely:
+Use it when the side effect happens outside React's world, where render output alone can't express it:
+
+- subscribing to an external store,
+- opening a WebSocket connection,
+- changing a DOM node that React doesn't manage, like a `<canvas>` or a third-party map widget,
+- keeping `document.title` in sync with component state.
 
 ```typescript
 useEffect(() => {
@@ -112,14 +123,18 @@ useEffect(() => {
 }, [url]);
 ```
 
-The test worth applying before writing any effect: "is this synchronizing with something outside React, or am I just responding to a render?" The first case is what `useEffect` is for. The second almost always has a more direct, effect-free answer.
+Before writing any effect, ask: **"Am I syncing with something outside React, or just responding to a render?"** The first is what `useEffect` is for. The second almost always has a more direct answer with no effect at all.
 
-## A worked failure mode
+## A real way this goes wrong
 
-An effect fetches on `[user]` but also writes to state that changes `user`, looping. Another syncs props to state and fights the parent. A subscription is missing cleanup. The failure is effects as lifecycle catch-alls. Fetch with a query library or an event; derive instead of syncing; clean up.
+- An effect fetches whenever `[user]` changes, but also writes state that changes `user`, so it loops forever.
+- Another effect copies props into state, and ends up fighting the parent.
+- A subscription has no cleanup, so it leaks.
 
-## When this is the wrong tool
+The root mistake is using effects as a catch-all for "lifecycle stuff". Fetch with a query library or from an event handler. Calculate values instead of syncing them. Always clean up.
 
-`useEffect` is the wrong tool to compute a filtered list: use render. It is the wrong place for business logic that should be an event handler. Use effects for external systems, not for thinking.
+## Quick rules
 
-The wrong-tool test is easier with a concrete customer. If a user can lose money, lose access, or see someone else's data when "useEffect Pitfalls and What to Reach for Instead" is slightly misapplied, do not let the pattern ride on defaults. Tighten the API, add an assertion in CI, and refuse silent fallbacks that look like success. Most production failures here are not exotic; they are a missing bound, a missing key, or a missing check that the original paper assumed a careful operator would have.
+- Don't use `useEffect` to compute a filtered list. Compute it during render.
+- Business logic that belongs to a user action goes in the event handler.
+- Use effects for outside systems, not for thinking.

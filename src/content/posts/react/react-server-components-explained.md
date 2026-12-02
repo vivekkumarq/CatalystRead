@@ -13,11 +13,24 @@ tags:
 trending: true
 ---
 
-Server-Side Rendering has always meant the same thing: run your component tree once on the server to produce HTML, then hydrate that HTML on the client into a fully interactive app. The component code itself still ships to and runs in the browser. React Server Components are a different axis entirely. An RSC's code never ships to the client at all. It runs exclusively on the server, on every request, and sends the client a serialized description of what to render, not JavaScript, not even HTML directly, but a special payload the client-side React runtime turns into UI.
+**Server-side rendering (SSR)** has always meant the same thing:
 
-## Two Kinds of Components, One Tree
+1. Run your component tree once on the server to produce HTML.
+2. Send that HTML to the browser.
+3. **Hydrate** it: run the same components in the browser to make the page interactive.
 
-Every component in an RSC-enabled app is either a Server Component (the default) or a Client Component (opted in with `'use client'`). They can nest inside each other, but the direction of composition only works one way cleanly: Server Components can render Client Components, but a Client Component cannot import and render a Server Component directly. It can only receive one as `children` or a prop, already rendered.
+With SSR, your component code still ships to the browser and runs there.
+
+**React Server Components (RSC)** are something different. A Server Component's code **never** goes to the browser. It runs only on the server, on every request. The browser receives a serialized description of what to show. That isn't JavaScript, and it isn't exactly HTML either. It's a special payload that React in the browser turns into UI.
+
+## Two kinds of component, one tree
+
+In an app that uses RSC, every component is one of two kinds:
+
+- a **Server Component**, which is the default, or
+- a **Client Component**, which you opt into with `'use client'`.
+
+They can be nested, but cleanly only in one direction. A Server Component can render a Client Component. A Client Component can't import and render a Server Component directly. It can only receive one, already rendered, as `children` or another prop.
 
 ```jsx
 // ProductPage.jsx — Server Component (no directive needed, this is the default)
@@ -51,32 +64,44 @@ export default function AddToCartButton({ productId, price }) {
 }
 ```
 
-`ProductPage` can `await` a database call directly in its body. No `useEffect`, no loading state managed on the client, no API route to proxy the query. That database driver, and any secrets it needs, never enter the client bundle, because the component's code never crosses the network boundary at all.
+`ProductPage` can `await` a database call right in its body. No `useEffect`, no loading state in the browser, no API route in between. The database driver, and any secrets it needs, never end up in the browser bundle, because the component's code never crosses the network.
 
-## What This Actually Buys You
+## What you get from this
 
-**Zero client-side bundle cost for server-only logic.** A Server Component that renders a markdown parser, a syntax highlighter, or a heavy formatting library adds nothing to the JavaScript the browser downloads: that code runs once, server-side, and only its output crosses the wire.
+**No bundle cost for server-only code.** If a Server Component uses a markdown parser, a syntax highlighter or a heavy formatting library, the browser downloads none of it. That code runs once on the server, and only its output is sent.
 
-**Direct backend access without an API layer.** For a large class of apps, RSCs eliminate the need to hand-write a REST or GraphQL endpoint just to move data from a database to a component that immediately displays it.
+**Direct backend access without an API layer.** For many apps, you no longer need to hand-write a REST or GraphQL endpoint just to move data from the database to a component that immediately displays it.
 
-**Automatic code-splitting at the Server/Client boundary.** Every `'use client'` boundary is a natural split point. The client bundle only contains the interactive leaves of the tree, not the data-fetching and layout logic wrapping them.
+**Automatic code splitting.** Every `'use client'` boundary is a natural place to split the code. The browser bundle only contains the interactive leaves of the tree, not the data-fetching and layout code around them.
 
-## The Constraints That Trip People Up
+## The rules that catch people out
 
-Server Components cannot use `useState`, `useEffect`, `useContext`, or any browser API. They don't run in a browser, so there's no state to hold between renders and no DOM to effect. The `'use client'` directive doesn't mean "this component runs on the client only". It means "this component and everything it imports crosses the boundary into the client bundle," which is why it's usually placed as low in the tree as practical, not at the top of every interactive page.
+**Server Components can't use `useState`, `useEffect`, `useContext` or any browser API.** They don't run in a browser, so there's no state to keep between renders, and no DOM to run effects on.
 
-Passing data from Server to Client Components has a real constraint too: props must be serializable. Functions, class instances, and Dates need explicit handling. You can't hand a Client Component a live database connection or a callback closure from the server.
+**`'use client'` doesn't mean "this only runs in the browser".** It means "this component, *and everything it imports*, goes into the browser bundle". That's why you usually put it as low in the tree as you can, not at the top of every interactive page.
 
-## Where This Fits Today
+**Props passed from Server to Client Components must be serializable**, meaning they can be turned into data. Functions, class instances and Dates need special handling. You can't hand a Client Component a live database connection, or a callback function from the server.
 
-RSCs are a framework-level feature: Next.js's App Router is the primary place most teams encounter them, though the RSC convention itself is part of React's own architecture, not Next-specific. Adopting RSCs is a routing and data-fetching decision as much as a component-authoring one, which is why the migration for existing apps tends to happen route by route rather than as a single rewrite. The mental shift that matters most: stop asking "should this be a hook," and start asking "does this code need to run in the browser at all."
+## Where this fits today
 
-## A worked failure mode
+RSC is a framework-level feature. Most teams meet it through the Next.js App Router, although the RSC convention is part of React's own architecture, not something specific to Next.js.
 
-A Server Component fetches in a loop of children without caching; one page hits the DB 200 times. A secret env var is passed to a Client Component by accident. A client island is so large that SSR benefits vanish. The failure is RSC as a default without a data API and a secret boundary. Cache, hoist fetches, and keep client components small and explicit.
+Adopting RSC is a decision about routing and data fetching as much as about writing components. That's why existing apps usually migrate one route at a time, not in one big rewrite.
 
-## When this is the wrong tool
+The most important mental shift: stop asking "should this be a hook?", and start asking "does this code need to run in the browser at all?"
 
-RSC is the wrong tool for a highly interactive canvas. It is the wrong migration if the app is already a SPA behind login with no SEO need and no server data. Do not fetch in every leaf. Use RSC for data-heavy public pages and thin clients.
+## A real way this goes wrong
 
-The wrong-tool test is easier with a concrete customer. If a user can lose money, lose access, or see someone else's data when "React Server Components, Explained Without the Hype" is slightly misapplied, do not let the pattern ride on defaults. Tighten the API, add an assertion in CI, and refuse silent fallbacks that look like success. Most production failures here are not exotic; they are a missing bound, a missing key, or a missing check that the original paper assumed a careful operator would have.
+- A Server Component fetches inside a loop of child components with no caching. One page hits the database 200 times.
+- A secret environment variable is passed into a Client Component by accident, and ends up in the browser.
+- A client "island" grows so large that the benefits of server rendering disappear.
+
+The root mistake is making RSC the default without a clear data layer and a clear secret boundary. Cache your fetches, move them up the tree, and keep client components small and deliberate.
+
+## When RSC is the wrong tool
+
+- A highly interactive canvas app.
+- An app that's already a single-page app behind a login, with no SEO needs and little server data. Migrating it brings little benefit.
+- Don't fetch data in every leaf component.
+
+Use RSC for data-heavy public pages with thin client parts. And where a mistake could expose someone else's data, add checks in CI instead of trusting defaults.

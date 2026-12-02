@@ -12,13 +12,20 @@ tags:
   - Frontend Engineering
 ---
 
-`<Suspense fallback={<Spinner />}>` looks like a loading-state wrapper, and that reading isn't wrong, but it undersells what's actually happening. Suspense is a mechanism for a component to tell React "I'm not ready yet, try again once this promise resolves", and React handles the coordination of showing a fallback, retrying, and committing the result, across as many nested async components as needed, without any of them managing their own `isLoading` flag.
+`<Suspense fallback={<Spinner />}>` looks like a wrapper for showing a loading state. That isn't wrong, but it undersells it.
 
-## What "Suspending" Actually Means
+Suspense is a way for a component to tell React: "I'm not ready yet. Try again once this promise resolves." React then coordinates everything: showing a fallback, retrying, and finally displaying the result. It works across as many nested async components as you like, and none of them has to manage its own `isLoading` flag.
 
-A component suspends by throwing a promise during render, not an error, a promise. React catches it, walks up to the nearest `<Suspense>` boundary, shows that boundary's fallback, and waits. When the promise resolves, React re-renders the component, and if it doesn't throw again, the real content commits.
+## What "suspending" means
 
-You don't write the throw yourself in idiomatic usage. A data-fetching library or framework does it for you. This is the resource-based read pattern:
+A component **suspends** by *throwing a promise* during render. Not an error, a promise.
+
+1. React catches it.
+2. It walks up to the nearest `<Suspense>` boundary and shows that boundary's fallback.
+3. It waits for the promise to resolve.
+4. It renders the component again. If it doesn't throw this time, the real content appears.
+
+In normal use, you don't write the `throw` yourself. A data-fetching library or framework does it for you. Here's the basic "resource" pattern:
 
 ```jsx
 function ProductDetails({ resource }) {
@@ -36,11 +43,13 @@ function ProductPage({ id }) {
 }
 ```
 
-Compare this to the manual alternative every React developer has written dozens of times. A `useState` for data, a `useState` for loading, a `useState` for error, a `useEffect` to kick off the fetch, and conditional rendering for all three states, repeated in every component that fetches something. Suspense moves the loading-state branching out of the component entirely and into the boundary.
+Compare that with the manual version every React developer has written dozens of times: a `useState` for the data, one for loading, one for errors, a `useEffect` to start the fetch, and conditional rendering for all three, repeated in every component that fetches anything.
 
-## Nested Boundaries Give You Fine-Grained Loading States for Free
+Suspense moves the "is it loading?" branching out of the component and into the boundary.
 
-Multiple `<Suspense>` boundaries at different levels let independent parts of a page resolve on their own schedule instead of blocking on the slowest one:
+## Nested boundaries give you separate loading states for free
+
+With several `<Suspense>` boundaries at different levels, independent parts of the page can finish on their own schedule, instead of all waiting for the slowest:
 
 ```jsx
 function Dashboard() {
@@ -60,11 +69,15 @@ function Dashboard() {
 }
 ```
 
-If `RevenueChart` is slow and the other two are fast, the header and orders table appear immediately while only the chart's boundary shows its skeleton. No manual coordination of three separate loading flags required to get that behavior.
+If `RevenueChart` is slow and the other two are fast, the header and orders table appear straight away, and only the chart shows its skeleton. You get that without juggling three loading flags by hand.
 
-## Waterfalls Are Still Your Responsibility
+## Waterfalls are still your job
 
-Suspense coordinates *display*, not *fetch timing*. If `ProductDetails` fetches inside its own render and a child of it fetches something that depends on the parent's result, you still get a sequential waterfall: Suspense just hides the ugliest symptom (layout shift, flickering spinners) without fixing the underlying latency. Kick off independent fetches in parallel before rendering, not inside nested suspending components:
+Suspense coordinates what's *shown*, not *when things are fetched*.
+
+If `ProductDetails` fetches during its own render, and its child then fetches something that depends on the parent's result, you still get a **waterfall**: one request after another. Suspense only hides the ugliest symptoms (layout shift, flickering spinners). It doesn't remove the delay.
+
+Start independent fetches in parallel, *before* rendering, not inside nested components that suspend:
 
 ```jsx
 function ProductPage({ id }) {
@@ -81,9 +94,9 @@ function ProductPage({ id }) {
 }
 ```
 
-## Error Boundaries Are the Other Half
+## Error boundaries are the other half
 
-Suspense handles the "not ready yet" case; it says nothing about the "failed" case. A rejected promise still needs an `ErrorBoundary` wrapping the `Suspense` boundary, because a thrown rejection propagates like any other render error:
+Suspense handles "not ready yet". It says nothing about "it failed". A rejected promise still needs an `ErrorBoundary` around the `Suspense` boundary, because a rejection is thrown like any other render error:
 
 ```jsx
 <ErrorBoundary fallback={<ProductError />}>
@@ -93,22 +106,36 @@ Suspense handles the "not ready yet" case; it says nothing about the "failed" ca
 </ErrorBoundary>
 ```
 
-## Don't Roll Your Own Resource Cache
+## Don't build your own resource cache
 
-The `resource.read()` pattern above is illustrative, but hand-rolling a correct suspending cache (one that dedupes concurrent reads, handles cache invalidation, and doesn't leak) is genuinely hard to get right. In practice, reach for a library built for this (React Query's Suspense mode, SWR's `suspense: true`, or a framework's built-in data layer like Next.js's `fetch` integration) rather than writing the throw-a-promise plumbing by hand in application code.
+The `resource.read()` pattern above is just for illustration. Writing a correct suspending cache by hand is genuinely hard. It has to de-duplicate reads that happen at the same time, handle cache invalidation, and not leak memory.
 
-## A worked example
+In practice, use something built for it: React Query's Suspense mode, SWR with `suspense: true`, or your framework's own data layer (like Next.js's `fetch` integration). Don't write throw-a-promise plumbing in your app code.
 
-A Server Component awaits `fetch` with cache. A client child `use(promise)` suspends to the nearest fallback. The comments section has its own boundary so the article shows first. You do not fetch in an effect and then throw a promise without a cache: that loops.
+## An example
 
-For client-only, a Query library plus `suspense: true` can throw, but you still need boundaries per widget.
+- A Server Component awaits a cached `fetch`.
+- A client child calls `use(promise)`, which suspends up to the nearest fallback.
+- The comments section has its own boundary, so the article appears first.
+- Don't fetch in an effect and then throw a promise without a cache. That loops forever.
 
-## Failure modes
+For client-only apps, a query library with `suspense: true` can do the throwing for you, but you still need a boundary for each widget.
 
-One giant boundary around the app. Fetching in render without dedupe. Waterfalls: parent await then child await when they could be parallel. Showing fallback on every keystroke. Mixing Suspense with `isLoading` flags that fight. Error vs empty vs pending collapsed into one spinner.
+## Common mistakes
 
-SSR that waits for the slowest child anyway, undoing streaming.
+- One giant boundary around the whole app.
+- Fetching during render without de-duplication.
+- Waterfalls: the parent awaits, then the child awaits, when both could have run in parallel.
+- Showing the fallback on every keystroke.
+- Mixing Suspense with your own `isLoading` flags, so the two fight.
+- Using one spinner for "error", "empty" and "loading", which are three different states.
+- Server rendering that waits for the slowest child anyway, which cancels out the benefit of streaming.
 
-## When this is the wrong tool
+## When Suspense is the wrong tool
 
-Suspense is not error handling. It is the wrong tool to debounce inputs. A single-page with one fetch can use `async` in an effect and local state. Do not wrap every button in Suspense. For polling dashboards, a Query interval may be clearer. If you cannot stream (old host), Suspense still helps client-side but you will not get HTML streaming benefits.
+- It isn't error handling.
+- It doesn't debounce inputs.
+- A page with one simple fetch can use an effect and local state.
+- Don't wrap every button in Suspense.
+- For dashboards that poll, a query library's refetch interval may be clearer.
+- If your host can't stream responses, Suspense still helps in the browser, but you won't get the benefits of streaming HTML.

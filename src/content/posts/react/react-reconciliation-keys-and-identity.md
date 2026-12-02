@@ -12,11 +12,19 @@ tags:
   - Frontend Engineering
 ---
 
-React does not diff your UI as a screenshot. It walks two trees of elements and decides what to mount, reuse, or unmount. For lists, **keys** are the identity React uses to match an old child with a new one. Get identity wrong and a typed input jumps to another row, a CSS transition plays on the wrong card, and `useState` inside the item follows the index instead of the record.
+React doesn't compare your UI like two screenshots. It walks through two trees of elements, old and new, and decides what to create (mount), reuse or remove (unmount). This process is called **reconciliation**.
 
-## Matching is not "whatever looks similar"
+For lists, **keys** are how React matches an old child with a new one. They're the child's identity. Get identity wrong and strange things happen:
 
-If you render `items.map((item, i) => <Row key={i} item={item} />)` and then sort or insert at the top, React reuses the component instance at index 0 for a different `item`. Internal state (open/closed, cursor position) stays with the instance. The new record inherits a half-finished edit.
+- text you typed jumps to a different row,
+- a CSS transition plays on the wrong card,
+- `useState` inside a row follows the row's *position* instead of its record.
+
+## Matching isn't "whatever looks similar"
+
+Say you render `items.map((item, i) => <Row key={i} item={item} />)`, and then sort the list or add an item at the top.
+
+React sees key `0` again and reuses that component instance, but now it holds a *different* `item`. The instance's internal state (open or closed, cursor position) stays with the instance. So the new record inherits someone else's half-finished edit.
 
 ```jsx
 // identity = business id
@@ -25,53 +33,66 @@ If you render `items.map((item, i) => <Row key={i} item={item} />)` and then sor
 ))}
 ```
 
-IDs must be stable for the lifetime of that row. A `key={Math.random()}` remounts every render: animations reset, focus dies, effects re-fire. A `key={item.name}` collides when two rows share a name.
+Rules for good keys:
 
-## Keys are not a performance hint first
+- **Stable** for as long as that row exists. `key={Math.random()}` creates a new key every render, so every row is destroyed and recreated: animations reset, focus is lost and effects run again.
+- **Unique.** `key={item.name}` breaks as soon as two rows share a name.
 
-People add keys to "help the diff." The diff already walks by position if keys are missing (and warns). Keys are a correctness feature that *also* lets React move a node instead of destroying it. If the list is static and never reorders, index keys happen to be stable: until the day they are not.
+## Keys are about correctness first, not speed
 
-Fragments need keys too when you return an array of fragments from a map.
+People add keys to "help the diff". Without keys, React already compares by position (and warns you).
 
-## When the tree is the wrong grain
+Keys are mainly a **correctness** feature. As a bonus, they also let React *move* an element instead of destroying and recreating it. If a list is static and never reorders, index keys happen to be stable, right up until the day they aren't.
 
-If a row's state is important, lift it to the parent or a store keyed by id, so remounting the view does not drop data. If you must reset state when the id changes, `key={id}` on the *form* is the supported reset: changing the key unmounts the subtree on purpose.
+Fragments need keys too, when you return a list of fragments from a `map`.
 
-React 19 did not repeal this. Compiler memoization does not invent identity. If two siblings swap keys, you still told React they swapped.
+## When the component is the wrong place for state
 
-The code review question is: "If this array shuffles, does each component keep the state that belongs to its record?" If not, the key is decorative.
+If a row's state matters, lift it up to the parent, or into a store keyed by ID. Then re-creating the row's view doesn't lose data.
 
-## A worked example
+If you *want* to reset state when an ID changes, putting `key={id}` on the form is the supported way to do it. Changing the key deliberately throws away the old subtree and builds a fresh one.
 
-A todo list keeps a text field per row. Each `TodoRow` owns `useState` for the draft. Keys are array indexes. User filters to "active," which prepends a new item. The first row's input still shows the old draft because React reused the component at index 0. Fix: `key={todo.id}`. Add a test that types into item A, reorders the array, and expects the same text to stay with A's id.
+React 19 didn't change any of this, and the compiler's memoization doesn't invent identity. If two siblings swap keys, you've told React they swapped.
 
-If you need to reset a form when switching records, put `key={record.id}` on the form component. That is an intentional remount, not a list bug.
+In code review, ask: "If this array gets shuffled, does each component keep the state that belongs to *its* record?" If not, the key is just decoration.
+
+## An example
+
+A to-do list gives each row its own text field, with the draft held in `useState` inside `TodoRow`. The keys are array indexes.
+
+The user filters to "active", which adds a new item at the top. The first row's input still shows the old draft, because React reused the component at index 0.
+
+The fix is `key={todo.id}`. Then add a test: type into item A, reorder the array, and check the same text stays with A's ID.
+
+If you need to reset a form when switching between records, put `key={record.id}` on the form component. That's an intentional remount, not a list bug:
 
 ```jsx
 <CustomerForm key={customer.id} customer={customer} />
 ```
 
-## Failure modes
+## Common mistakes
 
-Stable-looking keys that collide (`email` as key when two guests share a blank email). Using the object reference as a key via `key={item}` coerces to `"[object Object]"` and collides everything. Animation libraries that also track identity will fight React if their `layoutId` does not match the key. Server-rendered lists with keys that differ from client hydration (random UUIDs generated twice) produce hydration mismatches and extra remounts.
+- **Keys that look stable but collide**, like using `email` when two guests both have a blank email.
+- **Using an object as a key** with `key={item}`. It turns into the string `"[object Object]"`, so every key is the same.
+- **Animation libraries** that track identity separately will fight React if their `layoutId` doesn't match the key.
+- **Different keys on server and client**, like random UUIDs generated twice. Hydration fails to match and components get re-created.
+- **Virtualized lists keyed by window position.** Key by the record ID instead, or the shuffle bug comes back as you scroll.
+- **Two siblings with the same key.**
 
-Index keys on a virtualized windowed list can be correct for the *window* if you key by record id anyway; keying by window index reintroduces the shuffle bug as you scroll.
+The root mistake is using a loop index as identity. Use stable IDs from your data, and never `Math.random()` during render.
 
-## When this is the wrong tool
+## What keys won't do
 
-Keys will not make a slow list fast; virtualization will. They will not persist state across unmounts: lift state or use a store. Do not use `key={Date.now()}` to "force refresh" on every parent render; that destroys accessibility and performance. If the list is a static footer of three links, index keys are fine. If you are resetting state, prefer an explicit `key` on a focused subtree rather than remounting the entire page.
+- Keys won't make a slow list fast. Virtualization will.
+- They won't keep state after a component unmounts. Lift the state up, or use a store.
+- Don't use `key={Date.now()}` to "force a refresh" on every render. It wrecks accessibility and performance.
+- Don't make forced remounts your default pattern. A `key={id}` on one wizard step is fine. On every row, it isn't.
+- For a static footer with three links, index keys are fine.
+- If you need to reset state, put the `key` on the specific subtree, not the whole page.
 
-## Review checklist
+## Checklist
 
-- List keys are stable business IDs, not indexes, unless the list cannot reorder.
-- No `Math.random()` keys; no `key={item}` objects.
-- State that must survive remount lives in a parent or store keyed by id.
-- A shuffle test exists for any row with internal state.
-
-## A worked failure mode
-
-Keys are array indexes; a reorder animates the wrong row and inputs keep the wrong text. A random key remounts every render and kills state. Two siblings share a key. The failure is identity as a loop index. Stable ids from data; never Math.random in render.
-
-Keys are the wrong tool to force remount as a default pattern (sometimes you want a `key={id}` on a wizard step, not on every row). Do not use index keys on reorderable lists. Use stable identities.
-
-A worked anti-pattern: the team ships the architecture, then staffs it like a toy. "Reconciliation, Keys, and Why Your List Animates the Wrong Row" needs boring operations: backups, timeouts, ownership, and a budget for the tax the idea always charges (compaction, replay, dual writes, extra latency, extra types). Unstaffed taxes come due at 2am. Put the tax in the design doc's cost section. If leadership wants the benefit without the tax, the honest answer is a smaller idea, not a heroic on-call rotation.
+- List keys are stable IDs from your data, not indexes, unless the list can never reorder.
+- No `Math.random()` keys, and no objects as keys.
+- State that must survive a remount lives in a parent or a store keyed by ID.
+- Any row with internal state has a shuffle test.
