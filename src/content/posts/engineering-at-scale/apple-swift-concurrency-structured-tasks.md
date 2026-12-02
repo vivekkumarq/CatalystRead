@@ -19,28 +19,63 @@ sources:
     url: "https://docs.swift.org/swift-book/documentation/the-swift-programming-language/concurrency/"
 ---
 
-Grand Central Dispatch made it easy to enqueue work and hard to see who owned it. Callbacks captured `self`, completion handlers forgot to call on cancellation, and race conditions on UIKit were "don't touch the UI off the main thread" tribal knowledge. Swift Concurrency (SE-0304 and related proposals: async/await, Task groups, actors, `Sendable`) introduced *structured* tasks: a child task is scoped to a parent, cancellation propagates down the tree, and the compiler can check that values crossing isolation domains are safe. Apple pushed this through the SDK — `URLSession`, SwiftUI `.task`, and `@MainActor` — so the model is the platform, not a library you might adopt.
+**Grand Central Dispatch (GCD)** made it easy to queue up work, and hard to see who owned it.
+
+- Callbacks captured `self`.
+- Completion handlers forgot to fire on cancellation.
+- Race conditions on UIKit were covered by tribal knowledge: "don't touch the UI off the main thread".
+
+**Swift Concurrency** (SE-0304 and related proposals: async/await, task groups, actors, `Sendable`) introduced **structured** tasks:
+
+- a child task is scoped to its parent,
+- cancellation flows down the tree,
+- the compiler can check that values crossing between isolation domains are safe.
+
+Apple pushed this through its whole SDK (`URLSession`, SwiftUI's `.task`, and `@MainActor`), so the model is the platform, not a library you might choose to adopt.
 
 ## Trees of work, not fire-and-forget queues
 
-`async let` and `TaskGroup` make fan-out visible. When the parent scope exits, children are cancelled. That is how you stop a view's network fan-out when the user navigates away, if you used `.task` correctly. Unstructured `Task { }` at the edge is still available and still the way to leak work if you ignore the returned handle. The proposal's point is that unstructured should be the exception you can grep for.
+`async let` and `TaskGroup` make fan-out **visible**. When the parent scope ends, its children are cancelled.
 
-Actors serialize access to their isolated state, which is the language-level version of "one mailbox." `@MainActor` is an actor for the UI. Crossing from a background actor to the main actor is an `await`, which is a suspension point the runtime can use to keep the main thread responsive. `Sendable` is the type-system hammer: shared mutable classes do not cross isolation without a fight. Teams that `@unchecked Sendable` everything have rebuilt the GCD race with extra syntax.
+That's how you stop a view's network requests when the user navigates away, provided you used `.task` correctly.
+
+Unstructured `Task { }` at the edges is still available, and still the way to leak work if you ignore the handle it returns. The proposal's point is that unstructured tasks should be **the exception you can grep for**.
+
+**Actors** serialize access to their own state. It's the language-level version of "one mailbox".
+
+- `@MainActor` is an actor for the UI.
+- Moving from a background actor to the main actor is an `await`: a suspension point the runtime can use to keep the main thread responsive.
+
+**`Sendable`** is the type-system hammer. Shared mutable classes can't cross isolation boundaries without a fight. Teams that mark everything `@unchecked Sendable` have rebuilt the GCD race condition, with extra syntax.
 
 ## Cancellation, executors, and the gotchas
 
-Cancellation is cooperative. A tight loop that never `await`s or checks `Task.isCancelled` will run to completion. File IO and some Apple APIs still need explicit cooperation. Priority inheritance and executors (including custom ones) affect latency; starving the cooperative thread pool with blocking `sleep` or mutexes inside async functions is how servers written in Swift stall. Apple's guidance is blunt: do not block in async context; use the bridging APIs for locks and IO.
+**Cancellation is cooperative.** A tight loop that never `await`s, or never checks `Task.isCancelled`, runs to completion anyway. File I/O and some Apple APIs still need explicit cooperation.
 
-Swift 6's stricter data-race checking turned warnings into errors for many codebases. Migration is the real engineering program at Apple-scale apps: annotate isolation, shrink shared mutable state, and stop using `DispatchQueue.main.async` as a general hop. Mixed GCD and Swift Concurrency in one feature is legal and confusing; pick a boundary.
+**Don't block in async code.** Priority inheritance and executors (including custom ones) affect latency. Starving the cooperative thread pool with a blocking `sleep`, or mutexes inside async functions, is how servers written in Swift stall.
 
-The steal for any language is structured lifetimes for concurrent work. Erlang had processes and links; Swift put a friendlier tree in a mainstream UI language. If your mobile app still starts anonymous queues from `viewDidLoad` without cancellation, the feature is already specified.
+Apple's guidance is blunt: don't block in an async context. Use the bridging APIs for locks and I/O.
 
-Testing is where unstructured tasks hide. A unit test that returns before a `Task` finishes will flake or leak. Prefer `await`ing an API that uses structured concurrency, or `await fulfillment` of an explicit task in tests. Swift Testing and XCTest both need the same rule: if it can outlive the test function, you have not tested the cancellation path that production will hit.
+**Swift 6 made it stricter.** Its data-race checking turned many warnings into errors. Migration is the real engineering programme for large apps:
 
-## What you can borrow
+- annotate isolation,
+- shrink shared mutable state,
+- stop using `DispatchQueue.main.async` as a general way to hop threads.
 
-- Scope background work to UI lifetime so cancellation is default, not a forgotten `invalidate`.
+Mixing GCD and Swift Concurrency in one feature is legal, and confusing. Pick a boundary.
+
+The idea to borrow in any language is **structured lifetimes for concurrent work**. Erlang had processes and links. Swift put a friendlier tree into a mainstream UI language.
+
+If your mobile app still starts anonymous queues from `viewDidLoad` with no cancellation, you already know what to fix.
+
+**Testing is where unstructured tasks hide.** A unit test that returns before a `Task` finishes will flake or leak.
+
+Prefer `await`ing an API that uses structured concurrency, or `await fulfillment` of an explicit task in tests. Swift Testing and XCTest both need the same rule: if something can outlive the test function, you haven't tested the cancellation path production will hit.
+
+## What to take away
+
+- Scope background work to the UI's lifetime, so cancellation is the default, not a forgotten `invalidate`.
 - Prefer structured fan-out (task groups) over unstructured tasks you never await.
-- Isolate mutable state (actors or equivalent); do not paper over races with unchecked sendable.
-- Make cancellation cooperative at blocking boundaries; check flags in CPU loops.
-- Do not block the cooperative thread pool. Blocking calls need a designated executor or API.
+- Isolate mutable state (with actors, or an equivalent). Don't paper over races with unchecked `Sendable`.
+- Make cancellation cooperative at blocking boundaries, and check the flag inside CPU-heavy loops.
+- Don't block the cooperative thread pool. Blocking calls need a dedicated executor or API.
