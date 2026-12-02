@@ -16,71 +16,71 @@ sources:
     url: "https://slsa.dev/"
 ---
 
-An SBOM lists ingredients. Provenance says **how** those ingredients became the artifact you are about to run: which git commit, which builder identity, which parameters. SLSA (Supply-chain Levels for Software Artifacts) is a graduated set of requirements so you can stop treating "the SHA on the container" as a complete story. A SHA you built on a laptop and a SHA GitHub Actions built from `main` can be the same bytes or not; provenance is how a deployer tells the difference.
+An SBOM lists the ingredients of your software. **Provenance** says **how** those ingredients became the artefact you're about to run: which Git commit, which builder, which parameters.
 
-## Levels as an adoption ladder, not a trophy
+**SLSA** (Supply-chain Levels for Software Artifacts, pronounced "salsa") is a graduated set of requirements that stops you treating "the SHA of the container" as the whole story.
 
-Early SLSA versions numbered 1–4; the current docs emphasize a model of tracks (build, source) and levels. The useful engineering translation is stable:
+The same SHA could come from a laptop or from GitHub Actions building `main`. They may or may not be the same bytes. Provenance is how whoever deploys the artefact tells the difference. Think of it as the receipt, while the SBOM is the ingredient list.
 
-- **Document the build.** Hermetic enough that someone can map artifact → commit.
-- **Hosted, isolated builder.** No "also this guy ran a script with extra env vars."
-- **Non-falsifiable provenance.** The builder signs a statement the producer cannot quietly edit after the fact (Sigstore, a cloud-attested job identity, etc.).
-- **Two-party review / stronger source control** at the high end.
+## Levels are a ladder, not a trophy
 
-If you skip to "we need SLSA 3" without lockfiles and a single CI entrypoint, you will generate attestations that claim a process you do not actually run.
+Early SLSA versions numbered levels 1 to 4. The current docs talk about tracks (build and source) with levels inside them. The practical steps are the same either way:
+
+1. **Document the build.** It should be possible to trace an artefact back to its commit.
+2. **Use a hosted, isolated builder.** No "and then this person ran a script with some extra environment variables".
+3. **Make provenance unforgeable.** The builder signs a statement the producer can't quietly edit afterwards, using Sigstore, a cloud-attested job identity or similar.
+4. **At the top end:** two-person review and stronger source control.
+
+If you jump straight to "we need SLSA 3" without lockfiles and a single CI entry point, you'll produce attestations that describe a process you don't actually follow.
 
 ## Provenance in the pipeline
 
-After `docker build`, emit an in-toto / SLSA predicate: commit SHA, builder image digest, resolved dependencies when you can. Store it next to the image in the registry (referrers API, or an attestation repo). Admission controllers in Kubernetes can refuse pods whose provenance is missing or whose builder identity is not on an allowlist.
+After `docker build`, emit an **in-toto/SLSA provenance statement** containing the commit SHA, the builder image's digest and, where you can, the resolved dependencies. Store it next to the image in the registry, using the referrers API or a separate attestation repo.
+
+**Admission controllers** in Kubernetes can then refuse to run pods whose provenance is missing, or whose builder isn't on an allow-list.
 
 ```text
 git SHA → CI job (OIDC identity) → image digest + signed provenance
 cluster: verify signature, verify builder, then run
 ```
 
-SBOMs and provenance complement. An SBOM without provenance is a grocery list with no receipt. Provenance without an SBOM is a receipt that does not list allergens. Generate both from the same job.
+SBOMs and provenance complement each other. An SBOM without provenance is a shopping list with no receipt. Provenance without an SBOM is a receipt that doesn't list allergens. Generate both from the same job.
 
 ## What not to fake
 
-Do not sign provenance from the same GPG key developers use to sign git tags if those developers can also push arbitrary images. The builder identity must be narrower than "any engineer." Do not claim hermetic builds while `go get` hitting the public internet at 3am. SLSA is honest about that: the level is a property of the pipeline, not a badge in a README.
+- **Don't sign provenance with developers' personal keys.** If the people who sign Git tags with their GPG key can also push any image they like, the builder's identity must be narrower than "any engineer".
+- **Don't claim hermetic builds** while `go get` fetches from the public internet at 3 a.m.
 
-Start by recording commit SHA and image digest in deploy logs. You may already have half of level-1. Then move signing into the hosted builder. That order prevents a year of attestations nobody verifies.
+SLSA is honest about this: a level is a property of your pipeline, not a badge for your README.
 
-## A worked admission path
+Start simple. Record the commit SHA and image digest in your deploy logs; you may already have half of level 1. Then move signing into the hosted builder. Doing it in that order avoids a year of attestations nobody ever checks.
 
-CI (GitHub Actions OIDC) builds `image@sha256:abc`, uploads a SLSA provenance attestation signed by Sigstore. The cluster admission webhook allows only builder identity `https://token.actions.githubusercontent.com` for this repo and requires the predicate’s commit SHA to match a tag you cut. A laptop `docker push` of the same Dockerfile bytes is rejected: no matching builder identity. That is the point.
+## A worked example
 
-Store the attestation next to the image (referrers). On deploy, log digest + commit + builder. Incident question “what ran?” should be one query, not a Slack archaeology.
+1. GitHub Actions, using OIDC, builds `image@sha256:abc` and uploads a SLSA provenance attestation signed with Sigstore.
+2. The cluster's admission webhook only allows images whose builder identity is `https://token.actions.githubusercontent.com` for this repo, and whose recorded commit matches a tag you created.
+3. Someone builds the same Dockerfile on a laptop and runs `docker push`. It's rejected, because there's no matching builder identity. That's the whole point.
 
-## Failure modes
+Keep the attestation next to the image. At deploy time, log the digest, commit and builder. Then "what exactly was running?" during an incident is one query, not an archaeology dig through Slack.
 
-**Self-signed attestations** from developer laptops. Anyone who can push can mint provenance.
+## Common mistakes
 
-**Hermetic claim while `npm install` hits the public registry at 3am.** The level is a lie; pin and vendor or use a verified cache.
-
-**SBOM from a different job** than the image build. Ingredient list for some other graph.
-
-**Admission off in a namespace** “for debugging” that stays off.
-
-**Unsigned `latest` tags** still pullable by humans; provenance on digest only helps if deploys use digests.
+- **Self-signed attestations** from developer laptops. Anyone who can push can make up provenance.
+- **Claiming hermetic builds** while `npm install` pulls from the public registry at 3 a.m. Pin and vendor, or use a verified cache.
+- **An SBOM from a different job** than the one that built the image, which is an ingredient list for some other build.
+- **Admission checks switched off** in a namespace "for debugging", and never switched back on.
+- **Unsigned `latest` tags** that people can still pull. Provenance on digests only helps if deploys use digests.
+- **A README badge with nothing behind it:** artefacts still pushed from laptops, provenance generated after the fact, and a mutable `latest` tag. An attacker who can push to the registry wins.
 
 ## When not to chase a high SLSA level
 
-Internal throwaway prototypes with no production path. Firmware built in a certified lab that already has a stronger paper trail: map that trail to SLSA language rather than bolting Sigstore onto a disconnected hall. If you cannot verify at deploy time, generating attestations is paperwork. Do verification first on a single production service, then raise builder isolation.
+Throwaway internal prototypes with no route to production don't need it. Neither does a hackathon image. Firmware built in a certified lab already has a stronger paper trail, so map that trail onto SLSA's terms instead of bolting Sigstore onto it. If you still commit secrets or pipe `curl | bash` in Dockerfiles, fix that first.
 
-## Review checklist
+And if you can't verify provenance at deploy time, generating attestations is just paperwork. Start by verifying for one production service, then tighten builder isolation.
 
-- Deploy uses image digest; provenance is verified, not only stored.
-- Builder identity is narrower than “any engineer’s GPG key.”
-- SBOM and provenance come from the same build job.
-- A laptop-built image cannot enter the cluster.
+## Checklist
 
-## A worked failure mode
-
-A pipeline "has SLSA" because a badge is in the README. Artifacts are still `docker push` from a laptop, provenance is generated after the fact, and `latest` is mutable. An attacker who can push to the registry wins. The failure is paperwork without hermetic builds. Provenance must be produced by the builder that produced the bytes, with unforgeable identity, and deploy must verify it. Mutable tags break the chain.
-
-## When this is the wrong tool
-
-SLSA level chasing is the wrong tool if you still commit secrets and depend on `curl | bash` in Dockerfiles. It is overhead for a throwaway hackathon image. Do not generate attestations you never verify at deploy. Use provenance when deploy policy will actually reject unverified artifacts.
-
-When this pattern is stretched past its assumptions, the first outage looks like a mysterious performance cliff instead of a design limit. "SLSA and Provenance: Making 'Where Did This Binary Come From?' a Build Property" fails that way when traffic mix, data shape, or team skill does not match the blog that sold the approach. Keep a kill switch: feature flag, smaller blast radius, or an older path that still works. Measure the thing the idea claims to improve, not a vanity graph. If you cannot name a workload where you would refuse to use it, you have not finished the design.
+- Deploys use image digests, and provenance is **verified**, not just stored.
+- The builder's identity is narrower than "any engineer's key".
+- The SBOM and the provenance come from the same build job.
+- An image built on a laptop can't get into the cluster.

@@ -19,27 +19,44 @@ sources:
     url: "https://www.brendangregg.com/bpf-performance-tools-book.html"
 ---
 
-eBPF runs **verified** programs in the kernel: packet filters, syscall traces, latency histograms, and the guts of Cilium, Falco, and a generation of APM agents. You get visibility without a kernel module and without `strace` on every PID. You also get a new way to take down a node: an unbounded map, a probe on a too-hot path, or an agent that does not match the kernel.
+**eBPF** lets you run small programs inside the Linux kernel, after the kernel has checked (**verified**) them for safety. It powers packet filters, system-call tracing, latency histograms, and the internals of Cilium, Falco and a whole generation of monitoring agents.
 
-## Tracepoints before kprobes
+It gives you deep visibility without writing a kernel module, and without running `strace` on every process. It also gives you a new way to take a machine down: a map that grows without limit, a probe on a very hot code path, or an agent that doesn't match the running kernel.
 
-**Tracepoints** are stable-ish kernel instrumentation points. **kprobes** attach to functions that vanish between kernel builds. Production agents should prefer tracepoints, raw tracepoints, or CO-RE (Compile Once – Run Everywhere) BTF so one object file relocates across kernel versions. Shipping `bcc` tools that compile C on the node against kernel headers is a 2018 demo, not a 2026 fleet strategy.
+## Prefer tracepoints to kprobes
+
+- **Tracepoints** are fairly stable instrumentation points built into the kernel.
+- **kprobes** attach to internal kernel functions, which can disappear or change between kernel versions.
+
+Production agents should prefer tracepoints, raw tracepoints, or **CO-RE** ("compile once, run everywhere"), which uses BTF type information so one compiled program can adjust itself to different kernel versions.
+
+Shipping `bcc` tools that compile C on each machine against its kernel headers is a 2018 demo, not a 2026 fleet strategy.
 
 ```text
 tracepoint:syscalls:sys_enter_connect → map[pid] = ts
 tracepoint:syscalls:sys_exit_connect  → histogram(now - ts)
 ```
 
-`bpftrace` one-liners are for incidents. Permanent collection belongs in a reviewed program with map sizes, sampling, and a CPU budget. Histogram maps are cheap; storing every stack for every syscall is not.
+`bpftrace` one-liners are great during an incident. For permanent collection, use a reviewed program with fixed map sizes, sampling and a CPU budget. Histogram maps are cheap; storing every stack trace for every system call is not.
 
-## Safety is the verifier, plus your ops
+## The verifier keeps you safe, up to a point
 
-The verifier rejects unbounded loops and invalid memory. It does not reject "this probe fires a million times per second on `tcp_sendmsg`." Privilege: loading BPF is `CAP_BPF`/`CAP_PERFMON` on modern kernels, not everything is root: still treat agents as highly privileged. Multi-tenant: a customer workload should not load BPF on the host.
+The verifier rejects programs with unbounded loops or invalid memory access. It does **not** reject "this probe fires a million times a second on `tcp_sendmsg`".
 
-Overhead shows up as extra samples in CPU profiles of `ksoftirqd` or the agent. If p99 jumped after the agent rolled out, disable probes A/B. Privileged sidecars that mount `/sys/kernel/btf/vmlinux` need a security review.
+**Privileges.** On modern kernels, loading eBPF programs needs specific capabilities (`CAP_BPF`, `CAP_PERFMON`) rather than full root, but still treat these agents as highly privileged. On shared machines, a customer's workload should never be able to load eBPF programs on the host.
 
-## What to use it for
+**Overhead.** The cost shows up as extra time in CPU profiles, under `ksoftirqd` or the agent itself. If your p99 latency jumped after the agent rolled out, turn probes off one at a time to find the culprit. Privileged sidecars that mount `/sys/kernel/btf/vmlinux` need a security review.
 
-Latency heatmaps of syscalls, lost packets, run-queue latency, TLS without decrypting in userspace (careful: policy), and enforcement (network policy) with a team that can debug drops. Do not replace structured application logs with kernel traces of `write`.
+## What it's good for
 
-Read Gregg's book for the tool catalog and the kernel docs for maps and helpers. Then set a memory limit on the agent and a sampling rate on the hottest probe. Observability that can hard-lock a node is not observability. It is a kernel extension with a dashboard.
+eBPF is good for:
+
+- latency heat maps of system calls;
+- spotting dropped packets;
+- measuring how long processes wait to get a CPU (run-queue latency);
+- seeing TLS traffic without decrypting it in your app, which needs a careful policy;
+- enforcing network policy, if your team can debug the packets it drops.
+
+Don't replace structured application logs with kernel traces of `write` calls.
+
+Brendan Gregg's book catalogues the tools, and the kernel documentation covers maps and helpers. Then set a memory limit on your agent and a sampling rate on its busiest probe. Observability that can lock up a machine isn't observability; it's a kernel extension with a dashboard.

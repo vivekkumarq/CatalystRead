@@ -12,7 +12,12 @@ tags:
   - Infrastructure
 ---
 
-Probes are one of the few Kubernetes features that are simple to configure and dangerously easy to misuse. Get them wrong and you'll see one of two failure modes: pods stuck in an endless restart loop during a slow startup, or traffic routed to a pod that isn't actually ready to serve requests. Both are avoidable once you understand what each probe type is actually for.
+Kubernetes **probes** are regular health checks that Kubernetes runs against your pods. They're simple to configure and dangerously easy to misuse. Get them wrong and you'll see one of two failures:
+
+- pods stuck in an endless restart loop during a slow startup;
+- traffic sent to a pod that isn't actually ready to handle it.
+
+Both are avoidable once you understand what each probe is for.
 
 ```flow
 {
@@ -86,7 +91,13 @@ Probes are one of the few Kubernetes features that are simple to configure and d
 
 ## Three probes, three different jobs
 
-A liveness probe answers "is this process still functioning, or should it be killed and restarted?" A readiness probe answers "should this pod currently receive traffic?" A startup probe answers "has this pod finished its initial boot sequence yet?" They sound similar but control completely different behaviors, and conflating them is the root of most probe-related incidents.
+| Probe | The question it answers | What happens if it fails |
+| ----- | ----------------------- | ------------------------ |
+| **Liveness** | Is this process still working, or is it stuck? | The container is killed and restarted |
+| **Readiness** | Should this pod receive traffic right now? | It's removed from the Service, but not restarted |
+| **Startup** | Has the pod finished booting yet? | Other probes wait until it passes |
+
+They sound similar but control completely different behaviour, and mixing them up causes most probe-related incidents.
 
 ```yaml
 apiVersion: v1
@@ -115,13 +126,16 @@ spec:
         failureThreshold: 2
 ```
 
-Notice the startup probe uses a generous `failureThreshold` of 30 checks at 2-second intervals, giving the container up to a full minute to boot before liveness checks even begin. Without it, a slow-starting JVM or a service warming a large in-memory cache gets killed by the liveness probe before it ever finishes initializing, then restarts, then gets killed again.
+Notice the startup probe allows 30 failures, checked every 2 seconds. That gives the container up to a full minute to boot before liveness checks even begin. Without it, a slow-starting JVM, or a service warming a big in-memory cache, gets killed by the liveness probe before it finishes starting, restarts, and gets killed again.
 
-## Why /healthz and /ready should not be the same endpoint
+## Why liveness and readiness shouldn't share an endpoint
 
-A common mistake is pointing liveness and readiness at the same handler that just returns 200 if the process is running. That conflates "alive" with "ready to serve," and it's usually wrong in both directions. A pod can be alive but not ready, for example, while it's still connecting to a database or waiting on a downstream dependency during a rolling restart. Conversely, a pod might be ready in steady state but should never be killed just because a dependency blips.
+A common mistake is pointing both probes at one handler that returns 200 whenever the process is running. That mixes up "alive" with "ready to serve", and it's usually wrong both ways:
 
-The readiness endpoint should check things that affect the pod's ability to serve requests correctly right now: database connectivity, cache warm-up state, downstream API health. The liveness endpoint should check only whether the process itself is deadlocked or unresponsive. Nothing external.
+- A pod can be **alive but not ready**: still connecting to the database, or waiting on a dependency during a rolling restart.
+- A pod that's normally ready should **never be killed** just because a dependency has a brief hiccup.
+
+The **readiness** endpoint should check what affects the pod's ability to serve requests correctly right now: database connection, cache warm-up, downstream API health. The **liveness** endpoint should check only whether the process itself is frozen or unresponsive. Nothing external.
 
 ```yaml
 livenessProbe:
@@ -135,32 +149,39 @@ readinessProbe:
   periodSeconds: 5
 ```
 
-## Failure thresholds and the restart-loop trap
+## Thresholds and the restart-loop trap
 
-If a liveness probe's `failureThreshold` and `periodSeconds` are too aggressive relative to how long a legitimate slow operation (a GC pause, a burst of load) can take, you get pods killed mid-request under normal conditions. A common production incident pattern: a service does fine under light load, then gets restarted repeatedly the moment traffic spikes because GC pauses exceed the liveness timeout. The fix is almost never "make the probe more lenient forever". It's separating startup slowness (startup probe), transient unavailability (readiness probe), and genuine deadlock detection (liveness probe, with a wide enough margin that normal load variance never trips it).
+If a liveness probe is too strict compared with how long normal slow moments can last (a garbage-collection pause, a burst of load), pods get killed in the middle of requests under perfectly normal conditions.
 
-As a starting point: set `initialDelaySeconds` on liveness to zero and let the startup probe own the boot period instead, keep liveness checks cheap and dependency-free, and make readiness the only probe allowed to fail because of external systems.
+A common incident pattern: a service runs fine under light load, then gets restarted over and over the moment traffic spikes, because GC pauses run longer than the liveness timeout.
+
+The fix is almost never "make the probe more lenient forever". It's separating the three concerns:
+
+- **slow startup** goes to the startup probe;
+- **temporary unavailability** goes to the readiness probe;
+- **real deadlock detection** goes to the liveness probe, with a wide enough margin that normal load never trips it.
+
+A good starting point: set `initialDelaySeconds` on liveness to zero and let the startup probe handle the boot period, keep liveness checks cheap and free of dependencies, and make readiness the only probe allowed to fail because of external systems.
 
 ## A worked example
 
-Startup probe: HTTP `/startup` until migrations-or-warm done, `failureThreshold` high. Liveness: cheap `/live` that does not touch the DB. Readiness: `/ready` checks DB. A wedged deadlock fails liveness and restarts; a DB blip fails readiness and drops from the Service without restart.
+- **Startup:** an HTTP check on `/startup` that only passes once migrations or warm-up are done, with a high `failureThreshold`.
+- **Liveness:** a cheap `/live` endpoint that never touches the database.
+- **Readiness:** `/ready`, which checks the database.
 
-Probes on the management port.
+Now a frozen deadlock fails liveness and the pod restarts. A database blip fails readiness, so the pod drops out of the Service temporarily, without restarting. It's also a good idea to serve probes on a separate management port.
 
-## Failure modes
+## Common mistakes
 
-Liveness that hits the DB: restart storm during a DB outage. Same URL for all three. Too aggressive timeouts. No startup probe on a slow JVM, liveness kills it while booting. Exec probes that fork too much. Readiness never true due to a dependency you do not own.
+- **A liveness probe that hits the database.** When the database has a blip, every pod restarts at once, they all stampede the database when they come back, and the system may never recover.
+- **One URL for all three probes.**
+- **Timeouts that are too aggressive.**
+- **No startup probe on a slow JVM,** so liveness kills it while it's still booting.
+- **No readiness probe,** so the Service sends traffic to a process still loading caches.
+- **Exec probes** that start expensive processes every few seconds.
+- **Readiness that never turns true** because of a dependency you don't control.
+- **gRPC services without a proper gRPC probe.**
 
-gRPC without a grpc probe.
+## When probes are the wrong tool
 
-## When this is the wrong tool
-
-A Job/CronJob that should run to completion: do not liveness-loop it into infinity. DaemonSets on every node may still want probes, but restarting kube-proxy-equivalents is special. If the app cannot provide a cheap live endpoint, fix the app. Probes are not SLOs. Sidecars need their own probe story or a shared delay.
-
-## A worked failure mode
-
-Liveness hits `/` which needs the database. A DB blip kills pods; they restart, stampede the DB, and never recover. Readiness is missing, so the Service sends traffic to a process that is still loading caches. Startup probe is absent; liveness kills a slow JVM during boot. The failure is using liveness as a dependency check. Liveness should mean "this process is wedged." Readiness means "it can take traffic." Dependencies belong in readiness or in the app's fail-open policy, not in a restart loop.
-
-Probes are the wrong tool to fix a deadlock you should debug. Do not liveness-check a shared dependency. Skip fancy probes on a job that should just exit. Use the three probes with distinct meanings or you will DDoS yourself.
-
-A worked anti-pattern: the team ships the architecture, then staffs it like a toy. "Kubernetes Liveness, Readiness, and Startup Probes, Explained Properly" needs boring operations: backups, timeouts, ownership, and a budget for the tax the idea always charges (compaction, replay, dual writes, extra latency, extra types). Unstaffed taxes come due at 2am. Put the tax in the design doc's cost section. If leadership wants the benefit without the tax, the honest answer is a smaller idea, not a heroic on-call rotation.
+Jobs and CronJobs should run to completion, so don't liveness-loop them forever. Pods in DaemonSets may still want probes, but restarting node-level infrastructure is a special case. If your app can't offer a cheap liveness endpoint, fix the app. Probes aren't SLOs. Sidecars need their own probes, or a shared startup delay. And don't use liveness restarts to paper over a deadlock you should be debugging. Give each probe its own meaning, or you'll end up DDoSing yourself.

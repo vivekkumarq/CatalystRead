@@ -18,11 +18,24 @@ sources:
     url: "https://argo-cd.readthedocs.io/en/stable/user-guide/resource_hooks/"
 ---
 
-Argo CD applies a Git directory to a cluster. A naive apply dumps CRDs and Custom Resources in one shot; the CR is rejected because the CRD is not ready. **Sync waves** (`argocd.argoproj.io/sync-wave: "1"`) order resources. Lower waves go first. Argo waits for health (or a timeout) before the next wave. Hooks (`PreSync`, `PostSync`, `SyncFail`) run Jobs for migrations. Together they are how GitOps gets a **sequence** without a Jenkins script.
+Argo CD applies a folder from Git to a Kubernetes cluster. Apply everything naively in one go and you hit a classic problem: a custom resource (CR) gets rejected because its CRD, the definition of that resource type, isn't ready yet. It's like trying to fill in a form before the form has been printed.
 
-## Waves are numbers, not a workflow engine
+**Sync waves** fix the order. You label resources with a wave number, `argocd.argoproj.io/sync-wave: "1"`, and lower waves go first. Argo waits for each wave to become healthy, or to time out, before starting the next.
 
-A typical pattern: wave `-1` namespaces and CRDs, wave `0` operators, wave `1` the operator's CRs, wave `2` the app. Negative waves run before the default `0`. Do not invent a 40-wave novel. Each wait is a source of "stuck syncing."
+**Hooks** (`PreSync`, `PostSync`, `SyncFail`) run Jobs at set points, for things like database migrations. Together, waves and hooks give GitOps a **sequence** without needing a Jenkins script.
+
+## Waves are just numbers, not a workflow engine
+
+A typical pattern:
+
+| Wave | What goes in it |
+| ---- | --------------- |
+| `-1` | Namespaces and CRDs |
+| `0` | Operators |
+| `1` | The operators' custom resources |
+| `2` | The application |
+
+Negative waves run before the default of `0`. Don't write a 40-wave novel; every wait is another chance to get "stuck syncing".
 
 ```yaml
 metadata:
@@ -30,18 +43,25 @@ metadata:
     argocd.argoproj.io/sync-wave: "1"
 ```
 
-Health checks must be truthful. A Deployment that is "healthy" with zero replicas ready will advance the wave and break the next. Jobs as hooks must be idempotent; `PreSync` that runs a migration twice needs the same care as CI.
+**Health checks must tell the truth.** A Deployment reported as "healthy" with zero ready replicas will let the next wave start, and that wave will break.
+
+**Hook Jobs must be safe to repeat.** A `PreSync` hook that might run a migration twice needs the same care as a migration in CI.
 
 ## Hooks versus waves
 
-Hooks are separate objects (often Jobs) with delete policies (`HookSucceeded`). They are right for schema migrate, cache flush, or slack notify. Waves are right for Kubernetes resource kinds that must exist first. Using a hook to `kubectl apply` more YAML duplicates GitOps. Prefer waves for in-repo resources.
+Hooks are separate objects, often Jobs, with deletion policies like `HookSucceeded`. They're right for things like running a schema migration, flushing a cache, or sending a Slack notification.
 
-Sync options (`ApplyOutOfSyncOnly`, `Prune`, `Replace`) interact with waves. Prune in early waves can delete something a later wave needs if you mis-label. App-of-apps: parent and child waves are **not** one timeline unless you design it. Children sync independently; a parent wave cannot always wait for a child's nested waves the way people assume.
+Waves are right when certain Kubernetes resources must exist before others. If you use a hook to `kubectl apply` more YAML, you're duplicating what GitOps already does; use waves for resources that live in the repo.
 
-## Failure modes
+Sync options like `ApplyOutOfSyncOnly`, `Prune` and `Replace` interact with waves. Pruning in an early wave can delete something a later wave needs if labels are wrong.
 
-A wave waits on a CrashLoop. The Application looks hung. Timeouts (`timeout.reconciliation`, resource health timeouts) should be finite. `RespectIgnoreDifferences` and generated fields can keep a resource OutOfSync forever, blocking waves that wait on "synced."
+With the **app-of-apps** pattern, the parent's waves and the children's waves are **not** one timeline unless you design it that way. Children sync independently, so a parent wave can't always wait for a child's inner waves the way people assume.
 
-If you need a DAG more complex than a few integers, you may want Argo Workflows or Helm hooks with eyes open, or to split Applications so CRDs live in a cluster-bootstrap app that syncs first.
+## What goes wrong
 
-Read Argo's sync waves and hooks pages, then annotate CRDs and CRs in a dry-run app. If the first sync still errors on type not found, the CRD wave did not become ready: health, not YAML order, was the bug.
+- **A wave waits on a crash-looping pod,** and the Application looks frozen. Keep timeouts finite: reconciliation timeouts and resource health timeouts.
+- **A resource never stops showing as OutOfSync.** `RespectIgnoreDifferences` and fields generated by the cluster can do this, blocking any wave that waits for "synced".
+
+If you need a dependency graph more complex than a few integers, look at Argo Workflows, or Helm hooks used with care. Or split Applications, so CRDs live in a cluster-bootstrap app that syncs first.
+
+Read Argo's pages on sync waves and hooks, then label CRDs and CRs in a dry-run app. If the first sync still fails with "type not found", the CRD wave never became ready. The bug was health, not the order in your YAML.

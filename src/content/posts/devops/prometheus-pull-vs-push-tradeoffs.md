@@ -18,25 +18,48 @@ sources:
     url: "https://prometheus.io/docs/practices/pushing/"
 ---
 
-Prometheus **pulls**. It scrapes HTTP `/metrics` from targets discovered via Kubernetes, Consul, or files. That inverts the Nagios/StatsD instinct of pushing into a daemon. Pull means the server knows what **should** exist: a missing scrape is a target down. Push means you hope the sender is still alive. Both can lie. The documentation's warning about Pushgateway is not snobbery; it is a cardinality and lifetime bug report.
+Prometheus **pulls** metrics. It visits each target's `/metrics` HTTP endpoint (**scraping**), with targets found through Kubernetes, Consul or config files. That's the opposite of older tools like Nagios and StatsD, where services **push** their numbers to a central daemon.
 
-## Why pull fits long-lived services
+The big difference:
 
-A Deployment with a stable pod IP (or a kube-sd target) can be scraped every 15s. Relabeling drops noise. `up` is a metric. Horizontal sharding (functional or via agents) scales scrape load. You can still overwhelm Prometheus with **high cardinality** labels (`user_id` on a counter). Pull vs push does not save you from that.
+- With **pull**, the server knows what **should** exist, so a failed scrape tells you a target is down.
+- With **push**, you're hoping the sender is still alive.
+
+Both can mislead you. The Prometheus docs' warnings about the Pushgateway aren't snobbery; they describe real bugs with cardinality and with how long values live.
+
+## Why pull suits long-running services
+
+A Deployment whose pods are discovered through Kubernetes service discovery can be scraped every 15 seconds. Relabelling rules drop the noise. Whether each target is reachable becomes a metric in its own right (`up`). And you can spread scrape load across several Prometheus servers or agents.
+
+You can still overwhelm Prometheus with **high-cardinality** labels, like putting `user_id` on a counter so every user creates a new time series. Neither pull nor push saves you from that.
 
 ```text
 Prometheus --scrape--> pod:8080/metrics
 kube-sd updates targets as pods roll
 ```
 
-Short-lived batch jobs die before a scrape. **Pushgateway** exists for that: the job pushes, Pushgateway holds the last value, Prometheus scrapes the gateway. Stale metrics from a job name that will never run again are the classic outage of "success=1" forever. Delete groups. Use recording rules carefully. The Prometheus authors still prefer the job to expose metrics to a pull if it can linger, or to emit logs/traces for completion, or to use the OpenTelemetry collector with a bounded lifetime.
+## The batch job problem
 
-## Push paths that are honest
+Short-lived batch jobs often finish before Prometheus ever scrapes them. That's what the **Pushgateway** is for: the job pushes its metrics there, the Pushgateway keeps the last value, and Prometheus scrapes the gateway.
 
-Grafana Alloy / OTel Collector can receive OTLP and **remote write** to Prometheus or Mimir. That is push into the collector, pull or write into storage. Network partitions: pull from a central Prometheus into a locked-down VPC needs extra networking; a collector next to the workload that remote-writes may be easier. Firewalls that block incoming scrapes force push.
+The classic failure is stale metrics from a job that will never run again, leaving "success=1" showing on a dashboard forever. Delete metric groups when jobs are done, and use recording rules carefully.
+
+The Prometheus authors still prefer a few alternatives when they're possible:
+
+- let the job stay alive long enough to be scraped;
+- report completion through logs or traces;
+- use the OpenTelemetry Collector with a bounded lifetime.
+
+## Push setups that are honest
+
+Grafana Alloy or the OpenTelemetry Collector can receive OTLP data and **remote-write** it into Prometheus or Mimir. That's a push into the collector, then a write into storage.
+
+This helps with network boundaries. Scraping from a central Prometheus into a locked-down VPC needs extra networking, while a collector next to the workload that remote-writes outward may be easier. And firewalls that block incoming scrapes force you to push anyway.
 
 ## Choosing without a flame war
 
-Long-lived microservices: pull, kube-sd, examples with `_bucket` suffixes. Lambda/CI jobs: push with explicit metric **group deletion**, or don't use Prometheus for that heartbeat. Multi-tenant: neither model replaces authentication on scrape endpoints (bearer tokens) or on remote write.
+- **Long-running microservices:** pull, with Kubernetes service discovery.
+- **Lambda functions and CI jobs:** push, with explicit **deletion of metric groups**, or don't use Prometheus for that heartbeat at all.
+- **Multi-tenant setups:** neither model replaces authentication. Protect scrape endpoints and remote-write with bearer tokens.
 
-Read the Pushgateway practice page, then look at your batch jobs' last-success times. If a dashboard shows a green job from last quarter, you chose push without TTL. Pull would have shown `up=0`. That is the tradeoff in one screenshot.
+Read the Pushgateway "when to use" page. Then check your batch jobs' last-success times. If a dashboard shows a job as green when it last ran a quarter ago, you chose push without an expiry. Pull would have shown `up=0`. That's the whole trade-off in one screenshot.

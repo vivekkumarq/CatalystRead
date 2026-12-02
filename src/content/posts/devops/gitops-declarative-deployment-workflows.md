@@ -13,11 +13,18 @@ tags:
 trending: true
 ---
 
-GitOps sounds like a rebrand of "keep your infrastructure config in Git," and at a shallow level it is, but the meaningful part is the reconciliation loop. Instead of a CI pipeline pushing changes to a cluster imperatively, a controller running inside the cluster continuously compares actual state to the state declared in Git and corrects drift automatically. That shift (from "push and hope" to "declare and reconcile") is what actually changes operational behavior.
+GitOps can sound like a new name for "keep your infrastructure config in Git", and at a shallow level it is. The part that actually matters is the **reconciliation loop**.
 
-## Push-based CD versus pull-based reconciliation
+Instead of a CI pipeline pushing changes into a cluster, a controller running **inside** the cluster keeps comparing what's actually running with what Git says should be running, and fixes any difference automatically. That shift, from "push and hope" to "declare and reconcile", is what changes how a team operates.
 
-A traditional pipeline runs `kubectl apply` or `helm upgrade` as a step in CI, which means the cluster's credentials have to live in the CI system, and if someone applies a manual `kubectl edit` afterward, nothing detects or corrects it. A GitOps controller like Argo CD or Flux flips this: it runs inside the cluster, watches a Git repository, and pulls changes on its own schedule.
+## Pushing from CI versus pulling into the cluster
+
+A traditional pipeline runs `kubectl apply` or `helm upgrade` as a CI step. That has two problems:
+
+- The cluster's credentials have to live in the CI system.
+- If someone later runs a manual `kubectl edit`, nothing notices or corrects it.
+
+A GitOps controller like **Argo CD** or **Flux** flips this around. It runs inside the cluster, watches a Git repository, and pulls changes in on its own schedule.
 
 ```yaml
 apiVersion: argoproj.io/v1alpha1
@@ -40,11 +47,13 @@ spec:
       selfHeal: true
 ```
 
-`selfHeal: true` is the feature that makes drift correction real: if someone manually scales a deployment or edits a ConfigMap directly in the cluster, Argo CD reverts it back to what Git declares on the next reconciliation pass. That's a deliberate trade-off. It removes the ability to "quietly patch production" as a debugging shortcut, which is exactly the point.
+`selfHeal: true` is what makes drift correction real. If someone manually scales a deployment or edits a ConfigMap in the cluster, Argo CD puts it back to what Git says on its next pass.
 
-## Structuring the repository
+That's a deliberate trade-off. It removes the option to "quietly patch production" as a debugging shortcut, and that's exactly the point.
 
-Most GitOps setups separate the application source repo from the manifests repo, so a merge to the app repo triggers CI to build an image and update a manifest reference, but doesn't itself touch the cluster. The manifests repo is what the GitOps controller actually watches:
+## Laying out the repositories
+
+Most GitOps setups keep the **application source code** and the **deployment manifests** in separate repos. A merge to the app repo makes CI build an image and update a manifest reference, but doesn't touch the cluster itself. The manifests repo is what the GitOps controller actually watches:
 
 ```
 manifests-repo/
@@ -61,11 +70,14 @@ manifests-repo/
       replica-patch.yaml
 ```
 
-Kustomize overlays keep environment differences explicit and reviewable in a pull request, rather than buried in pipeline variables that only take effect at deploy time.
+**Kustomize overlays** keep the differences between environments visible and reviewable in a pull request, instead of hidden in pipeline variables that only take effect at deploy time.
 
-## The image update problem
+## Getting the new image tag into Git
 
-The one piece GitOps doesn't solve on its own is how a new image tag gets into the manifests repo in the first place. Two common patterns: CI commits the updated tag directly to the manifests repo as its last step, or a tool like Argo CD Image Updater / Flux's image automation controller watches the registry and opens the commit itself.
+One thing GitOps doesn't solve by itself is how a new image tag gets into the manifests repo. There are two common patterns:
+
+- CI commits the updated tag to the manifests repo as its final step.
+- A tool, Argo CD Image Updater or Flux's image automation, watches the registry and makes the commit itself.
 
 ```yaml
 # Flux ImagePolicy example
@@ -81,32 +93,33 @@ spec:
       range: ">=1.0.0"
 ```
 
-Either approach keeps the deployment trigger inside Git history, which is the property that makes GitOps auditable: every production change traces back to a commit with an author, a timestamp, and a diff, instead of a pipeline log that rotates out after thirty days.
+Either way, the trigger for every deployment lives in Git history. That's what makes GitOps auditable: every production change traces back to a commit with an author, a timestamp and a diff, instead of a pipeline log that's deleted after 30 days.
 
-## Rollbacks become git reverts
+## Rollback becomes a git revert
 
-Because desired state is just a Git ref, rolling back is a `git revert` followed by the controller reconciling the previous state. No separate rollback tooling, no "redeploy the last known-good artifact" script to maintain. The trade-off is discipline: manifests must be genuinely declarative, with no imperative steps hiding in post-sync hooks, or the revert won't actually restore the state you expect.
+Because the desired state is just a Git commit, rolling back means `git revert` and letting the controller apply the previous state. No separate rollback tooling and no "redeploy the last good build" script to maintain.
+
+The catch is discipline. Manifests must be genuinely declarative, with no imperative steps hidden in post-sync hooks, or the revert won't restore what you expect.
 
 ## A worked example
 
-Git repo `env/prod/billing.yaml` image digest pinned. Argo CD syncs. A PR changes the digest after CI writes it. Prod is not `kubectl apply` from a laptop. Drift: Argo shows a live vs desired diff. Secrets from an external operator, not plaintext in git.
+The repo has `env/prod/billing.yaml`, with the image pinned by digest. Argo CD syncs it. After CI builds a new image, a pull request updates the digest. Nobody runs `kubectl apply` against production from a laptop.
 
-A broken sync pages the owner of the app, not a generic cluster channel.
+If something drifts, Argo shows the difference between live and desired state. Secrets come from an external operator, never as plain text in Git. A broken sync pages the team that owns the app, not a generic cluster channel.
 
-## Failure modes
+## Common mistakes
 
-GitOps plus manual hotfix that never goes back to git. Auto-sync of `latest`. One repo for 200 apps with no CODEOWNERS. Secrets in git "encrypted" with a key in the same repo. Sync waves that deadlock. Rendering Helm on the laptop differently than the controller.
+- A manual hotfix during an incident that never makes it back into Git.
+- Auto-syncing a `latest` tag.
+- One repo for 200 apps with no CODEOWNERS.
+- Secrets in Git "encrypted" with a key stored in the same repo.
+- Sync waves that deadlock.
+- Rendering Helm differently on a laptop than in the controller.
+- Trying to manage database data through GitOps.
+- A wrong path filter that auto-syncs every pull request straight to production.
 
-Using GitOps for database data.
+Here's the classic one: someone `kubectl edit`s a Deployment at 3 a.m. to fix an outage, and the controller reverts the fix, bringing the outage back. Document how to pause syncing during an incident, require reviews, use overlays for production, and keep encryption keys somewhere else.
 
-## When this is the wrong tool
+## When GitOps is the wrong tool
 
-A toy cluster with one app. Terraform for cloud IAM may stay next to, not inside, k8s GitOps. Emergency break-glass is still required: GitOps is the wrong tool to block a 3am revert if git is down; have a documented override. Do not GitOps laptops. If the team cannot review YAML, the process fails regardless of Argo.
-
-## A worked failure mode
-
-Git is the source of truth except when someone `kubectl edit`s a Deployment at 3am and the controller reverts the hotfix, bringing the outage back. Another repo auto-syncs every PR to prod because the path filter was wrong. Secrets in Git are "encrypted" with a key that lives in the same repo. The failure is GitOps without break-glass rules and without promotion. Use overlays for prod, require reviews, store crypto keys elsewhere, and document how to pause sync during incidents.
-
-GitOps is the wrong tool for a one-node lab. It is the wrong control loop if the team will not stop manual edits. Do not GitOps databases. Use it when many clusters must converge and humans can review diffs.
-
-The wrong-tool test is easier with a concrete customer. If a user can lose money, lose access, or see someone else's data when "GitOps: Declarative Deployment Workflows Done Right" is slightly misapplied, do not let the pattern ride on defaults. Tighten the API, add an assertion in CI, and refuse silent fallbacks that look like success. Most production failures here are not exotic; they are a missing bound, a missing key, or a missing check that the original paper assumed a careful operator would have.
+A toy cluster with one app doesn't need it. Cloud IAM managed by Terraform can live next to Kubernetes GitOps rather than inside it. You still need an emergency break-glass procedure: if Git is down at 3 a.m., GitOps mustn't stop you reverting. Don't GitOps laptops. And if the team can't or won't review YAML, or won't stop making manual edits, the process fails whatever tool you use. GitOps shines when many clusters need to converge on the same state, and people can review the diffs.
