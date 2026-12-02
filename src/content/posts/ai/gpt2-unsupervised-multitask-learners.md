@@ -16,45 +16,67 @@ sources:
     url: "https://cdn.openai.com/better-language-models/language_models_are_unsupervised_multitask_learners.pdf"
 ---
 
-GPT-1 still lived in a world of supervised fine-tunes. GPT-2's report argued that a large enough decoder, trained to predict the next token on a carefully collected WebText corpus, could do *many* NLP tasks by continuing a prompt: translation formatted as English sentences followed by French, QA as passages followed by questions. No task-specific architecture. Radford and colleagues also documented the messy part: model capacity, dataset creation, and the fact that zero-shot numbers were interesting rather than uniformly state of the art.
+GPT-1 still lived in a world of supervised, task-specific fine-tunes.
 
-The cultural impact outran the tables. Products started to think of language models as general continuations. Safety and misuse discussions scaled with the 1.5B "large" release. If you only remember "GPT-2 was too dangerous to release," you missed the technical claim: unsupervised next-token training is already multitask learning if the data contains the tasks in textual form.
+The **GPT-2** report, from Radford and colleagues, argued something bigger. A large enough decoder, trained only to predict the next token on a carefully collected corpus called **WebText**, could do *many* NLP tasks just by continuing a prompt:
+
+- translation, written as English sentences followed by French ones,
+- question answering, written as passages followed by questions.
+
+No task-specific architecture at all.
+
+The authors also documented the messy parts: model capacity, how the dataset was built, and the fact that the zero-shot numbers were *interesting* rather than state of the art everywhere.
+
+Its cultural impact outran its results tables. Products started to think of language models as general-purpose continuation engines. Debates about safety and misuse grew alongside the 1.5-billion-parameter "large" release.
+
+If all you remember is "GPT-2 was too dangerous to release", you missed the technical claim: **next-token training without labels is already multitask learning**, as long as the data contains the tasks written out as text.
 
 ## WebText was a dataset paper too
 
-They scraped outbound Reddit links with a karma threshold rather than dumping raw Common Crawl. That is a quality filter with a social-network bias. Your "repro" on unfiltered crawl will not match. GPT-2 is an argument for *data curation as architecture*. BPE on the byte-level-ish GPT-2 tokenizer also became a de facto standard, including its quirks around spaces and numbers.
+Instead of dumping raw Common Crawl, they collected pages linked from Reddit posts with at least a certain karma score. That's a quality filter, with a social-network bias.
 
-Zero-shot setup is prompt design. The paper's examples are the ancestors of every instruction template. They are also brittle. If the task never appears as text on the web, GPT-2-style zero-shot will not invent a schema you did not hint at.
+A "reproduction" on unfiltered crawl data won't match. GPT-2 is an argument for **data curation as part of the architecture**.
+
+Its byte-level BPE tokenizer also became a de facto standard, quirks around spaces and numbers included.
+
+**Zero-shot setup is prompt design.** The paper's examples are the ancestors of every instruction template. They're also brittle. If a task never appears as text on the web, GPT-2-style zero-shot won't invent a format you never hinted at.
 
 ## Scaling plots, not one model
 
-They train 117M through 1.5B and show smooth improvements on many zero-shot tasks. That is the Kaplan-era message in report form: wait for the larger checkpoint before you write off the paradigm. It is also why comparing a 117M GPT-2 to BERT-large on GLUE after fine-tuning BERT is a category error. Different protocols.
+They trained models from 117 million to 1.5 billion parameters, and showed smooth improvement on many zero-shot tasks. That's the Kaplan-era message in report form: wait for the bigger checkpoint before writing off the approach.
 
-GPT-2 still underperforms purpose-built supervised models on many GLUE-style tasks when those models are fine-tuned. The point was the *interface* and the trend, not a funeral for encoders. BERT-style models stayed better at cheap classification. GPT-2-style models became the path to generation.
+It's also why comparing a 117M GPT-2 with a fine-tuned BERT-large on GLUE is a category error. They follow different protocols.
 
-## A worked zero-shot format
+GPT-2 still underperformed purpose-built supervised models on many GLUE-style tasks, once those models were fine-tuned. The point was the **interface** and the **trend**, not a funeral for encoders.
 
-Summarization as `Article: ... TL;DR:`. You log whether the continuation is extractive garbage or a hallucinated fact. GPT-2 will do both. The paper is not a factuality system. You add a retrieval constraint if the product needs one. That honesty is how you borrow 2019 without shipping 2019 as a knowledge base.
+- BERT-style models stayed better at cheap classification.
+- GPT-2-style models became the path to generation.
 
-## Failure modes
+## An example: zero-shot summarization
 
-**Treating WebText as Common Crawl.**
+Write summarization as `Article: ... TL;DR:`, and log whether the continuation is an extract that's garbage, or a made-up fact. GPT-2 will do both.
 
-**Fine-tuning GPT-2 like BERT** (bidirectional heads) and calling it a repro.
+The paper isn't a factuality system. If your product needs facts, add retrieval as a constraint. That honesty is how you borrow from 2019 without shipping 2019 as a knowledge base.
 
-**Evaluating only language-model perplexity** when the claim is multitask transfer.
+## Common mistakes
 
-**Ignoring the tokenizer** when porting weights.
-
+- **Treating WebText as if it were Common Crawl.**
+- **Fine-tuning GPT-2 like BERT** (with bidirectional heads) and calling it a reproduction.
+- **Only evaluating language-model perplexity**, when the claim is about transfer to many tasks.
+- **Ignoring the tokenizer** when porting weights.
 
 ## Release and misuse are product decisions
 
-The staged release of GPT-2 made the report famous outside ML. The technical content still stands without that drama: a decoder trained on curated web text is a general interface, and larger models used the interface better. If you ship a continuation model today, you inherit the same dual-use issues (fluent disinformation, phishing copy) at smaller scale. Put rate limits, provenance, and evals for abuse classes next to the perplexity dashboard. GPT-2's contribution to engineering is the unsupervised-multitask claim, not a template for how to announce a checkpoint.
+GPT-2's staged release made the report famous outside ML. Its technical content stands without that drama: a decoder trained on curated web text is a general interface, and larger models used that interface better.
 
-## What you can borrow
+If you ship a text-continuation model today, you inherit the same dual-use problems at smaller scale: fluent disinformation and phishing copy. Put rate limits, provenance tracking and evaluations for abuse cases next to your perplexity dashboard.
 
-- Encode tasks as text and try continuation before you design a new head.
-- Curate pretrain data with an explicit filter; do not assume "web" is one blob.
-- Read scaling across sizes before abandoning a prompting approach.
-- Keep encoders for cheap discriminative work; decoders for generation.
-- Do not use a 2019 zero-shot LM as a source of truth without grounding.
+GPT-2's contribution to engineering is the "unsupervised multitask" claim, not a template for how to announce a checkpoint.
+
+## What to take away
+
+- Write tasks as text and try continuation before designing a new model head.
+- Curate pretraining data with an explicit filter. Don't assume "the web" is one uniform blob.
+- Look at scaling across model sizes before abandoning a prompting approach.
+- Keep encoders for cheap classification work, and decoders for generation.
+- Don't use a 2019 zero-shot language model as a source of truth without grounding it.

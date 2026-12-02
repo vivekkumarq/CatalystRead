@@ -16,43 +16,65 @@ sources:
     url: "https://arxiv.org/abs/1811.06965"
 ---
 
-Data parallelism replicates the whole model on every chip. When the model does not fit, you have to split it. GPipe places consecutive layers on consecutive accelerators and runs a pipeline of *micro-batches*: while chip 2 computes micro-batch `k`, chip 1 computes `k+1`. Huang and colleagues used this to train giant CNNs and a large transformer, combined with gradient accumulation so the optimizer still sees a large logical batch, and with activation recomputation so memory tracks the pipeline, not a full unroll of every layer's tensors on every chip.
+**Data parallelism** copies the whole model onto every chip. When the model doesn't fit on one chip, you have to split it up.
 
-The idea is older than GPipe (piped dataflow). The paper made a recipe that people could copy for TPU/GPU training of models that were "too deep to fit."
+**GPipe**, from Huang and colleagues, puts consecutive layers on consecutive accelerators, like stations on an assembly line. It then runs a **pipeline of micro-batches**: while chip 2 works on micro-batch `k`, chip 1 works on micro-batch `k+1`.
+
+They used it to train giant CNNs and a large transformer, combined with two other techniques:
+
+- **gradient accumulation**, so the optimizer still sees one large logical batch,
+- **activation recomputation**, so memory grows with the pipeline, not with every layer's stored tensors on every chip.
+
+The idea (pipelined dataflow) is older than GPipe. The paper turned it into a recipe people could copy, for training models on TPUs and GPUs that were "too deep to fit".
 
 ## Bubbles are the tax
 
-At the start and end of a step, some chips wait. The bubble fraction falls as you increase the number of micro-batches relative to the number of pipeline stages. If you have 8 stages and 8 micro-batches, you will hate your utilization. If you have 8 stages and 32 micro-batches, you need a global batch large enough to slice. That couples pipeline depth to batch size, which couples it to optimization (batch-norm statistics, Adam's effective batch, generalization). GPipe is not free parallelism; it is a constraint on batch geometry.
+At the start and end of each step, some chips sit idle, waiting. Those idle gaps are called **bubbles**.
 
-Weight update happens after the pipeline drains (in the original synchronous design). Stale-weight async variants exist elsewhere and are a different reliability story.
+The bubble fraction shrinks as you increase the number of micro-batches relative to the number of pipeline stages:
 
-## Recomputation versus storing activations
+- **8 stages and 8 micro-batches**: you'll hate your utilization.
+- **8 stages and 32 micro-batches**: much better, but you need a global batch big enough to slice that finely.
 
-To backprop through a stage you need activations. Storing all of them on a deep pipeline blows memory. GPipe's checkpointing recomputes forward within a stage during backward. You spend FLOPs to save RAM. That trade is now standard even off-pipeline (activation checkpointing in megatron-style trainers). If you disable recompute and OOM, you did not disprove GPipe; you chose the other side of the trade.
+That ties pipeline depth to batch size, and batch size to optimization: batch-norm statistics, Adam's effective batch, and generalization. GPipe isn't free parallelism. It's a constraint on the shape of your batches.
 
-## A worked split
+In the original synchronous design, the weights update after the pipeline drains. Asynchronous variants with stale weights exist elsewhere, but they're a different reliability story.
 
-A 48-layer transformer, 8 GPUs. Pipeline: 6 layers per GPU. Global batch 256, micro-batch 8 → 32 micro-batches, bubble acceptable. You then notice GPU 0 is the embedding bottleneck and GPU 7 is the softmax. Rebalance stages by parameter count *and* FLOPs, not by layer count. Uneven stages are how pipelines look "buggy" in traces.
+## Recomputing activations versus storing them
 
-## Failure modes
+To backpropagate through a stage, you need its activations. Storing all of them, across a deep pipeline, blows up memory.
 
-**Too few micro-batches.**
+GPipe's **checkpointing** recomputes the forward pass within a stage during the backward pass. You spend extra FLOPs to save memory. That trade is now standard even without pipelines (activation checkpointing in Megatron-style trainers).
 
-**Pipeline plus data parallel without thinking about the all-reduce of accumulated grads.**
+If you turn off recomputation and run out of memory, you haven't disproved GPipe. You've just chosen the other side of the trade.
 
-**Batch-norm across micro-batches** with stats that do not match the logical batch you wanted.
+## An example: splitting a model
 
-**Assuming pipeline removes the need for tensor parallel** on huge width; sometimes you need both (1F1B later, Megatron).
+- A 48-layer transformer on 8 GPUs, with 6 layers per GPU.
+- A global batch of 256, split into micro-batches of 8, gives 32 micro-batches. The bubble is acceptable.
+- Then you notice GPU 0 is bottlenecked by the embeddings, and GPU 7 by the final softmax.
 
+Rebalance the stages by parameter count *and* FLOPs, not by number of layers. Uneven stages are why pipelines look "buggy" in traces.
+
+## Common mistakes
+
+- **Too few micro-batches.**
+- **Combining pipeline and data parallelism** without thinking about the all-reduce of the accumulated gradients.
+- **Batch normalization across micro-batches**, with statistics that don't match the logical batch you intended.
+- **Assuming pipelining removes the need for tensor parallelism** on very wide layers. Sometimes you need both (as in later work: 1F1B scheduling, Megatron).
 
 ## 1F1B and later schedulers
 
-GPipe's flush-at-the-end schedule is easy to reason about and leaves more bubble than one-forward-one-backward variants used in later Megatron-style trainers. If a vendor slide says "pipeline parallel" it may not be GPipe's schedule. The memory profile changes: 1F1B can reduce stored activations relative to a naive GPipe flush. When you debug a hang, first ask which schedule you are on, then look at micro-batch count. A mismatch between documented GPipe and a 1F1B implementation is a common source of "the paper's formula does not match our traces."
+GPipe's "flush at the end" schedule is easy to reason about, but leaves more bubble than the **one-forward-one-backward (1F1B)** schedules used in later Megatron-style trainers.
 
-## What you can borrow
+If a vendor's slide says "pipeline parallel", it may not mean GPipe's schedule. The memory profile changes too: 1F1B can store fewer activations than a naive GPipe flush.
 
-- Split sequential layers across devices and fill the pipe with micro-batches when the model does not fit.
-- Size micro-batch count to hide bubbles; treat that as an optimizer constraint.
-- Recompute activations in-stage; measure the FLOP tax.
-- Balance stages by time, not by layer index vanity.
-- Prefer tensor/sequence parallel when the bottleneck is a single fat layer rather than depth.
+When you debug a hang, first ask which schedule you're on, then check the micro-batch count. A mismatch between the documented GPipe schedule and an actual 1F1B implementation is a common reason "the paper's formula doesn't match our traces".
+
+## What to take away
+
+- When the model doesn't fit, split consecutive layers across devices, and fill the pipeline with micro-batches.
+- Choose the micro-batch count to hide bubbles, and treat that as a constraint on optimization.
+- Recompute activations within each stage, and measure the FLOP cost.
+- Balance stages by *time*, not by layer count.
+- Prefer tensor or sequence parallelism when the bottleneck is one very wide layer, rather than depth.

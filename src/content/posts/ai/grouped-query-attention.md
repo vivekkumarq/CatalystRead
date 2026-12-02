@@ -16,43 +16,76 @@ sources:
     url: "https://arxiv.org/abs/2305.13245"
 ---
 
-Multi-head attention (MHA) keeps a separate key and value projection per query head. At decode time that means a large KV cache: every head, every layer, every token. Multi-query attention (MQA) shares a single K/V head across all queries and shrinks that cache dramatically, sometimes with a quality cost. Grouped-query attention (GQA) is the interpolation: divide query heads into groups, one K/V pair per group. Ainslie et al. show you can land near MHA quality at closer-to-MQA memory, and they give a way to *uptrain* an existing MHA checkpoint into GQA instead of training from scratch.
+In standard **multi-head attention (MHA)**, every query head has its own key and value projection. During decoding, that means a large **KV cache**: keys and values stored for every head, in every layer, for every token.
 
-If you serve long-context LLMs, this paper is why your config has `num_kv_heads` as a distinct number from `num_attention_heads`.
+**Multi-query attention (MQA)** shares a *single* key/value head across all the query heads. That shrinks the cache dramatically, sometimes at a cost in quality.
+
+**Grouped-query attention (GQA)**, from Ainslie and colleagues, sits in between. It divides the query heads into **groups**, with one key/value pair per group.
+
+The paper shows you can get close to MHA quality with memory closer to MQA. It also gives a way to **uptrain** an existing MHA checkpoint into GQA, instead of training from scratch.
+
+If you serve long-context LLMs, this paper is why your config has `num_kv_heads` as a separate number from `num_attention_heads`.
 
 ## The cache is the product
 
-Prefill can still be compute-heavy. Decode is often memory-bandwidth bound because you reload KV every new token. Reducing KV heads reduces bytes moved. GQA is not a new scoring function; it is a sharding of K and V. Quality depends on whether those shared heads still span the roles MHA had learned. Too few groups and you converge toward MQA's failure modes (some tasks drop). Too many and you paid nothing.
+**Prefill** (processing the prompt) can still be compute-heavy. But **decoding** is often limited by memory bandwidth, because the KV cache is reloaded for every new token.
 
-The uptraining recipe matters for anyone sitting on MHA weights. Mean-pooling or otherwise fusing K/V heads, then a short continued train, is cheaper than a new pretrain. If you skip the uptrain and only average heads at export, expect a silent eval drop. The paper is an conversion method, not only an architecture.
+Fewer KV heads means fewer bytes moved. GQA isn't a new scoring function. It's a way of sharing K and V.
 
-## Interaction with other serving tricks
+Quality depends on whether those shared heads can still cover the roles the separate MHA heads had learned:
 
-GQA stacks with RoPE, with FlashAttention-style kernels, and with paged KV caches. It does not replace quantization. It does not fix a quadratic prefill if you still materialize huge QK^T without a fused kernel. Pick the bottleneck: if VRAM is KV-dominated at 32k context, GQA is on the short list. If you are 2k context and compute bound on a huge batch, the win shrinks.
+- **Too few groups**, and you drift towards MQA's failures, where some tasks get worse.
+- **Too many groups**, and you've saved nothing.
 
-## A worked config
+**The uptraining recipe matters** if you already have MHA weights. Merge the K/V heads (for example, by mean-pooling them), then run a short continued training. That's far cheaper than a new pretraining run.
 
-A 32-query-head model. MHA: 32 KV heads. MQA: 1. GQA: 8 groups (4 queries per KV). You measure MMLU-like and a long-context needle eval, plus GB of cache at 16k. If needle drops and MMLU does not, you under-provisioned KV for retrieval-in-context. Raise groups. If both are flat and cache is still huge, look at quantization and paging next. Do not change GQA, RoPE theta, and context length on the same day.
+If you skip the uptraining and just average the heads at export time, expect a silent drop in evaluation scores. The paper is a *conversion method*, not only an architecture.
 
-## Failure modes
+## How it combines with other serving tricks
 
-**Export bugs:** repeating the wrong KV head across a group, off-by-one in the reshape.
+GQA stacks with RoPE, with FlashAttention-style kernels, and with paged KV caches.
 
-**Uptrain too short** after converting a well-trained MHA model.
+- It doesn't replace quantization.
+- It doesn't fix quadratic prefill if you still build a huge QK^T matrix without a fused kernel.
 
-**Comparing GQA 7B to MHA 7B trained for different token counts.**
+Pick your bottleneck. If GPU memory is dominated by the KV cache at 32k context, GQA belongs on your shortlist. If you're at 2k context and compute-bound on a huge batch, the win shrinks.
 
-**Assuming GQA helps encoder-only BERT serving** the same way; decode-time KV is an autoregressive story.
+## An example: choosing the groups
 
+A model with 32 query heads:
+
+- **MHA**: 32 KV heads.
+- **MQA**: 1 KV head.
+- **GQA with 8 groups**: 4 query heads share each KV head.
+
+Measure an MMLU-style benchmark, a long-context "needle in a haystack" test, and the cache size in GB at 16k context.
+
+- If the needle test drops but MMLU doesn't, you gave retrieval-in-context too few KV heads. Add more groups.
+- If both are flat and the cache is still huge, look at quantization and paging next.
+
+Don't change GQA, the RoPE theta and the context length all on the same day.
+
+## Common mistakes
+
+- **Export bugs**: repeating the wrong KV head across a group, or an off-by-one in the reshape.
+- **Uptraining too briefly** after converting a well-trained MHA model.
+- **Comparing a GQA 7B with an MHA 7B** that were trained on different numbers of tokens.
+- **Assuming GQA helps encoder-only BERT serving** in the same way. The decode-time KV cache is a story about autoregressive generation.
 
 ## Kernel and shape contracts
 
-GQA only pays off if the attention kernel actually groups K/V. A PyTorch `repeat_interleave` that expands KV back to full MHA shapes before a dense kernel can erase the memory win and still look "correct" on a toy test. Inspect the cache tensor: `num_kv_heads` should be smaller than `num_heads` in the stored layout. When you export to ONNX or a custom runtime, add a unit test that a 32-head / 8-kv model cannot be loaded into a graph that expects 32 kv heads. Most serving bugs in this family are shape contracts, not math.
+GQA only pays off if the attention kernel actually *groups* the keys and values.
 
-## What you can borrow
+If PyTorch's `repeat_interleave` expands the KV back to full MHA shapes before a dense kernel, you can erase the memory saving entirely, and still look "correct" on a toy test.
 
-- Split query head count from KV head count; tune groups against cache bytes and quality.
-- Convert MHA checkpoints with a dedicated uptrain, not a one-shot average at inference.
-- Measure long-context tasks, not only short multiple choice.
-- Combine GQA with paging and fused attention rather than treating it as a standalone miracle.
-- Do not go full MQA by default if you have room for a few KV heads and a sensitive eval.
+Check the cache tensor: in the stored layout, `num_kv_heads` should be smaller than `num_heads`.
+
+When exporting to ONNX or a custom runtime, add a unit test proving that a model with 32 heads and 8 KV heads can't be loaded into a graph expecting 32 KV heads. Most serving bugs in this family are shape contracts, not maths.
+
+## What to take away
+
+- Set the number of query heads separately from the number of KV heads, and tune the groups against cache size and quality.
+- Convert MHA checkpoints with a proper uptraining step, not a one-off average at inference time.
+- Measure long-context tasks, not just short multiple-choice questions.
+- Combine GQA with paging and fused attention. It isn't a standalone miracle.
+- Don't go all the way to MQA by default if you have room for a few KV heads and a sensitive evaluation.

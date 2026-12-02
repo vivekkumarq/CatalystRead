@@ -17,50 +17,86 @@ sources:
     url: "https://arxiv.org/abs/1810.04805"
 ---
 
-GPT showed that a decoder-only transformer, trained to predict the next token, learns surprisingly useful representations. BERT asked a different question: if your job is classification, span extraction, or ranking, not open-ended generation, why force the model to ignore the right-hand context?
+GPT showed that a decoder-only transformer, trained to predict the next token, learns surprisingly useful representations.
 
-Devlin et al. trained an encoder that could see both sides of a sentence by masking tokens at random and asking the model to fill them in. That one training change, plus a second "are these two sentences adjacent?" task, produced the 2018–2019 wave of "we fine-tuned BERT and beat the leaderboard" papers. Search ranking, content moderation, and ticket routing systems still run encoder descendants (and smaller distilled copies) because the job is understanding, not chatting.
+**BERT**, from Devlin and colleagues, asked a different question. If your job is classification, finding spans of text, or ranking, rather than open-ended generation, why force the model to ignore everything to the *right* of each word?
 
-## Masked language modeling is not a parlor trick
+So they trained an **encoder** that sees both sides of a sentence. It works by hiding (masking) random tokens and asking the model to fill them in. That one training change, plus a second task ("are these two sentences next to each other?"), produced the 2018 to 2019 wave of "we fine-tuned BERT and beat the leaderboard" papers.
 
-Left-to-right models can only condition on the past. For a token in the middle of a query, the words after it are often the ones that disambiguate meaning. Masking 15% of tokens (mostly replaced with `[MASK]`, sometimes random, sometimes left unchanged) forces every layer to build a representation that works from both directions.
+Search ranking, content moderation and ticket routing systems still run BERT's descendants (and smaller distilled copies), because the job there is *understanding*, not chatting.
 
-The `[MASK]` token does not exist at fine-tuning time for most classification tasks. The paper already flags this pretrain/fine-tune mismatch. In practice it hurt less than people feared for sentence-level tasks, and later work (RoBERTa dropping next-sentence prediction, span masking in SpanBERT) showed which pieces were load-bearing.
+## Masked language modelling isn't a party trick
 
-## Next-sentence prediction, then the walk-back
+A left-to-right model can only use the words *before* a token. But for a word in the middle of a query, the words *after* it are often what make its meaning clear.
 
-BERT's second objective tried to teach discourse: 50% of the time segment B really followed A. RoBERTa and others later found that NSP was a weak signal compared to more data and better masking. If you are reproducing BERT for a product, do not treat NSP as sacred. Do treat bidirectional context and a large unlabeled corpus as sacred.
+BERT masks 15% of the tokens. Most become `[MASK]`, some are replaced with a random token, and some are left unchanged. Predicting them forces every layer to build a representation that works from both directions.
 
-## Fine-tuning is the product surface
+The `[MASK]` token doesn't appear during fine-tuning for most classification tasks. The paper itself flags this mismatch between pretraining and fine-tuning. In practice, it hurt less than people feared for sentence-level tasks. Later work, like RoBERTa dropping next-sentence prediction and SpanBERT masking whole spans, showed which pieces really mattered.
 
-The original recipe is simple on purpose: take the `[CLS]` hidden state (or mean pooling, in later variants), add a small classification head, train a few epochs at a low learning rate. That recipe is why BERT shipped into enterprise NLP so fast. You did not need to train 110M parameters from scratch on your 12,000 labeled tickets.
+## Next-sentence prediction, and the walk-back
+
+BERT's second objective tried to teach how sentences connect. Half the time, segment B really did follow segment A.
+
+RoBERTa and others later found that **next-sentence prediction (NSP)** was a weak signal, compared with more data and better masking.
+
+If you're reproducing BERT for a product, don't treat NSP as sacred. *Do* treat two things as sacred: **context from both directions**, and a **large unlabelled corpus**.
+
+## Fine-tuning is where it becomes a product
+
+The original recipe is deliberately simple:
+
+1. Take the hidden state of the `[CLS]` token (or mean pooling, in later variants).
+2. Add a small classification head.
+3. Train for a few epochs at a low learning rate.
+
+That's why BERT spread into enterprise NLP so quickly. You didn't need to train 110 million parameters from scratch on your 12,000 labelled tickets.
 
 Where teams get hurt:
 
-- **Domain mismatch.** A Wikipedia/BookCorpus encoder is a weak starting point for legal contracts or stack traces. Continue pretraining on in-domain unlabeled text before the labeled fine-tune.
-- **Max length.** BERT's 512 token limit is an architecture artifact. Truncating a 4,000-token policy document silently drops the clause you care about. Chunking and hierarchical models exist because of this, not because product managers love complexity.
-- **Using BERT as a chatbot.** Encoder-only models are the wrong tool for open generation. Use them for retrieve, classify, extract; generate with a decoder.
+- **Domain mismatch.** An encoder trained on Wikipedia and BookCorpus is a weak starting point for legal contracts or stack traces. Continue pretraining on unlabelled text from your own domain before the labelled fine-tune.
+- **Maximum length.** BERT's 512-token limit comes from its architecture. Truncating a 4,000-token policy document silently drops the clause you care about. Chunking and hierarchical models exist because of this, not because product managers love complexity.
+- **Using BERT as a chatbot.** Encoder-only models are the wrong tool for open-ended generation. Use them to retrieve, classify and extract. Generate with a decoder.
 
-Read the paper's GLUE numbers as history, not as a promise that "BERT" on a model card means those numbers. The useful inheritance is the training idea: if the downstream task is understanding a span in context, train the model to need both sides of the span.
+Read the paper's GLUE numbers as history, not as a promise that anything labelled "BERT" will match them. The useful inheritance is the training idea: if your task is understanding a span in context, train the model to need both sides of that span.
 
-## A worked example
+## An example
 
-Masked LM: 15% tokens masked, predict them from both sides. NSP (later questioned) vs sentence-order. Fine-tune with a classification head on `[CLS]`. You compare a frozen embedding mean-pool vs full fine-tune on a 2k-label set. Modern cousins: RoBERTa (no NSP, more data), encoder-only still useful for retrieval and classification cheaper than a decoder LLM.
+- **Masked LM:** mask 15% of tokens, and predict them from both sides.
+- **NSP:** later questioned, and sometimes replaced with a sentence-order task.
+- **Fine-tuning:** a classification head on `[CLS]`.
+- **A useful comparison:** mean-pooled frozen embeddings versus full fine-tuning, on a 2,000-label dataset.
+- **Modern cousins:** RoBERTa dropped NSP and used more data. Encoder-only models are still useful for retrieval and classification, and cheaper than a decoder LLM.
 
-A confusion matrix after fine-tune beats "BERT is magic."
+A confusion matrix after fine-tuning beats "BERT is magic".
 
-## Failure modes
+## Common mistakes
 
-Using BERT decoder-style for long generation. Fine-tuning on leaked test text. `[CLS]` pooling when mean pooling works better for similarity (or vice versa). Max 512 tokens ignored. Domain mismatch (wiki → legal) without continued pretrain.
+- Using BERT decoder-style for long generation.
+- Fine-tuning on text leaked from the test set.
+- Choosing `[CLS]` pooling when mean pooling works better for similarity (or the other way round).
+- Ignoring the 512-token maximum.
+- Moving to a new domain (say, Wikipedia to legal text) without continued pretraining.
+- Evaluating a generative chat system with a masked language model.
 
-Evaluating generative chat with a masked LM.
+## A real way this goes wrong
 
-## When this is the wrong tool
+In 2026, a team still fine-tunes BERT-base for a support classifier, with next-sentence-prediction-era defaults and truncation at 128 tokens. Tickets that describe the real problem in sentence three get the generic label.
 
-Open-ended chat and agents: decoder LLMs. BERT is the wrong tool for 100k context. If you only need bag-of-words search, BM25 first. Tiny labels: a linear model on TF-IDF may win. Do not BERT-encode images. For RAG, a dedicated embedding model (often BERT-descended) is the tool, not a chat checkpoint.
+They then try to "make it generative" by decoding text from the `[CLS]` vector, and are surprised by garbage.
 
-## A worked failure mode
+The mistakes: using a masked-language encoder as a generator, and truncating the evidence. Bidirectional pretraining still shines for classification and span tagging, *when you control the maximum length and use a tokenizer suited to your domain*. It doesn't replace a decoder for drafting replies.
 
-A team still fine-tunes BERT-base for a support classifier in 2026, using next-sentence prediction era defaults and a 128-token truncate. Tickets that put the real issue in sentence three get the generic label. They then try to "make it generative" by decoding from the CLS vector and are surprised by garbage. The failure is using a masked-language encoder as a generator, and truncating the evidence. Bidirectional pretraining still shines for classification and span tagging when you control the max length and the domain tokenizer. It does not replace a decoder for drafting replies. Measure truncation rate in production; if 30% of tickets clip, you are classifying a prefix, not a document.
+Measure your truncation rate in production. If 30% of tickets get clipped, you're classifying a prefix, not a document.
 
-BERT-style encoders are the wrong tool for open-ended writing, agents, and long RAG answers. They are the wrong upgrade path when a linear model on strong features already meets the SLA. Do not pretrain from scratch on a tiny corpus "to get a company BERT." Use an encoder when you need cheap, bidirectional representations for labels or retrieval embeddings you are willing to eval; use a decoder when you must generate.
+## When BERT is the wrong tool
+
+- Open-ended chat and agents: use decoder LLMs.
+- Contexts of 100,000 tokens.
+- If bag-of-words search is enough, try BM25 first.
+- With very few labels, a linear model on TF-IDF may win.
+- Don't BERT-encode images.
+- For RAG, use a dedicated embedding model (often descended from BERT), not a chat checkpoint.
+- Don't upgrade if a linear model on strong features already meets your service level.
+- Don't pretrain from scratch on a tiny corpus just "to get a company BERT".
+
+Use an encoder when you need cheap, bidirectional representations for labels or retrieval embeddings that you'll evaluate properly. Use a decoder when you must generate.

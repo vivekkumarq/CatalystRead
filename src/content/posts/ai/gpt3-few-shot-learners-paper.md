@@ -16,40 +16,68 @@ sources:
     url: "https://arxiv.org/abs/2005.14165"
 ---
 
-Before GPT-3, the default path into a new NLP task was a labeled dataset and a fine-tune. Brown and colleagues trained a 175-billion-parameter decoder on a filtered Common Crawl mix and then refused, for a large slice of the paper, to update those weights. They stuffed a task description and a few input/output pairs into the context window and asked the model to continue. On many benchmarks the few-shot numbers were not state of the art, but they were good enough to change the product question from "how do we collect 50k labels?" to "what fits in the prompt?"
+Before GPT-3, the default way into a new NLP task was a labelled dataset and a fine-tune.
 
-That is the engineering claim worth keeping. Scaling the model and the data made in-context learning a usable interface, not a curiosity on a 1.5B checkpoint. The API era of language models is a direct descendant of that interface: you ship a string, not a training job.
+Brown and colleagues trained a **175-billion-parameter** decoder on a filtered mix of Common Crawl. Then, for a large part of the paper, they **refused to update its weights**. Instead, they put a task description and a few input/output examples into the context window, and asked the model to continue.
 
-## Zero, one, and few shot are not three models
+On many benchmarks, the few-shot results weren't state of the art. But they were good enough to change the product question from "how do we collect 50,000 labels?" to "what fits in the prompt?"
 
-The paper is careful about the protocol. Zero-shot is an instruction and a test input. One-shot adds a single demonstration. Few-shot adds several. The same frozen weights serve all three. Performance usually rose with more examples, but the curve was noisy and task-dependent. If you treat "few-shot" as a magic prefix in a vendor dashboard, you will miss the actual lever: which examples, in which order, with which separator tokens.
+That's the engineering claim worth keeping. Scaling up the model and the data made **in-context learning** a usable interface, not a curiosity on a 1.5B checkpoint. The API era of language models descends directly from it: you ship a string, not a training job.
 
-Context length was already the budget. GPT-3's window was large for 2020 and small for 2026. Every demonstration you add is a token you cannot spend on the user's document. Teams that paste twenty messy tickets into the prompt are not "doing few-shot"; they are burning the window and hoping recency bias picks the right pattern.
+## Zero-, one- and few-shot aren't three different models
 
-## What the paper measured versus what products need
+The paper is careful about the protocol:
 
-The evaluation diet is SuperGLUE-style tasks, translation, closed-book QA, arithmetic, and news-article generation. The generation samples are the part that aged into a product warning: fluency is not factuality, and likelihood is not a citation. The authors already discussed data contamination and the risk that a web-scale train set has seen the test set. If your 2026 eval set lives on GitHub, assume the model family has had a chance to memorize the shape of it.
+- **Zero-shot**: an instruction plus the test input.
+- **One-shot**: adds a single worked example.
+- **Few-shot**: adds several examples.
 
-Few-shot classification in a production classifier is still a trade. You skip a training pipeline and you inherit prompt brittleness, cost per token, and a refusal to give you calibrated probabilities without extra work. Fine-tuning (or a small specialist model) remains cheaper when the task is stable and the label schema is known.
+The same frozen weights serve all three. Performance usually rose with more examples, but the curve was noisy and depended on the task.
 
-## A worked prompt budget
+If you treat "few-shot" as a magic prefix in a vendor dashboard, you'll miss the real levers: *which* examples, in *which order*, with *which* separator tokens.
 
-A support-intent tagger with 12 labels. Zero-shot: a label list and one ticket. Few-shot: two examples per label is 24 demonstrations, which may already exceed a tight window once the ticket is long. You instead pick one hard example per confused pair of labels, freeze the prompt, and log when the model emits an out-of-schema string. That log is your dataset for a later fine-tune. The paper's contribution is the existence of that first frozen baseline, not a mandate to stay frozen forever.
+**Context length was already the budget.** GPT-3's window was large for 2020 and small for 2026. Every example you add is a token you can't spend on the user's document.
 
-## Failure modes
+Teams that paste twenty messy tickets into the prompt aren't "doing few-shot". They're burning the window, and hoping the model's bias towards recent text picks the right pattern.
 
-**Demo order as an untested hyperparameter.** Shuffle the few-shot block and watch accuracy move. If you did not measure that, you do not have an eval, you have a lucky paste.
+## What the paper measured, versus what products need
 
-**Instructions that contradict the demonstrations.** The model will often follow the nearest examples. Write one contract and stick to it.
+The evaluations included SuperGLUE-style tasks, translation, closed-book QA, arithmetic and generating news articles.
 
-**Using generation benchmarks as a safety story.** The paper is an existence proof for in-context learning, not a harmlessness paper.
+The generated samples turned into a product warning: **fluency isn't factuality, and likelihood isn't a citation.**
 
-**Treating 175B as the lesson.** The lesson is the scaling trend plus the prompting interface. Distilled and later instruction-tuned models changed the zero-shot story again.
+The authors already discussed **data contamination**: the risk that a web-scale training set has already seen the test set. If your 2026 evaluation set is on GitHub, assume the model family has had a chance to memorize its shape.
 
-## What you can borrow
+Few-shot classification in a production system is still a trade-off. You skip building a training pipeline, but you inherit:
 
-- Freeze a strong model and treat the prompt as the first product surface when labels are expensive and the task is still moving.
-- Budget demonstrations like you budget memory: each example competes with the user's input.
-- Log schema failures from few-shot outputs; that log is the cheapest path to a later specialist model.
-- Assume contamination on public evals; hold out private tasks if the number is a ship gate.
-- Do not use few-shot prompting as a classifier when you already have 100k clean labels and a latency budget in the tens of milliseconds.
+- prompt brittleness,
+- a cost for every token,
+- outputs that aren't calibrated probabilities without extra work.
+
+Fine-tuning, or a small specialist model, is still cheaper when the task is stable and the labels are known.
+
+## An example: budgeting the prompt
+
+You're building a support-intent tagger with 12 labels.
+
+- **Zero-shot**: a list of the labels, plus one ticket.
+- **Few-shot**: two examples per label is 24 examples. That may already overflow a tight window once the ticket itself is long.
+
+So instead, you pick one hard example for each pair of labels that get confused, freeze the prompt, and log whenever the model outputs a string outside your schema.
+
+That log becomes your dataset for a later fine-tune. The paper's contribution is the existence of that first frozen baseline, not a rule that you must stay frozen forever.
+
+## Common mistakes
+
+- **Never testing the order of examples.** Shuffle the few-shot block and watch accuracy move. If you didn't measure that, you don't have an evaluation, you have a lucky paste.
+- **Instructions that contradict the examples.** The model will often follow the nearest examples. Write one contract and stick to it.
+- **Using generation benchmarks as a safety story.** The paper proves in-context learning exists. It isn't a paper about harmlessness.
+- **Thinking 175B is the lesson.** The lesson is the scaling trend plus the prompting interface. Distilled and later instruction-tuned models changed the zero-shot story again.
+
+## What to take away
+
+- When labels are expensive and the task is still changing, freeze a strong model and treat the prompt as your first product surface.
+- Budget examples the way you budget memory. Every example competes with the user's input.
+- Log schema failures from few-shot outputs. That log is the cheapest path to a specialist model later.
+- Assume public evaluations are contaminated. If a number decides whether you ship, use private held-out tasks.
+- Don't use few-shot prompting as a classifier when you already have 100,000 clean labels and a latency budget of tens of milliseconds.

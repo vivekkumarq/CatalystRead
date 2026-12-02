@@ -21,57 +21,96 @@ sources:
     url: "https://arxiv.org/abs/2101.03961"
 ---
 
-A dense transformer spends FLOPs on every token in every feed-forward block. Mixture-of-Experts (MoE) replaces that block with many experts and a **router** that sends each token to one or a few of them. Total parameters can be huge; compute per token stays closer to a small dense model if routing is sparse. Shazeer's 2017 sparsely-gated MoE and the later Switch Transformer (one expert per token) are the papers that made this a systems problem as much as a modeling one.
+A dense transformer spends compute on every token, in every feed-forward block.
 
-## Routing is a tiny classifier with a huge side effect
+**Mixture-of-Experts (MoE)** replaces that block with many **experts** (separate feed-forward networks), plus a **router** that sends each token to just one or a few of them.
 
-The router is usually a softmax over experts from a linear projection of the token hidden state. Top-1 (Switch) or top-2 (many production MoEs) experts run; the rest stay idle for that token. If the router sends everyone to expert 0, you have a dense model with extra unused weights and a traffic jam on one shard.
+- **Total parameters** can be enormous.
+- **Compute per token** stays close to a small dense model, as long as routing is sparse.
 
-Load-balancing auxiliary losses (and later ideas like expert-choice routing) exist because left alone, softmax routers collapse. Capacity factors (how many tokens an expert will accept this step) are the serving equivalent: overflow tokens skip or hit a residual path. That is a quality cliff you will not see in a toy notebook with eight experts on one GPU.
+Shazeer's 2017 sparsely-gated MoE, and the later **Switch Transformer** (one expert per token), are the papers that turned this into a systems problem as much as a modelling one.
 
-## Serving is expert parallelism
+## Routing is a tiny classifier with huge side effects
 
-Experts live on different devices. A token's hidden state must be dispatched (all-to-all) to the right GPU, computed, and sent back. That communication dominates naive implementations. Batching tokens that share experts, and dealing with uneven expert popularity, is why MoE inference engineering is its own team.
+The router is usually a softmax over the experts, computed from a linear projection of each token's hidden state.
 
-Tail latency is ugly: the step waits for the slowest expert shard. A "99% of tokens are cheap" average hides a p99 that looks like the dense model you thought you avoided.
+- **Top-1** (Switch) or **top-2** (many production MoEs) experts run for each token.
+- The rest sit idle for that token.
+
+If the router sends everything to expert 0, you have a dense model with extra unused weights, and a traffic jam on one shard.
+
+**Load-balancing** auxiliary losses (and later ideas like **expert-choice routing**) exist because, left alone, softmax routers collapse.
+
+**Capacity factors** are the serving equivalent: how many tokens an expert will accept in one step. Tokens beyond that **overflow**: they skip the expert, or take a residual path. That's a cliff in quality you'll never see in a toy notebook with eight experts on one GPU.
+
+## Serving means expert parallelism
+
+Experts live on different devices. Each token's hidden state must be **dispatched** (an all-to-all exchange) to the right GPU, computed there, then sent back. In naive implementations, that communication dominates.
+
+Batching tokens that share experts, and handling uneven expert popularity, is why MoE inference engineering is its own team.
+
+**Tail latency is ugly.** Each step waits for the slowest expert shard. "99% of tokens are cheap" on average can hide a slowest-request latency that looks just like the dense model you thought you'd avoided.
 
 ## When MoE is the wrong pitch
 
-If you cannot afford the communication fabric, or your batch sizes are tiny (interactive decode with batch 1), sparse experts may lose to a smaller dense model distilled from the MoE. If you need bit-identical reproducibility across two serving stacks, routing plus capacity overflow is a lot of extra entropy.
+- If you can't afford a fast communication fabric.
+- If your batch sizes are tiny, like interactive decoding at batch 1. A smaller dense model distilled from the MoE may win.
+- If you need bit-identical reproducibility across two serving stacks. Routing plus capacity overflow adds a lot of randomness.
 
-Read Switch Transformer for the systems tables, not only the parameter count in the abstract. The product question is: are we buying more parameters per FLOP, and can we pay the all-to-all? If the second answer is no, the first number is a slide, not a fleet.
+Read the Switch Transformer paper for its systems tables, not just the parameter count in the abstract.
 
-## A worked routing step
+The product question is: are we buying more parameters per FLOP, and can we afford the all-to-all? If the answer to the second part is no, the first number is a slide, not a fleet.
 
-A batch of 8,192 tokens, 64 experts, top-1 Switch routing, capacity factor 1.25. Each expert should see about `8192/64 = 128` tokens if the router is uniform; capacity allows `128 × 1.25 = 160`. If expert 7 attracts 400 tokens, 240 overflow. Those tokens skip the expert MLP or hit a residual: quality drops on exactly the tokens the router was most confident about. A training log that only reports mean routing probability will look healthy while overflow rate on a few experts is 30%.
+## An example: one routing step
 
-Plot tokens-per-expert as a histogram every N steps. Auxiliary load-balancing loss should flatten that histogram; if it does not, the coefficient is too small or the router inputs are collapsed (similar hidden states). Expert-choice routing (experts pick tokens) inverts the queueing problem; it is not a free lunch: unpopular tokens may be unpicked.
+- A batch of 8,192 tokens, 64 experts, top-1 Switch routing, and a capacity factor of 1.25.
+- With uniform routing, each expert sees about `8192/64 = 128` tokens. Capacity allows `128 × 1.25 = 160`.
+- If expert 7 attracts 400 tokens, 240 of them overflow.
 
-## Failure modes
+Those tokens skip the expert MLP, or take a residual path. Quality drops on exactly the tokens the router was *most* confident about.
 
-**Router collapse** to a handful of experts: unused parameters, overloaded shards, worse quality than a dense model of the active size.
+A training log that only reports the mean routing probability will look healthy, while the overflow rate on a few experts is 30%.
 
-**All-to-all congestion** at decode with tiny batches: dispatch overhead exceeds the MLP savings.
+**Plot a histogram of tokens per expert** every N steps. The auxiliary load-balancing loss should flatten it. If it doesn't, the coefficient is too small, or the router's inputs have collapsed (the hidden states are too similar).
 
-**Non-determinism.** Capacity overflow plus dropped tokens means two engines can disagree on the forward pass for the same input.
+**Expert-choice routing** (where experts pick tokens) flips the queueing problem around. It isn't a free lunch: unpopular tokens may never get picked.
 
-**Checkpoint mismatch.** Saving expert shards independently and restoring with a different world size silently permutes experts.
+## Common mistakes
+
+- **Router collapse** onto a handful of experts: unused parameters, overloaded shards, and worse quality than a dense model of the same active size.
+- **All-to-all congestion** when decoding with tiny batches. The dispatch overhead outweighs the MLP savings.
+- **Non-determinism.** Capacity overflow and dropped tokens mean two engines can produce different forward passes for the same input.
+- **Checkpoint mismatches.** Saving expert shards separately, then restoring with a different number of devices, silently shuffles the experts.
 
 ## Operational gotchas
 
-Expert parallelism wants a fast interconnect. Ethernet-only clusters often lose the MoE bet. Watch p99 step time, not mean FLOPs. For serving, pack requests so tokens that share experts batch; a naive FIFO of batch-1 chats will look like a dense model with extra latency. Distill to dense if the product is chat at batch 1 and you cannot afford packing.
+- Expert parallelism wants a fast interconnect. Clusters on Ethernet alone often lose the MoE bet.
+- Watch the slowest step time, not the mean FLOPs.
+- For serving, pack requests so tokens that share experts get batched together. A naive first-in-first-out queue of batch-1 chats looks like a dense model with extra latency.
+- If the product is chat at batch 1 and you can't afford packing, distill to a dense model.
 
-## Review checklist
+## A real way this goes wrong
 
-- Overflow / dropped-token rate is a first-class metric next to loss.
-- Load-balancing loss (or expert-choice) is on, and expert histograms are inspected.
-- Serving plan includes all-to-all, packing, and p99 expert-shard tail.
-- Reproducibility needs are written down before promising bit-identical evals.
+A team picks an MoE checkpoint because a blog said it was "70B quality at 12B active".
 
-## A worked failure mode
+In production, a code-heavy customer always hits the same experts. Those experts stay hot while others sit idle, and the batching behaves like a dense model with worse tail latency. The load-balancing losses were trained on a web crawl, not on this mix of traffic.
 
-A team picks an MoE checkpoint because the blog said it is "70B quality at 12B active." In production, a code-heavy tenant always hits the same experts; those experts' KV and weights stay hot while others idle, and the batching story looks like a dense model with worse tail latency. Load-balancing losses were trained for a web crawl, not for this tenant mix. A second failure: they shard experts across nodes without pinning, and a single slow expert stalls the whole token. Routing is a scheduling problem. Measure expert utilization per traffic class, cap expert parallelism where the network is the tax, and keep a dense fallback if the router collapses under a new domain.
+A second failure: they shard experts across nodes without pinning them, and a single slow expert stalls every token.
 
-## When this is the wrong tool
+Routing is a scheduling problem. Measure expert utilization for each class of traffic, limit expert parallelism where the network is the bottleneck, and keep a dense fallback in case the router collapses on a new domain.
 
-MoE is the wrong tool if you cannot batch enough tokens to amortize routing, or if you need uniform latency on tiny prompts. It is the wrong mental model for "free capacity": you still pay memory for all experts if they are resident. Distill a dense model for a narrow task instead of serving a sparse giant. Do not choose MoE to fix a prompt that is twice as long as it needs to be. If you are calling a hosted API, the routing internals are not your lever; price, context, and evals are.
+## When MoE is the wrong tool
+
+- If you can't batch enough tokens to spread the cost of routing.
+- If you need uniform latency on tiny prompts.
+- If you think it's "free capacity". You still pay memory for every expert that's loaded.
+- For a narrow task, distill a dense model instead of serving a sparse giant.
+- Don't choose MoE to fix a prompt that's twice as long as it needs to be.
+- If you call a hosted API, routing internals aren't your lever. Price, context and evaluations are.
+
+## Checklist
+
+- The overflow (dropped-token) rate is tracked as a first-class metric, next to the loss.
+- Load-balancing loss (or expert-choice routing) is on, and expert histograms get inspected.
+- The serving plan covers all-to-all communication, packing, and the slowest expert shard.
+- Reproducibility requirements are written down before anyone promises bit-identical evaluations.

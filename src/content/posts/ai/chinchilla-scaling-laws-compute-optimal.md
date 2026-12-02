@@ -16,40 +16,56 @@ sources:
     url: "https://arxiv.org/abs/2203.15556"
 ---
 
-Kaplan et al. gave the industry a mental model: bigger models are better, and you can stop training early relative to the model's size. Hoffmann and colleagues retrained a large set of models under a *fixed compute* budget and asked a different question: given FLOPs, how should you split parameters and tokens? Their fit said contemporary large models were undertrained. The compute-optimal point they popularized was on the order of 20 tokens per parameter (the Chinchilla 70B model trained on 1.4T tokens), and that smaller, longer-trained model beat a much larger, shorter-trained Gopher-like baseline on many evals.
+Kaplan and colleagues gave the industry a mental model: bigger models are better, and you can stop training relatively early for a model's size.
 
-If you are planning a pretrain, this paper is the budget meeting. Parameters are not free at inference either: a 70B model that is compute-optimal to train can be cheaper to serve than a 280B model that never saw enough data.
+Hoffmann and colleagues retrained a large set of models with a **fixed compute budget**, and asked a different question: given a set number of FLOPs, how should you split them between **model size (parameters)** and **training data (tokens)**?
 
-## Three approaches, one conclusion
+Their answer: the large models of the time were **undertrained**. The compute-optimal point they popularized was roughly **20 tokens per parameter**. Their Chinchilla model had 70 billion parameters trained on 1.4 trillion tokens, and this smaller, longer-trained model beat a much larger, shorter-trained Gopher-style baseline on many evaluations.
 
-They estimate the compute-optimal frontier with three analysis styles (including IsoFLOP curves: vary size, fix FLOPs, read the loss). The agreement among those approaches is the confidence. A single power law fit on a messy scatter is not. If you only remember "20 tokens per parameter," remember it is a 2022 fit for their architecture, tokenizer, and data. Later Llama runs used far more tokens than Chinchilla-optimal because *inference* cost and a fixed serving size change the objective. Training-optimal is not serving-optimal.
+If you're planning a pretraining run, this paper is your budget meeting.
 
-Overtraining a 7B on many tokens can be rational if you will serve 7B a billion times. Chinchilla did not forbid that. It forbade pretending a 500B model trained on too few tokens is "the scaled one."
+And parameters aren't free at inference time either. A 70B model that was compute-optimal to train can be cheaper to *serve* than a 280B model that never saw enough data.
+
+## Three methods, one conclusion
+
+They estimated the compute-optimal frontier in three different ways. One was **IsoFLOP curves**: keep the FLOPs fixed, vary the model size, and see which size reaches the lowest loss.
+
+The confidence comes from all three methods agreeing. A single power-law fit through a messy scatter plot wouldn't carry the same weight.
+
+If all you remember is "20 tokens per parameter", remember it's a **2022 fit**, for their architecture, tokenizer and data.
+
+Later Llama models used far *more* tokens than Chinchilla-optimal, because inference cost, and a fixed serving size, change the goal. **Training-optimal isn't serving-optimal.**
+
+Overtraining a 7B model on lots of tokens can be perfectly rational if you'll serve that 7B model a billion times. Chinchilla never forbade that. What it forbade was pretending a 500B model trained on too few tokens is "the properly scaled one".
 
 ## Data quality still sits outside the law
 
-Scaling laws assume additional tokens look like previous tokens. Repeat detection, contamination, and synthetic sludge change the curve. Hoffmann et al. are not a license to scrape until the FLOP budget fills. If loss falls while your private eval is flat, you are optimizing the pretrain distribution, not the product.
+Scaling laws assume extra tokens look like the earlier ones. Duplicates, contamination with test data, and low-quality synthetic text all change the curve.
 
-Optimizer, batch size, and learning-rate schedule are part of "compute." A mis-tuned 70B is not a Chinchilla replica. The paper's runs were careful; your one-off run might not be.
+Hoffmann and colleagues didn't give anyone a licence to scrape until the FLOP budget is full. If your loss falls while your private evaluation stays flat, you're optimizing for the pretraining data, not for your product.
 
-## A worked FLOP split
+**The optimizer, batch size and learning-rate schedule are part of "compute" too.** A badly tuned 70B model isn't a Chinchilla replica. The paper's runs were careful. A one-off run may not be.
 
-You have a budget that can train either 30B for T tokens or 7B for roughly four times T (order-of-magnitude, architecture-dependent). Chinchilla says to check which lands closer to the frontier, then to remember you must serve the winner. If the 7B overtrained model wins your app eval and fits a single GPU, you have the 2022 lesson plus a 2026 serving constraint. If you already committed to a 70B serving contract, dump extra tokens into 70B rather than growing to 140B you cannot host.
+## An example: splitting the FLOPs
 
-## Failure modes
+Say your budget can train either a 30B model on T tokens, or a 7B model on roughly four times T. (These are order-of-magnitude figures, and depend on the architecture.)
 
-**Using Kaplan exponents to size a 2026 run.**
+Chinchilla says to check which one lands closer to the frontier. Then remember that you have to *serve* the winner.
 
-**Treating 20× as a moral law** after you change tokenizer, MoE, or data repeats.
+- If the overtrained 7B model wins on your app's evaluation and fits on a single GPU, you've applied the 2022 lesson plus a 2026 serving constraint.
+- If you've already committed to serving a 70B model, put extra tokens into that 70B, rather than growing to a 140B you can't host.
 
-**Ignoring inference:** training-optimal models can still be too big to deploy.
+## Common mistakes
 
-**Comparing Chinchilla 70B to a chat-tuned 70B** as if the paper measured instruction following.
+- **Using Kaplan's exponents** to size a 2026 training run.
+- **Treating 20× as a moral law**, even after changing the tokenizer, moving to mixture-of-experts, or repeating data.
+- **Ignoring inference.** Training-optimal models can still be too big to deploy.
+- **Comparing Chinchilla 70B with a chat-tuned 70B**, as if the paper measured instruction following.
 
-## What you can borrow
+## What to take away
 
-- For a fixed training FLOP budget, jointly choose size and token count; do not only grow depth.
-- Re-fit or at least re-validate the tokens-per-parameter ratio on your stack; the number is a prior, not a constant.
-- Separate train-optimal from serve-optimal; overtrain small models when serving dominates.
-- Keep data quality in the loop; extra tokens of sludge are not Chinchilla tokens.
-- Do not cite the paper to justify a giant undertrained model because "Kaplan said parameters."
+- For a fixed training budget, choose model size and token count *together*. Don't just make the model deeper.
+- Re-fit, or at least re-check, the tokens-per-parameter ratio on your own stack. The number is a starting point, not a constant.
+- Separate training-optimal from serving-optimal. Overtrain small models when serving costs dominate.
+- Keep data quality in the loop. Extra tokens of junk aren't Chinchilla tokens.
+- Don't cite the paper to justify a giant, undertrained model because "Kaplan said parameters".

@@ -13,11 +13,26 @@ tags:
 trending: true
 ---
 
-Vector database benchmarks compare recall and queries-per-second on static, pre-loaded datasets. That's not what breaks in production. What breaks is filtered search under concurrent writes, index rebuild time when you change embedding models, and metadata query patterns the benchmark never tested. Pick a vector store based on how your system actually behaves, not the leaderboard.
+Vector database benchmarks compare recall and queries per second on static, pre-loaded datasets. That's not what breaks in production.
+
+What breaks is:
+
+- **filtered search** while writes are happening at the same time,
+- **index rebuild time** when you change embedding models,
+- **metadata query patterns** the benchmark never tested.
+
+Choose a vector store based on how your system actually behaves, not the leaderboard.
 
 ## Filtered search is the real test, not raw ANN speed
 
-Almost every production retrieval query isn't a pure similarity search. It's similarity search plus filters: tenant ID, document permissions, date range, document type. Approximate nearest-neighbor indexes (HNSW especially) don't naturally combine with filters; a naive implementation either filters after retrieval (and returns too few results when the filter is selective) or filters before search (and loses the speed benefit of the index). Ask vendors specifically how they handle pre-filtering versus post-filtering, and benchmark with *your* filter selectivity, not an unfiltered query.
+Almost no production retrieval query is a pure similarity search. It's similarity search **plus filters**: tenant ID, document permissions, date range, document type.
+
+Approximate nearest-neighbour (ANN) indexes, HNSW especially, don't naturally combine with filters. A naive implementation either:
+
+- **filters after retrieval**, and returns too few results when the filter is selective, or
+- **filters before searching**, and loses the speed benefit of the index.
+
+Ask vendors specifically how they handle pre-filtering versus post-filtering. Benchmark with *your* filter selectivity, not an unfiltered query.
 
 ```python
 # Post-filtering: fast but can starve results
@@ -28,11 +43,16 @@ filtered = [r for r in results if r.tenant_id == current_tenant]  # may return 0
 results = index.search(query_vector, top_k=10, filter={"tenant_id": current_tenant})
 ```
 
-## Write throughput and index staleness
+## Write throughput and stale indexes
 
-Read-heavy benchmarks ignore what happens when documents update frequently. Some vector databases handle upserts efficiently with incremental index updates; others require periodic full rebuilds, which means either accepting staleness between rebuilds or paying for a blue-green index swap. If your corpus changes hourly (support tickets, chat logs, live inventory), write-path behavior matters more than query latency at rest.
+Read-heavy benchmarks ignore what happens when documents change often.
 
-## Multi-tenancy: isolation vs. cost
+- Some vector databases handle **upserts** efficiently, with incremental index updates.
+- Others need **periodic full rebuilds**. You either accept staleness between rebuilds, or pay for a blue-green index swap.
+
+If your corpus changes hourly (support tickets, chat logs, live inventory), how writes behave matters more than query latency at rest.
+
+## Multi-tenancy: isolation versus cost
 
 | Approach | Isolation | Cost at scale |
 |---|---|---|
@@ -40,39 +60,77 @@ Read-heavy benchmarks ignore what happens when documents update frequently. Some
 | Shared index, metadata filter | Weak (relies on filter correctness) | Efficient |
 | Namespace/partition-aware store | Strong | Moderate: purpose-built for this |
 
-If you're building a multi-tenant SaaS product, this decision alone can determine your infrastructure bill more than embedding dimensionality or model choice. Purpose-built namespace support (rather than bolting isolation on with metadata filters) avoids the failure mode where a bug in filter logic leaks one tenant's documents into another's search results.
+If you're building a multi-tenant SaaS product, this one decision can shape your infrastructure bill more than embedding size or model choice.
 
-## Operational maturity matters more than feature checklists
+Proper **namespace** support, rather than isolation bolted on with metadata filters, avoids the failure where a bug in the filter logic leaks one tenant's documents into another tenant's search results.
 
-A vector database with fewer exotic features but mature backup/restore, monitoring, and a clear consistency model will cause fewer 2am pages than one with every ANN algorithm variant and no operational tooling. Concretely, check:
+## Operational maturity beats feature checklists
 
-- Can you restore to a point in time, and how long does it take on your data size?
-- What's the consistency model between a write and that write being searchable: immediate, eventual, or configurable?
-- Does it expose per-query latency and recall metrics, or do you have to build that instrumentation yourself?
-- What's the migration path if you need to re-embed the entire corpus with a new model. Can you build a new index alongside the old one and cut over, or does it require downtime?
+A vector database with fewer exotic features, but mature backup and restore, monitoring, and a clear consistency model, will wake you up at 2am far less often than one with every ANN algorithm variant and no operational tooling.
 
-## Don't over-index on scale you don't have yet
+Concretely, check:
 
-Below a few million vectors, most managed vector databases and even `pgvector` on a well-tuned Postgres instance perform comparably for typical RAG workloads. The differentiator at that scale is operational simplicity and how well it integrates with your existing stack, not raw throughput. Save the specialized, horizontally-scaled vector store for when you've actually measured a bottleneck, not because a blog post said you'd need it eventually.
+- Can you restore to a point in time, and how long does it take at your data size?
+- How soon is a write searchable: immediately, eventually, or is it configurable?
+- Does it expose per-query latency and recall metrics, or do you have to build that yourself?
+- If you need to re-embed the whole corpus with a new model, can you build a new index beside the old one and cut over, or does it need downtime?
 
-## A worked example
+## Don't plan for scale you don't have yet
 
-Requirements: 20M vectors, dim 768, filter on `tenant_id`, p95 query < 30ms, ops team knows Postgres. You prototype pgvector vs a dedicated engine on the same embeddings. Measure recall vs `ef`/`nprobe`. Backup/restore drill. Cost at 5× growth.
+Below a few million vectors, most managed vector databases, and even `pgvector` on a well-tuned Postgres, perform about the same for typical RAG workloads.
 
-If filters are selective, check whether the engine applies metadata before or after ANN (recall cliff).
+At that scale, what matters is **operational simplicity** and how well it fits your existing stack, not raw throughput. Save the specialized, horizontally scaled vector store for when you've actually measured a bottleneck, not because a blog post said you'd need it eventually.
 
-## Failure modes
+## An example: making the choice
 
-Ignoring filters. No recall measurement (only latency). Single-node RAM that will not fit. Vendor lock-in of a proprietary index without export. Treating the vector DB as the system of record. Under-sharding. HNSW build time surprise.
+Requirements:
 
-Mixing cosine/dot/L2 across writers.
+- 20M vectors, of dimension 768,
+- filtering on `tenant_id`,
+- 95th-percentile query time under 30 ms,
+- an ops team that knows Postgres.
 
-## When this is the wrong tool
+What to do:
 
-<100k vectors: numpy / FAISS local / even SQL. Exact KNN may be fine. If lexical search suffices, skip vectors. A vector DB will not replace Redis for sessions. Do not buy a cluster for a demo. When updates are the product (stock), a transactional store plus embeddings as derived data is the architecture. The ANN index is not the ledger.
+1. Prototype pgvector and a dedicated engine, with the same embeddings.
+2. Measure recall as you vary `ef` / `nprobe`.
+3. Run a backup-and-restore drill.
+4. Estimate the cost at 5× growth.
 
-## A worked failure mode
+If your filters are selective, check whether the engine applies metadata before or after the ANN search. That's where recall falls off a cliff.
 
-A startup puts 80k embeddings in a dedicated vector database because the architecture diagram had one. They then need metadata filters (tenant, ACL, created_at) and discover the filter runs after ANN, returning 2 results that pass ACL while the true neighbors were dropped. They add overfetch, latency triples, and they still leak a cross-tenant neighbor on a misconfigured namespace. Postgres with pgvector would have been boring and correct at this scale. The failure is buying ANN operations before you have a filtering and tenancy story. Measure recall with the same filters production uses, not a naked top-k on a research dump.
+## Common mistakes
 
-A specialized vector database is the wrong tool under a few million vectors with strong SQL filters, or when the bottleneck is bad chunking. It is the wrong tool if you cannot operate backups and rebuilds. Do not pick a vendor for a demo of 3D plots. Stay in the operational database until recall-at-filter, SLA, and ops cost say you have outgrown it.
+- Ignoring filters.
+- Measuring only latency, never recall.
+- A single node whose RAM won't fit the index.
+- Vendor lock-in to a proprietary index with no export.
+- Treating the vector database as the system of record.
+- Too few shards.
+- Being surprised by how long HNSW takes to build.
+- Different writers mixing cosine, dot product and L2 distance.
+
+## A real way this goes wrong
+
+A startup puts 80k embeddings in a dedicated vector database, because the architecture diagram had one.
+
+- They then need metadata filters (tenant, permissions, `created_at`), and discover the filter runs *after* the ANN search. It returns 2 results that pass the permission check, while the true neighbours were dropped.
+- They add overfetching, and latency triples.
+- They still leak a neighbour from another tenant, through a misconfigured namespace.
+
+Postgres with pgvector would have been boring and correct at that scale.
+
+The root mistake is buying ANN infrastructure before having a story for filtering and tenancy. Measure recall with the same filters production uses, not a bare top-k on a research dataset.
+
+## When a vector database is the wrong tool
+
+- Under 100k vectors, use numpy, a local FAISS index, or even SQL. Exact nearest-neighbour search may be fine.
+- If keyword search is good enough, skip vectors entirely.
+- A vector database won't replace Redis for sessions.
+- Don't buy a cluster for a demo.
+- When updates *are* the product (like stock levels), use a transactional store, with embeddings as derived data. The ANN index isn't the ledger.
+- Under a few million vectors with strong SQL filters, or when the real bottleneck is bad chunking, a specialized vector database is the wrong tool.
+- It's also wrong if you can't operate its backups and rebuilds.
+- Don't pick a vendor because of a demo with 3D plots.
+
+Stay in your operational database until recall under filters, your service levels and operating cost tell you you've outgrown it.

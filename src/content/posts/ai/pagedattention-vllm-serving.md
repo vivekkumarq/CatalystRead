@@ -16,43 +16,68 @@ sources:
     url: "https://arxiv.org/abs/2309.06180"
 ---
 
-LLM serving dies on memory even when FLOPs are free. Each request's key/value cache grows with tokens, and naive engines pre-allocate a contiguous max-length buffer per slot. Most sequences are shorter than the max, so you fragment or over-reserve and then admit fewer concurrent jobs. Kwon and colleagues analogize this to virtual memory: split KV into fixed-size pages, keep a block table per sequence, and implement attention that gathers from those pages (PagedAttention). The vLLM system around that kernel is how a lot of teams actually serve open models.
+LLM serving runs out of **memory** even when compute is plentiful.
 
-The paper is systems research, not a new architecture. Transformers stay transformers. You get higher occupancy because reserved memory tracks *used* tokens, plus tricks like sharing pages for identical prefixes (the same system prompt across users).
+Each request's key/value (KV) cache grows with every token. Naive serving engines reserve one contiguous buffer, sized for the *maximum* length, for every slot. Most sequences are much shorter than the maximum, so you either fragment memory or over-reserve it, and end up admitting fewer requests at once.
+
+Kwon and colleagues borrowed an idea from operating systems: **virtual memory**.
+
+- Split the KV cache into fixed-size **pages** (blocks).
+- Keep a **block table** for each sequence, saying where its pages are.
+- Write an attention kernel that gathers keys and values from those pages.
+
+That's **PagedAttention**. The **vLLM** system built around that kernel is how many teams actually serve open models.
+
+The paper is systems research, not a new architecture. Transformers stay transformers. You get higher occupancy because reserved memory tracks the tokens actually *used*. Plus tricks like **sharing pages for identical prefixes**, such as the same system prompt across many users.
 
 ## Fragmentation was the silent capacity killer
 
-If you allocate 8k slots for a 2k prompt, you paid 4× KV. Multiply by batch. Paging lets you grow. The cost is indirection: attention kernels must understand block tables. If your custom fused kernel assumes contiguous KV, you cannot drop in paging without a rewrite. That is why this landed as an engine (vLLM) rather than a two-line PyTorch change.
+If you reserve an 8k slot for a 2k prompt, you've paid 4× the KV memory. Multiply that by your batch size.
 
-Prefix sharing is a product feature hiding in the allocator. Twenty concurrent chats with the same 1k-token policy prompt should not store twenty copies of those keys. Copy-on-write when the user suffix diverges is the natural next step. If your prompts are all unique, sharing will not save you; paging still will.
+Paging lets each sequence grow as it needs to. The cost is indirection: attention kernels must understand block tables.
 
-## Scheduling is the other half of SOSP
+If your custom fused kernel assumes the KV cache is contiguous, you can't just drop paging in without a rewrite. That's why this landed as a whole engine (vLLM), not a two-line PyTorch change.
 
-Iteration-level scheduling, prefill versus decode mixing, and how you batch heterogeneous lengths determine tokens per second. PagedAttention makes mixed lengths less punitive. It does not pick your SLO. A prefill-heavy workload still needs a policy so one 32k prompt does not stall interactive decode. Read the system, not only the kernel diagram.
+**Prefix sharing is a product feature hiding in the allocator.** Twenty concurrent chats with the same 1,000-token policy prompt shouldn't store twenty copies of those keys. Copy-on-write, when a user's suffix diverges, is the natural next step.
 
-## A worked occupancy check
+If all your prompts are unique, sharing won't save you anything. Paging still will.
 
-You serve a 13B model on one 80 GB GPU. Contiguous max-length reservation admits 4 concurrent 8k chats. Paging admits 12 at the same p95 because most chats are 1–2k. You then add a 32k analysis job and watch decode latency spike. The fix is a separate pool or a prefill cap, not "more paging." Memory managers do not replace admission control.
+## Scheduling is the other half of the paper
 
-## Failure modes
+How you schedule each iteration, how you mix prefill with decoding, and how you batch requests of different lengths, decide your tokens per second.
 
-**Page size so small** that block-table overhead and gather inefficiency eat the gain.
+PagedAttention makes mixed lengths less painful. It doesn't choose your service level. A prefill-heavy workload still needs a policy, so that one 32k prompt doesn't stall interactive decoding for everyone else.
 
-**Page size so large** that you reinvent internal fragmentation.
+Read about the whole system, not just the kernel diagram.
 
-**Prefix caching stale weights** after a LoRA swap; pages are not a cache of *model* identity unless you key them.
+## An example: checking occupancy
 
-**Assuming PagedAttention reduces compute** of attention; it reduces wasted RAM and improves batching.
+You serve a 13B model on one 80 GB GPU.
 
+- With contiguous, maximum-length reservation, you can admit 4 concurrent 8k chats.
+- With paging, you admit 12 at the same 95th-percentile latency, because most chats are only 1 to 2k tokens long.
 
-## Prefix cache invalidation
+Then you add a 32k analysis job, and decoding latency spikes. The fix is a separate pool, or a cap on prefill length, not "more paging". **Memory managers don't replace admission control.**
 
-Shared prompt pages are a cache. Invalidate them when LoRA adapters, speculative draft models, or tokenizer versions change. A hit on a page computed with yesterday's adapter is a silent correctness bug, not a speedup. Key the cache by `(model_id, adapter_id, prompt_hash)`. Also size the pool for the *worst* concurrent decode length you admit, not the average; paging reduces waste but cannot admit a 128k job on a GPU that cannot hold 128k of KV for even one user.
+## Common mistakes
 
-## What you can borrow
+- **Pages so small** that block-table overhead and inefficient gathering eat the gain.
+- **Pages so large** that you've reinvented internal fragmentation.
+- **Prefix cache entries that go stale** after a LoRA swap. Pages aren't keyed by *model* identity unless you make them so.
+- **Assuming PagedAttention reduces attention compute.** It reduces wasted memory and improves batching.
 
-- Allocate KV in pages with a block table; stop reserving max sequence length contiguously for every slot.
+## Invalidating the prefix cache
+
+Shared prompt pages are a **cache**. Invalidate them whenever LoRA adapters, speculative draft models or tokenizer versions change.
+
+A cache hit on a page computed with yesterday's adapter is a silent correctness bug, not a speed-up. Key the cache by `(model_id, adapter_id, prompt_hash)`.
+
+Also size the pool for the *worst* decoding length you'll admit, not the average. Paging reduces waste, but it can't admit a 128k job on a GPU that can't hold 128k tokens of KV even for one user.
+
+## What to take away
+
+- Allocate the KV cache in pages with a block table. Stop reserving the maximum sequence length contiguously for every slot.
 - Share prefix pages for repeated system prompts.
 - Pair paging with an admission policy for long prefills.
-- Treat the serving engine as the unit of adoption; do not half-port the kernel into a contiguous-only stack.
-- Do not expect paging to fix a model that does not fit even at batch 1.
+- Adopt the serving engine as a whole. Don't half-port the kernel into a stack that only supports contiguous memory.
+- Don't expect paging to fix a model that doesn't fit even at batch size 1.

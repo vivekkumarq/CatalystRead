@@ -16,43 +16,79 @@ sources:
     url: "https://arxiv.org/abs/2401.04088"
 ---
 
-A dense 47B model costs 47B-worth of MLP FLOPs every token. Mixtral 8×7B keeps a 7B-scale attention stack and, in the FFN, routes each token to 2 of 8 expert MLPs. Quoted "47B parameters" is capacity; *active* parameters per token are closer to a 13B dense model. Jiang and colleagues showed that this sparse decoder matched or beat denser models on many benchmarks while decoding faster than a dense model of similar capacity.
+A dense 47B model spends 47 billion parameters' worth of MLP compute on every token.
 
-If you already understand Shazeer-style MoE, Mixtral is a clean, open, decoder-only instance with a specific routing choice (top-2) and a serving story: you must load all experts even if you run two, unless you do expert parallelism or offload. Memory is dense-like; compute is sparse-like. That asymmetry is the whole product conversation.
+**Mixtral 8×7B**, from Jiang and colleagues, keeps a 7B-scale attention stack. But in each feed-forward (FFN) layer, it sends each token to just **2 of 8** expert MLPs.
+
+So the quoted "47B parameters" is its *capacity*. The parameters actually *active* for each token are closer to a 13B dense model.
+
+The authors showed this sparse decoder matched or beat denser models on many benchmarks, while decoding faster than a dense model of similar capacity.
+
+If you already understand Shazeer-style mixture-of-experts (MoE), Mixtral is a clean, open, decoder-only example, with a specific routing choice (top-2), and a serving story to match.
+
+That serving story is the catch: you must **load all eight experts**, even though each token only uses two, unless you use expert parallelism or offloading.
+
+- **Memory** behaves like a dense model.
+- **Compute** behaves like a sparse one.
+
+That mismatch is the whole product conversation.
 
 ## Routing is load balancing plus quality
 
-A router scores experts; top-2 get the token (with weights). If the router collapses to two favorites, you paid for eight MLPs and use two. Auxiliary balancing losses, capacity factors, and dropped tokens are the operational guts. Mixtral's paper is relatively pragmatic about training; your fine-tune can still unbalance experts if the domain is narrow. Log expert utilization. A dead expert is unused RAM.
+A **router** scores the experts, and the top 2 get the token, each with a weight.
 
-MoE fine-tuning (LoRA on experts vs on router vs both) is a later engineering fork. Touching only attention is safer and may under-adapt. Touching the router can smash load balance. Experiment on a slice.
+If the router collapses onto two favourites, you've paid for eight MLPs and use two. Auxiliary balancing losses, capacity factors and dropped tokens are the operational guts of MoE.
 
-## Serving is not "it's 13B"
+The paper is fairly pragmatic about training. But your fine-tune can still unbalance the experts if your domain is narrow. **Log expert utilization.** A dead expert is just unused memory.
 
-All experts on one GPU may not fit. Expert parallelism splits experts across GPUs and adds all-to-all. Latency under small batch can disappoint because routing is irregular. Prefill vs decode behave differently. vLLM-class engines added MoE kernels for a reason. If you naive-PyTorch Mixtral, you will not reproduce anyone's tokens/s slide.
+**Fine-tuning MoE models** is its own fork in the road:
 
-## A worked capacity conversation
+- **Adapting only attention** is safer, but may under-adapt.
+- **Adapting the router** can wreck load balance.
 
-Finance chatbot. Dense 13B fits one GPU, good enough. Mixtral-quality would help on rare jargon. You cannot hold 8×7B in VRAM. You either take Mixtral on two GPUs with expert parallel, or you stay dense and RAG the jargon. Mixtral is the right paper when you have the memory fabric for experts and a wide domain that uses them. It is the wrong paper when you have one 24 GB card.
+Experiment on a slice first.
 
-## Failure modes
+## Serving it isn't "it's basically 13B"
 
-**Quoting 47B quality and 13B cost** in the same sentence without the memory asterisk.
+- All eight experts may not fit on one GPU.
+- **Expert parallelism** splits experts across GPUs, and adds all-to-all communication.
+- Latency at small batch sizes can disappoint, because routing is irregular.
+- Prefill and decoding behave differently.
 
-**Fine-tuning that kills routing** so two experts absorb all tokens.
+Engines like vLLM added dedicated MoE kernels for a reason. If you run Mixtral in naive PyTorch, you won't reproduce anyone's tokens-per-second slide.
 
-**Batch 1 decode comparisons** against a dense 7B on a kernel-optimized stack.
+## An example: the capacity conversation
 
-**Assuming every MoE is Mixtral's top-2 8-expert design.**
+You're building a finance chatbot.
 
+- A dense 13B model fits on one GPU, and is good enough.
+- Mixtral-level quality would help with rare jargon, but 8×7B won't fit in your GPU memory.
 
-## Prefill versus decode for MoE
+So either you run Mixtral on two GPUs with expert parallelism, or you stay dense and use RAG for the jargon.
 
-Prefill can use experts more densely because many tokens hit the same layer together; decode is a skinny, irregular GEMM. Kernel libraries that fuse grouped GEMMs matter more than a PyTorch `index_select` over experts. If your benchmark is training FLOPs, you will overstate decode speed. Measure tokens/s at the batch and length you serve. Also pin the router dtype; a router in fp16 that saturates will collapse routing even if the experts are healthy.
+Mixtral is the right paper when you have the memory and interconnect for its experts, and a broad domain that actually uses them. It's the wrong paper when you have one 24 GB card.
 
-## What you can borrow
+## Common mistakes
 
-- Count active FLOPs and resident parameters separately; both are real.
-- Monitor expert load; balance is a production metric.
-- Plan serving (expert parallel, kernels) before you commit to MoE quality.
-- Fine-tune with an eye on the router, not only LoRA on attention.
-- Stay dense when memory is the scarce resource and the domain is narrow.
+- **Quoting 47B quality and 13B cost** in the same sentence, without the memory caveat.
+- **Fine-tuning that breaks routing**, so two experts end up handling every token.
+- **Comparing batch-1 decoding** against a dense 7B running on a kernel-optimized stack.
+- **Assuming every MoE uses Mixtral's design** of 8 experts with top-2 routing.
+
+## Prefill versus decoding for MoE
+
+During **prefill**, many tokens hit the same layer together, so experts get used more densely. **Decoding** is a skinny, irregular matrix multiplication.
+
+Kernel libraries that fuse grouped matrix multiplications matter much more than a PyTorch `index_select` over experts.
+
+If your benchmark is training FLOPs, you'll overstate decoding speed. Measure tokens per second at the batch size and sequence length you actually serve.
+
+Also pin the router's data type. A router in fp16 that saturates will collapse its routing, even if the experts themselves are healthy.
+
+## What to take away
+
+- Count active FLOPs and resident parameters separately. Both are real costs.
+- Monitor expert load. Balance is a production metric.
+- Plan your serving (expert parallelism, kernels) before committing to MoE quality.
+- When fine-tuning, keep an eye on the router, not just LoRA on attention.
+- Stay dense when memory is your scarcest resource and your domain is narrow.

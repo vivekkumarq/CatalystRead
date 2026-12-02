@@ -12,15 +12,31 @@ tags:
   - Context Windows
 ---
 
-Large context windows solved the wrong problem. Even with a million tokens available, dumping everything into the prompt degrades quality: models attend unevenly across long context, relevant details get lost in the middle, and every extra token costs latency and money. Context management is still a real engineering discipline, not something a bigger window makes obsolete.
+Large context windows solved the wrong problem.
+
+Even with a million tokens available, dumping everything into the prompt makes quality worse:
+
+- models pay uneven attention across long contexts,
+- relevant details get **lost in the middle**,
+- every extra token costs latency and money.
+
+Managing context is still a real engineering discipline. A bigger window doesn't make it obsolete.
 
 ## Long context isn't free retrieval
 
-It's tempting to skip building a retrieval system and just pass the whole document set into a large context window. This works until it doesn't: cost scales linearly with tokens sent on every single call, latency grows with input length, and empirically models are less reliable at pulling out a specific fact buried in the middle of a huge context than a targeted retrieval of the top three relevant chunks would be. Long context is best used for cases where the model genuinely needs to reason *across* the whole document (synthesis, comparison, holistic review) not as a substitute for retrieving the right five paragraphs.
+It's tempting to skip building retrieval, and just pass the whole document set into a large context window. That works until it doesn't:
+
+- **Cost** grows linearly with the tokens you send, on *every* call.
+- **Latency** grows with input length.
+- **Reliability** drops: models are worse at pulling out one specific fact buried in the middle of a huge context than a targeted retrieval of the three most relevant chunks would be.
+
+Long context is best used when the model genuinely needs to reason **across** a whole document: synthesis, comparison, holistic review. It's not a substitute for retrieving the right five paragraphs.
 
 ## Conversation memory needs a policy, not just a buffer
 
-The naive approach (append every turn to the context and truncate from the oldest when you hit the limit) throws away information in an arbitrary order, often losing the user's original goal from early in the conversation while keeping recent small talk. A better structure separates memory into tiers:
+The naive approach is to append every turn to the context, and drop the oldest turns when you hit the limit. That throws information away in an arbitrary order. It often loses the user's original goal from early in the conversation, while keeping recent small talk.
+
+A better structure splits memory into tiers:
 
 ```python
 class ConversationMemory:
@@ -37,15 +53,29 @@ class ConversationMemory:
         return "\n\n".join(parts)
 ```
 
-When `recent` exceeds a threshold, summarize the oldest chunk of it into `summary` rather than dropping it outright, and keep pinned facts (stated preferences, the original request, IDs referenced) out of the compaction entirely.
+- **Pinned**: the goal, and key facts stated once. Never dropped.
+- **Recent**: the last few turns, word for word.
+- **Summary**: a rolling summary of everything older.
 
-## Summarization is lossy: decide what you're willing to lose
+When `recent` grows past a threshold, summarize its oldest part into `summary`, rather than dropping it. And keep pinned facts (stated preferences, the original request, IDs that were mentioned) out of the compaction entirely.
 
-Rolling summarization trades completeness for length, and the failure mode is subtle: a summary written without knowing what will matter later can drop a detail the user references three turns after it was summarized away. Two mitigations help. First, summarize with an explicit instruction to preserve specifics (numbers, names, IDs, decisions made) over narrative flow: "the user asked about pricing" is worse than "the user asked about the $49/mo Pro tier specifically." Second, keep the raw turns available in storage even after they're summarized out of the active context, so a tool call can retrieve the verbatim exchange if the summary turns out to have dropped something load-bearing.
+## Summarizing is lossy, so decide what you can afford to lose
+
+Rolling summaries trade completeness for length. The failure is subtle: a summary written without knowing what will matter later can drop a detail the user refers to three turns after it was summarized away.
+
+Two things help:
+
+1. **Tell the summarizer to keep specifics** (numbers, names, IDs, decisions) over narrative flow. "The user asked about pricing" is worse than "the user asked about the $49/month Pro tier specifically".
+2. **Keep the raw turns in storage**, even after they've been summarized out of the active context. Then a tool call can fetch the exact exchange if the summary turns out to have dropped something important.
 
 ## Position matters as much as content
 
-Models attend more reliably to information near the start and end of the context than content buried in the middle. The "lost in the middle" effect holds across most current model families to varying degrees. When you control the ordering, put the highest-priority information (the actual user question, critical constraints) at the very start or very end of the prompt, and treat the middle of a long context as the place to put supporting material the model doesn't strictly need to answer correctly.
+Models pay more reliable attention to information near the **start** and **end** of the context than to content buried in the middle. This "lost in the middle" effect holds, to varying degrees, across most current model families.
+
+When you control the order:
+
+- put the highest-priority information (the actual user question, critical constraints) at the very start or the very end,
+- put supporting material, which the model doesn't strictly need to answer correctly, in the middle.
 
 ## A rough decision guide
 
@@ -56,12 +86,30 @@ Models attend more reliably to information near the start and end of the context
 | Synthesizing or comparing across a whole document | Long context, deliberately, for that one call |
 | Multi-step agent task | Structured scratchpad the agent writes to, not raw transcript replay |
 
-The common thread is that context budget is a resource to allocate deliberately, the same way you'd think about memory or bandwidth in any other system, not a pool to fill until it overflows.
+The common thread: your context budget is a resource to allocate deliberately, like memory or bandwidth in any other system. It isn't a pool to fill until it overflows.
 
-## A worked failure mode
+## A real way this goes wrong
 
-A coding assistant stuffs the last 40 files into context "so the model has everything." The relevant test is in file 41. Summarization memory then compresses the conversation into a paragraph that drops the constraint "do not migrate the database." The next turn proposes a migration. A sliding window that kept the system contract and the last tool results would have been safer than a lossy summary. The failure is treating the window as a junk drawer. Reserve tokens for the policy, the retrieved snippets with citations, and the latest tool output; summarize only the middle of the chat, and verify summaries against a checklist of invariants.
+A coding assistant stuffs the last 40 files into context, "so the model has everything". The relevant test is in file 41.
 
-## When this is the wrong tool
+Then summarization memory compresses the conversation into one paragraph, and drops the constraint "do not migrate the database". The next turn proposes a migration.
 
-If the task fits in a few thousand tokens, skip memory machinery. Infinite-context marketing is the wrong reason to stop retrieving: attention still dilutes, and cost still scales. Do not summarize legal or numeric tables into prose. Do not use conversation memory as a substitute for a database of user preferences you can edit. Chunk-and-retrieve beats stuffing when the corpus is large; stuffing beats retrieval when the artifact is one small spec the user just pasted. Pick the cheap thing that preserves the constraints that would make a wrong answer expensive.
+A sliding window that kept the system contract and the latest tool results would have been safer than a lossy summary.
+
+The root mistake is treating the context window as a junk drawer. Reserve tokens for:
+
+- the policy,
+- the retrieved snippets, with citations,
+- the latest tool output.
+
+Only summarize the middle of the chat, and check summaries against a checklist of things that must never be lost.
+
+## When this machinery is the wrong tool
+
+- If the task fits in a few thousand tokens, skip the memory machinery.
+- Marketing about "infinite context" is a bad reason to stop retrieving. Attention still gets diluted, and cost still grows.
+- Don't summarize legal text or numeric tables into prose.
+- Don't use conversation memory instead of a proper database of user preferences that people can edit.
+- Retrieval beats stuffing when the corpus is large. Stuffing beats retrieval when the input is one small spec the user just pasted.
+
+Pick the cheapest option that still keeps the constraints whose loss would make a wrong answer expensive.

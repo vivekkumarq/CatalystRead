@@ -16,43 +16,61 @@ sources:
     url: "https://arxiv.org/abs/2104.09864"
 ---
 
-Absolute positional embeddings add a learned vector `p_i` to token `i`. That works until you care about relative distance, or until you want lengths past the trained table. Rotary position embeddings (RoPE) instead rotate pairs of dimensions in the query and key using a position-dependent angle, so the inner product `q_i^T k_j` depends on `i - j`. Su et al. introduced this in RoFormer and argued it matches a relative-position inductive bias without a full relative-attention implementation.
+**Absolute positional embeddings** add a learned vector `p_i` to the token at position `i`. That works, until you care about the *relative* distance between tokens, or want sequences longer than the trained table.
 
-Decoder-only LLMs from LLaMA onward made RoPE the default. If you implement attention and "forget positions," or you add absolute embeddings *and* RoPE, you will debug for a week. Pick one scheme and document the theta base.
+**Rotary position embeddings (RoPE)**, from Su and colleagues, do something different. They **rotate** pairs of dimensions in the query and key vectors, by an angle that depends on position. As a result, the inner product `q_i^T k_j` depends on `i - j`: how far apart the two tokens are.
+
+Su and colleagues introduced this in RoFormer, and argued that it gives the model a built-in sense of relative position, without a full relative-attention implementation.
+
+Decoder-only LLMs from LLaMA onwards made RoPE the default.
+
+If you implement attention and "forget positions", or you add absolute embeddings **and** RoPE, you'll be debugging for a week. Pick one scheme, and document the theta base.
 
 ## What actually gets rotated
 
-You do not rotate values in the original formulation; scores come from rotated Q and K. Dimensions are paired. The rotation frequency uses a base (often 10,000) that sets how fast high-frequency pairs wrap. That base is a hyperparameter. Changing it at inference to stretch context (NTK-aware, YaRN, and friends) is a later trick. The 2021 paper is the encoding, not a complete long-context product.
+- In the original formulation, **values aren't rotated**. The scores come from the rotated Q and K.
+- Dimensions are rotated in **pairs**.
+- The rotation frequency uses a **base** (often 10,000), which controls how quickly the high-frequency pairs wrap around. That base is a hyperparameter.
 
-Because the relative structure lives in the dot product, extrapolation is *better behaved than a learned absolute table* but is not infinite. Attention still saturates; kernels still cost O(n²) unless you change them. RoPE is not a complexity paper.
+Changing the base at inference time to stretch the context (NTK-aware scaling, YaRN and similar) is a later trick. The 2021 paper is the encoding, not a complete long-context product.
 
-## Interaction with caching
+Because the relative structure lives in the dot product, extrapolating to longer sequences behaves *better* than with a learned absolute table. But it isn't infinite. Attention still saturates, and kernels still cost O(n²) unless you change them. RoPE isn't a complexity paper.
 
-KV cache stores keys after rotation at their positions (or you store unrotated and rotate on the fly, implementation choice). Off-by-one in position indices is the classic bug: every token attends as if shifted, and loss looks merely "a bit worse" instead of crashing. Write a unit test: two tokens, known rotation, known score.
+## How it interacts with caching
 
-## A worked length mismatch
+The KV cache stores keys after they've been rotated for their positions. (Alternatively, you store them unrotated and rotate on the fly. That's an implementation choice.)
 
-Train at 2048 with base 10,000. Serve at 8192 with no interpolation. Quality falls on the far tokens; needle-in-haystack dies. You then try linear interpolation of positions or a new base. Each method needs an eval at the target length, not a blog screenshot. RoPE made that research possible because there is a continuous angle to tweak. Absolute learned embeddings would have required a new table and usually a finetune.
+**An off-by-one in position indices is the classic bug.** Every token attends as if it were shifted by one, and the loss looks merely "a bit worse" instead of crashing.
 
-## Failure modes
+Write a unit test: two tokens, a known rotation, and a known score.
 
-**Applying RoPE to values or to the FFN.**
+## An example: serving longer than you trained
 
-**Mixing degrees and radians, or pairing the wrong dimensions** after a fused kernel rewrite.
+You train at 2,048 tokens with base 10,000, then serve at 8,192 with no interpolation. Quality falls on the far-away tokens, and needle-in-a-haystack tests fail.
 
-**Changing sequence packing** so positions reset incorrectly inside a packed batch.
+So you try linear interpolation of positions, or a new base. Each method needs an evaluation at the target length, not a blog screenshot.
 
-**Citing RoPE as the reason you can do 1M context** without a kernel and a train recipe for that length.
+RoPE made this kind of research possible, because there's a continuous angle to adjust. With learned absolute embeddings, you'd need a new table, and usually a fine-tune.
 
+## Common mistakes
 
-## Long-context recipes are extra papers
+- **Applying RoPE to the values, or to the feed-forward network.**
+- **Mixing up degrees and radians, or pairing the wrong dimensions**, after rewriting a fused kernel.
+- **Changing sequence packing**, so positions reset in the wrong places inside a packed batch.
+- **Citing RoPE as the reason you can do a million tokens of context**, without the kernels and training recipe for that length.
 
-NTK-aware scaling, YaRN, and position interpolation are not in the 2021 RoFormer write-up. They are later patches on the same rotation. If you change `rope_theta` at serve time without a drop of fine-tune, you must eval retrieval-in-the-middle, not only perplexity on a sliding window. Perplexity can look fine while the model cannot use token 12,000. RoPE made those patches possible; it did not finish them.
+## Long-context recipes are separate papers
 
-## What you can borrow
+NTK-aware scaling, YaRN and position interpolation aren't in the 2021 RoFormer write-up. They're later patches on the same rotation.
 
-- Prefer rotary Q/K when you want relative structure and a path to length extension.
+If you change `rope_theta` at serving time without any fine-tuning, evaluate retrieval from the middle of the context, not just perplexity on a sliding window. Perplexity can look fine while the model can't actually use token 12,000.
+
+RoPE made these patches possible. It didn't finish them.
+
+## What to take away
+
+- Prefer rotary Q and K when you want relative-position structure, and a path to longer contexts.
 - Unit-test position indices against the cache.
-- Treat theta/base as part of the checkpoint identity.
-- Evaluate at the served length; train length is not a license.
-- Do not stack absolute embeddings on top of RoPE "for safety."
+- Treat theta (the base) as part of the checkpoint's identity.
+- Evaluate at the length you actually serve. Training length isn't a licence.
+- Don't stack absolute embeddings on top of RoPE "for safety".

@@ -16,40 +16,63 @@ sources:
     url: "https://arxiv.org/abs/2001.08361"
 ---
 
-Before Kaplan et al., people scaled language models the way they scaled everything else: try a bigger one if the smaller one helped. This paper treated test loss as a quantity you could plot on log-log axes against parameters, dataset size, and compute, and get a straight-ish line. The operational fantasy it enabled is real: you run a series of small models, fit an exponent, and guess how much loss a 10× spend will buy. GPT-3's planning sat in that culture.
+Before Kaplan and colleagues, people scaled language models the way they scaled everything else: if the smaller one helped, try a bigger one.
 
-The exponents they reported, and especially the implied split between growing parameters versus data, were later revised by Hoffmann et al. That does not make the 2020 paper a mistake in the sense of "plots are fake." It makes it a fit on a particular training setup (including how long they trained relative to size). Fits are not physics constants. They are excellent project-management tools when you re-estimate them on *your* tokenizer, data, and schedule.
+This paper treated **test loss** as something you could plot on log-log axes against **parameters**, **dataset size** and **compute**, and get a roughly straight line.
+
+That enabled a very real operational dream:
+
+1. Train a series of small models.
+2. Fit an exponent to the trend.
+3. Predict how much lower the loss will go if you spend 10× more.
+
+GPT-3's planning came out of that culture.
+
+The exponents they reported, and especially the implied split between growing parameters and growing data, were later revised by Hoffmann and colleagues (Chinchilla).
+
+That doesn't make the 2020 paper "wrong" in the sense of fake plots. It makes it a **fit** on one particular training setup, including how long they trained relative to model size.
+
+Fits aren't physical constants. They're excellent project-management tools, as long as you re-estimate them on *your* tokenizer, data and schedule.
 
 ## What to take from the plots
 
-Loss improves predictably over a wide range. There is no magic cliff in the small-model regime they studied for next-token log loss. That is still why you can do IsoFLOP-style pilots. The paper also talks about overfitting when data is small relative to parameters, and about the idea that you should not blindly train a huge model on a tiny corpus. That warning survived every later scaling paper.
-
-They study transformers, not "neural nets" in general. CNNs and LSTMs can have different slopes. If you cite Kaplan to size a recommender, you are decorating a slide.
+- **Loss improves predictably** over a wide range. In the small-model range they studied, there's no magic cliff for next-token log loss. That's still why you can run small "IsoFLOP-style" pilots.
+- **Overfitting is real** when data is small compared with parameters. Don't blindly train a huge model on a tiny corpus. That warning survived every later scaling paper.
+- **They studied transformers**, not "neural networks" in general. CNNs and LSTMs can have different slopes. Citing Kaplan to size a recommender system is just decorating a slide.
 
 ## Where people over-applied it
 
-Smooth loss is not smooth product metrics. A 0.05 drop in CE can be a new skill or nothing, depending on the task. Kaplan-style plots will not tell you when chain-of-thought appears. They also will not tell you about alignment tax, tokenizer games, or eval contamination.
+**Smooth loss isn't smooth product metrics.** A 0.05 drop in cross-entropy can mean a new skill, or nothing at all, depending on the task.
 
-The compute-optimal allocation they suggested put more emphasis on parameters than Chinchilla did. If your 2026 planning doc still uses 2020 allocation rules, update the doc, not just the bibliography. Keep the 2020 contribution: *measure a scaling trend before you bet the company on one run*.
+Kaplan-style plots won't tell you when chain-of-thought reasoning appears. They also say nothing about the cost of alignment, tokenizer quirks or contaminated evaluations.
 
-## A worked pilot
+**Their allocation advice put more weight on parameters than Chinchilla did.** If your 2026 planning doc still uses 2020 allocation rules, update the doc, not just the bibliography.
 
-You train 50M, 150M, and 500M on the same mix, same tokens-per-parameter ratio (use a modern one), plot eval CE. If the line is not roughly log-log linear, your data pipeline is broken, your LR is wrong, or you are already repeating data into overfitting. Fix that before a 30B job. That use of Kaplan is healthier than quoting their table of exponents from memory.
+Keep the 2020 contribution: **measure a scaling trend before you bet the company on a single run.**
 
-## Failure modes
+## An example: a pilot run
 
-**Extrapolating two points.** You need a series.
+Train 50M, 150M and 500M models on the same data mix, with the same ratio of tokens to parameters (use a modern ratio). Plot the evaluation cross-entropy.
 
-**Mixing architectures on one plot** and fitting a single slope.
+If the line isn't roughly straight on log-log axes, something is wrong:
 
-**Optimizing CE while the product is retrieval quality.**
+- your data pipeline is broken,
+- your learning rate is off, or
+- you're already repeating data and overfitting.
 
-**Ignoring inference cost**, which the training-loss law does not price.
+Fix that before launching a 30B job. That use of Kaplan is much healthier than quoting their table of exponents from memory.
 
-## What you can borrow
+## Common mistakes
 
-- Plot loss against scale on log-log axes for pilots; demand a trend before a hero run.
-- Re-fit exponents on your stack; do not tattoo 2020 numbers on a 2026 cluster.
-- Watch for overfitting when parameters outrun unique data.
-- Use CE scaling as a health check, not as a proxy for every product KPI.
-- Do not treat Kaplan allocation rules as the last word on tokens versus parameters.
+- **Extrapolating from two points.** You need a series.
+- **Mixing architectures on one plot**, and fitting a single slope through them.
+- **Optimizing cross-entropy** when the product actually depends on retrieval quality.
+- **Ignoring inference cost**, which the training-loss law doesn't account for.
+
+## What to take away
+
+- For pilots, plot loss against scale on log-log axes, and demand a trend before a hero run.
+- Re-fit the exponents on your own stack. Don't tattoo 2020 numbers onto a 2026 cluster.
+- Watch for overfitting when parameters outgrow the amount of unique data.
+- Use cross-entropy scaling as a health check, not as a stand-in for every product KPI.
+- Don't treat Kaplan's allocation rules as the final word on tokens versus parameters.

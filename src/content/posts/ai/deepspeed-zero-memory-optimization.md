@@ -16,45 +16,74 @@ sources:
     url: "https://arxiv.org/abs/1910.02054"
 ---
 
-Standard data parallel is simple and memory-greedy: every rank holds parameters, gradients, and Adam's two moment buffers. Those optimizer states dominate when you train in mixed precision with fp32 master weights. ZeRO (Zero Redundancy Optimizer) shards those tensors across ranks. Stage 1 shards optimizer state, stage 2 also shards gradients, stage 3 also shards parameters and gathers them just in time for the op that needs them. Rajbhandari et al. framed this as the path to trillion-parameter training on clusters that were already good at all-reduce.
+Standard **data parallel** training is simple, and greedy with memory. Every GPU (rank) holds a full copy of:
 
-DeepSpeed made the paper a default config flag. If you have ever set `zero_stage: 2` to fit a 7B full fine-tune on a few GPUs, you have used this work.
+- the parameters,
+- the gradients,
+- Adam's two moment buffers.
 
-## Communication is the other column in the table
+Those optimizer states take up most of the memory when you train in mixed precision with fp32 master weights.
 
-Sharding saves memory by moving bytes. ZeRO-3 in particular gathers parameters for forward and backward, then reduces-scatters gradients. On a slow interconnect, you can fit the model and stall the step. The paper's analysis is worth reading as a budgeting exercise: memory per rank versus extra communication. NVLink-heavy boxes like ZeRO-3 more than Ethernet-heavy boxes. Offload to CPU (later ZeRO-Offload) is another point on the same curve: even more memory headroom, even more latency.
+**ZeRO** (Zero Redundancy Optimizer), from Rajbhandari and colleagues, **shards** these tensors across the GPUs, so each one only holds a slice. It comes in stages:
 
-If your model already fits with DDP and your network is weak, ZeRO is a pessimization. Fit is not the only objective; tokens per second is.
+- **Stage 1** shards the optimizer state.
+- **Stage 2** also shards the gradients.
+- **Stage 3** also shards the parameters, gathering them just in time for the operation that needs them.
 
-## Interaction with pipeline and tensor parallel
+The authors framed this as a path to training trillion-parameter models on clusters that were already good at all-reduce.
 
-ZeRO is data-parallel sharding. You can combine it with tensor parallel (within a node) and pipeline (across nodes). The config space explodes. Start from a known working 3D-parallel recipe rather than enabling ZeRO-3, pipeline-8, and TP-8 on the same night. The paper's contribution is the DP memory axis, not a complete cluster compiler.
+DeepSpeed turned the paper into a default config flag. If you've ever set `zero_stage: 2` to fit a full fine-tune of a 7B model onto a few GPUs, you've used this work.
 
-## A worked fine-tune
+## Communication is the other side of the trade
 
-13B full FT, Adam, 4×40 GB GPUs. DDP OOMs on optimizer state. ZeRO-2 fits. Throughput is acceptable on NVLink. You try ZeRO-3, fit a slightly larger batch, lose 30% tokens/s on your Ethernet-connected extra node. Stay at ZeRO-2. That is a successful reading of the paper: pick the stage that unblocks memory *until* communication wins.
+Sharding saves memory by moving bytes around instead.
 
-## Failure modes
+ZeRO-3 in particular gathers parameters for the forward and backward passes, then reduce-scatters the gradients. On a slow interconnect, the model can fit in memory and still stall every step.
 
-**ZeRO-3 with tiny micro-batches** so gather overhead dominates.
+The paper's analysis is worth reading as a budgeting exercise: memory per GPU versus extra communication.
 
-**Saving checkpoints incorrectly** (each rank holds a shard; naive `state_dict` is incomplete).
+- Machines connected with **NVLink** suit ZeRO-3 far better than machines on **Ethernet**.
+- **Offloading to the CPU** (the later ZeRO-Offload) is another point on the same curve: even more memory headroom, and even more latency.
 
-**Mixing precision and master weights** in a custom optimizer that ZeRO does not wrap.
+If your model already fits with plain DDP and your network is slow, ZeRO makes things *worse*. Fitting in memory isn't the only goal. Tokens per second is.
 
-**Assuming ZeRO speeds you up.** It is a memory technique.
+## Combining with pipeline and tensor parallelism
 
+ZeRO shards *data-parallel* state. You can combine it with **tensor parallelism** (splitting layers within a node) and **pipeline parallelism** (splitting layers across nodes). The number of possible configurations explodes.
 
-## Checkpointing and resume are part of ZeRO
+Start from a known, working 3D-parallel recipe. Don't turn on ZeRO-3, pipeline-8 and tensor-parallel-8 all on the same night. The paper's contribution is the data-parallel memory axis, not a complete cluster compiler.
 
-Because parameters live in shards, a naive `torch.save(model.state_dict())` on rank 0 is a footgun. Use the engine's consolidated export when you need a single file for inference, and test reload on a different world size than you trained. The first time you resume a ZeRO-3 job on 4 GPUs after training on 8, you will learn whether your conversion script is real. Document the mapping from training dtype to serving dtype; a sharded bf16 train does not magically become an fp16 vLLM snapshot.
+## An example: a fine-tune that doesn't fit
 
-Also watch CPU memory when offload is on. You can "fit" the GPU and then OOM the node because Adam states now live on the host. ZeRO moves pressure; it does not delete bytes.
+- A full fine-tune of a 13B model, with Adam, on four 40 GB GPUs.
+- Plain DDP runs out of memory because of the optimizer state.
+- ZeRO-2 fits, and throughput is acceptable over NVLink.
+- You try ZeRO-3. It fits a slightly larger batch, but you lose 30% of your tokens per second on the extra node connected by Ethernet.
+- So you stay at ZeRO-2.
 
-## What you can borrow
+That's a successful reading of the paper: pick the stage that solves your memory problem, and stop *before* communication starts to dominate.
 
-- Shard optimizer state first (stage 1/2) when Adam buffers are why you OOM.
-- Escalate to parameter sharding only when you must, and only on a fast fabric.
-- Budget communication versus memory; plot tokens/s per stage.
-- Use the engine's checkpoint format; shards are not full replicas.
-- Skip ZeRO when DDP fits and the interconnect is the scarce resource.
+## Common mistakes
+
+- **ZeRO-3 with tiny micro-batches**, so the cost of gathering parameters dominates.
+- **Saving checkpoints wrongly.** Each GPU only holds a shard, so a naive `state_dict` is incomplete.
+- **A custom optimizer that ZeRO doesn't wrap**, which mixes up precision and master weights.
+- **Assuming ZeRO makes training faster.** It's a *memory* technique.
+
+## Checkpointing and resuming are part of ZeRO
+
+Because the parameters live in shards, a naive `torch.save(model.state_dict())` on rank 0 is a trap.
+
+- Use the engine's consolidated export when you need a single file for inference.
+- Test reloading on a *different* number of GPUs than you trained on. The first time you resume a ZeRO-3 job on 4 GPUs after training on 8, you'll find out whether your conversion script really works.
+- Write down how the training data type maps to the serving data type. A sharded bf16 training run doesn't magically become an fp16 vLLM snapshot.
+
+**Watch CPU memory when offloading.** You can "fit" on the GPU, then run the node out of memory, because Adam's states now live on the host. ZeRO moves memory pressure around. It doesn't delete bytes.
+
+## What to take away
+
+- Shard the optimizer state first (stage 1 or 2), when Adam's buffers are why you're running out of memory.
+- Only move to sharding parameters (stage 3) when you must, and only on a fast interconnect.
+- Weigh communication against memory, and plot tokens per second for each stage.
+- Use the engine's checkpoint format. Shards aren't full copies.
+- Skip ZeRO when plain DDP fits, and the interconnect is the scarce resource.

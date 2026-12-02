@@ -16,45 +16,69 @@ sources:
     url: "https://arxiv.org/abs/1503.02531"
 ---
 
-A large model (or an ensemble) is accurate and expensive. A small model trained on one-hot labels misses the "this 3 looks a bit like a 5" structure in the teacher's outputs. Hinton, Vinyals, and Dean distill by matching the student's softmax to a *temperature-raised* teacher softmax, usually with a mix of that KL (or CE) term and a hard-label term. The temperature flattens the distribution so the dark knowledge in the tail is visible to the loss.
+A large model, or an ensemble of models, is accurate but expensive. A small model trained only on hard labels (one-hot answers) misses useful information in the big model's outputs, like "this 3 looks a bit like a 5".
 
-This is still how you ship on-device classifiers, compress ensembles, and, in the LLM era, train a 7B chat model from a 70B teacher (with a lot of extra machinery). The 2015 paper is the loss idea, not the whole alignment stack.
+**Knowledge distillation**, from Hinton, Vinyals and Dean, trains the small **student** to match the large **teacher**'s output probabilities, after raising the teacher's softmax **temperature**. The loss usually mixes:
+
+- a term matching the teacher's softened distribution (KL divergence or cross-entropy), and
+- a term on the true hard labels.
+
+Raising the temperature flattens the distribution, so the "dark knowledge" hidden in the less likely classes becomes visible to the loss.
+
+This is still how teams ship on-device classifiers, compress ensembles, and, in the LLM era, train a 7B chat model from a 70B teacher (with a lot of extra machinery). The 2015 paper gives you the loss idea, not the whole alignment stack.
 
 ## Temperature is a focusing knob
 
-At T=1, the teacher is often overconfident and the student only sees the argmax. At high T, you pay attention to the rest of the vocabulary or class set. At train time you scale logits by T; remember to use T² in the gradient weighting as they discuss if you mix with hard labels, or at least do not compare two papers that used different conventions. If distillation "does nothing," T is the first ablation.
+- **At T=1**, the teacher is often overconfident, and the student mostly just sees the top answer.
+- **At a high T**, the student pays attention to the rest of the classes or vocabulary too.
 
-The teacher does not have to be an ensemble of the same architecture. It has to emit a distribution on the same label space. Tokenizer mismatch in LLM distillation is the modern version of "not the same label space." Align vocabularies or distill on sequences the student can represent.
+During training, you divide the logits by T. If you mix soft and hard labels, scale the gradient by T², as the paper discusses, or at least don't compare two papers that used different conventions.
 
-## What distillation cannot fix
+If distillation "does nothing", temperature is the first thing to test.
 
-If the teacher is wrong, the student learns fluent wrongness. If you need calibration, matching a peaked teacher can hurt. If you need a new skill the teacher does not have, distill after you add data, not instead. Distillation is compression and transfer of an existing behavior, not a pretraining law.
+**The teacher doesn't need the same architecture**, or even to be an ensemble. It just has to output a distribution over **the same labels**.
 
-For sequences, token-level KL to a teacher (classic) versus sequence-level sampling (later RL/distill hybrids) behave differently. Start with the 2015 loss on classification heads; do not assume it is the only LLM distill.
+In LLM distillation, a **tokenizer mismatch** is the modern version of "not the same labels". Align the vocabularies, or distill on sequences the student can actually represent.
 
-## A worked mobile classifier
+## What distillation can't fix
 
-Teacher: 50M-parameter CNN, 92% on your app's 20 classes. Student: 3M. Hard labels alone: 86%. Distill at T=4 with a 0.7/0.3 mix of soft/hard: 90% and 3× faster on-device. You then distill from a teacher trained on a different class mapping and lose two classes. The method assumed a shared head.
+- **If the teacher is wrong**, the student learns fluent wrongness.
+- **If you need calibration**, matching a very peaked teacher can make it worse.
+- **If you need a new skill the teacher doesn't have**, add data first. Distillation doesn't replace it.
 
-## Failure modes
+Distillation compresses and transfers an existing behaviour. It isn't a pretraining law.
 
-**Student capacity too low** to represent the teacher's decision boundary; loss looks busy, accuracy does not move.
+For sequences, matching a teacher token by token (the classic approach) behaves differently from sequence-level sampling (later hybrids with reinforcement learning). Start with the 2015 loss on classification heads. Don't assume it's the only way to distill an LLM.
 
-**Teacher eval mode off** (dropout on) so the soft labels are noise.
+## An example: a mobile classifier
 
-**Temperature left at 1** with a nearly one-hot teacher.
+- **Teacher**: a 50-million-parameter CNN, 92% accurate on your app's 20 classes.
+- **Student**: 3 million parameters.
+- **Hard labels alone**: the student reaches 86%.
+- **Distillation** at T=4, with a 0.7/0.3 mix of soft and hard labels: 90%, and 3× faster on the device.
 
-**Reporting only training-set agreement with the teacher**, not the student's test accuracy.
+Then you distill from a teacher trained on a *different* mapping of classes, and lose two classes. The method assumed a shared classification head.
 
+## Common mistakes
+
+- **A student too small** to represent the teacher's decision boundary. The loss looks busy, but accuracy doesn't move.
+- **The teacher not in evaluation mode** (dropout still on), so the soft labels are noise.
+- **Leaving the temperature at 1** with a teacher that's almost one-hot.
+- **Only reporting agreement with the teacher on the training set**, instead of the student's test accuracy.
 
 ## Distilling sequences in 2026
 
-Token-level KL from a teacher LM is the direct descendant of the 2015 classification loss. It transfers style and local distribution but can also transfer teacher hallucinations. Mix in ground-truth sequences when you have them, or distill only on prompts where a verifier passed. Temperature still matters: too low and you clone argmax; too high and the student learns mush. For classifiers, stick to the original recipe. For LMs, treat Hinton et al. as the loss ancestor and add the verifiers the 2015 paper did not need.
+Token-level KL against a teacher language model is a direct descendant of the 2015 classification loss. It transfers style and local word choices, but it can also transfer the teacher's hallucinations.
 
-## What you can borrow
+- Mix in ground-truth sequences when you have them, or distill only on prompts where a verifier passed.
+- Temperature still matters. Too low, and you clone the teacher's top choice. Too high, and the student learns mush.
 
-- Match temperature-smoothed teacher probabilities when compressing a model that already works.
-- Sweep T and the hard-label mix; they are the method.
-- Keep teacher and student on the same output space (classes or tokenizer).
-- Freeze the teacher in eval mode; you want its mean behavior.
-- Do not distill as a substitute for data on tasks the teacher cannot do.
+For classifiers, stick to the original recipe. For language models, treat Hinton and colleagues as the ancestor of the loss, and add the verifiers that the 2015 paper didn't need.
+
+## What to take away
+
+- When compressing a model that already works, match the teacher's temperature-softened probabilities.
+- Sweep the temperature and the hard-label mix. They *are* the method.
+- Keep the teacher and student on the same output space (the same classes, or the same tokenizer).
+- Freeze the teacher in evaluation mode. You want its average behaviour.
+- Don't use distillation as a substitute for data, on tasks the teacher can't do.
