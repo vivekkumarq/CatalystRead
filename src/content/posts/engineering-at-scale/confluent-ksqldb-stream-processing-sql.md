@@ -19,29 +19,75 @@ sources:
     url: "https://kafka.apache.org/documentation/streams/"
 ---
 
-Confluent's ksqlDB sits on Kafka Streams: a SQL layer that declares persistent queries — `CREATE STREAM`, `CREATE TABLE`, joins, windowed aggregations, and runs them as distributed stream processors that read and write topics. The pitch is that a data engineer can maintain a pipeline without compiling a Flink job. The reality is that SQL hides state stores, repartition topics, and watermarks until something is late, skewed, or reprocessed. Used well, ksqlDB is a fast path from topic to derived topic. Used as "Postgres on Kafka," it is a disappointment.
+Confluent's **ksqlDB** is a SQL layer on top of **Kafka Streams**.
 
-## Streams vs tables
+You declare **persistent queries** (`CREATE STREAM`, `CREATE TABLE`, joins, windowed aggregations), and ksqlDB runs them as distributed stream processors that read from and write to Kafka topics.
 
-A stream is unbounded events. A table is the latest value per key (a changelog). That duality is Kafka Streams' core, and ksqlDB exposes it. `SELECT` from a table looks like a lookup; it is a materialized state store backed by a changelog topic. Restarts rebuild from the changelog (or from snapshots, depending on config). If you treat a table as a database without a compaction policy, the changelog grows without bound.
+The pitch: a data engineer can maintain a pipeline without compiling a Flink job.
 
-Joins require co-partitioning. If two streams do not share the same key and partition count, ksqlDB will repartition: extra topics, extra latency. Windowed joins need grace periods. Late data after grace is dropped or sent to a dead letter, not magically included.
+The reality: SQL hides **state stores**, **repartition topics** and **watermarks**, until something arrives late, gets skewed, or is reprocessed.
+
+- Used well, ksqlDB is a fast path from one topic to a derived topic.
+- Used as "Postgres on Kafka", it's a disappointment.
+
+## Streams versus tables
+
+- A **stream** is an unbounded sequence of events.
+- A **table** is the latest value for each key (a changelog).
+
+That duality is the core of Kafka Streams, and ksqlDB exposes it directly.
+
+A `SELECT` from a table looks like a lookup. But it's really a **materialized state store**, backed by a **changelog topic**. On restart, it's rebuilt from the changelog (or from snapshots, depending on configuration).
+
+If you treat a table as a database without a compaction policy, the changelog grows forever.
+
+**Joins require co-partitioning.** If two streams don't share the same key and the same number of partitions, ksqlDB will **repartition** them, which means extra topics and extra latency.
+
+**Windowed joins need grace periods.** Data that arrives after the grace period is dropped, or sent to a dead-letter queue. It isn't magically included.
 
 ## Persistent queries are jobs
 
-A ksqlDB query is a long-running job with capacity, lag, and a failure mode. Pull queries (interactive lookups against a table) hit the node that owns the key; they are not a cluster-wide SQL warehouse. Push queries stream results. Mixing them without understanding locality produces hot nodes.
+A ksqlDB query is a **long-running job**, with its own capacity, lag and failure modes.
 
-Exactly-once (EOS) processing is available in the Kafka Streams sense: it is not cheaper. Idempotent sinks and transactional produces have a cost. At-least-once plus idempotent writes is often the grown-up default.
+- **Pull queries** (interactive lookups against a table) go to the node that owns the key. They aren't a cluster-wide SQL warehouse.
+- **Push queries** stream results continuously.
 
-## Failure modes of SQL-on-streams
+Mixing them without understanding locality creates hot nodes.
 
-The concrete failure is a `GROUP BY` without a window on a high-cardinality key, so state is unbounded and disks fill. Mid-size steal: always window or expire, and cap unique keys.
+**Exactly-once processing (EOS)** is available, in the Kafka Streams sense. It isn't cheaper. Idempotent sinks and transactional produces have a cost.
 
-Operational gotcha: schema changes on the source topic that ksqlDB does not evolve, so the query poisons itself and falls behind. Pair with Schema Registry and a compatibility policy. Another is running ksqlDB as a single server for "simplicity" and losing all pull-query availability. It is a cluster. Reprocessing from earliest will duplicate side effects if the sink is not idempotent. Late-arriving events after a watermark will silently skip; measure dropped-late metrics. If you needed batch correctness, a warehouse job may be simpler than window gymnastics. Steal Kafka Streams' table/stream split even if you write Java. Do not steal ksqlDB as a replacement for ClickHouse. Different questions: "what is the latest status of this order" vs "p95 of all orders last quarter." Capacity-plan the internal topics; they are not free. Name persistent queries like production services, with owners and SLOs on lag. A SQL string in a wiki with no pager is still a job that can take down a downstream table used as a cache. When you change a query, treat it as a cutover: new output topic, dual-run, then switch consumers, because in-place rebuilds will replay side effects.
+At-least-once delivery, plus idempotent writes, is often the grown-up default.
 
-## What you can borrow
+## How SQL-on-streams goes wrong
 
-- Model changelog tables and event streams as different things, even under SQL syntax.
-- Co-partition join keys; treat repartition as a cost you can see in the topic list.
-- Bound state with windows or retention; high-cardinality GROUP BY is a disk bomb.
-- Version schemas and make sinks idempotent before you enable replay.
+**Unbounded state.** A `GROUP BY` with no window, on a high-cardinality key, keeps state forever, and the disks fill up. The fix: always window or expire, and cap the number of unique keys.
+
+**Schema changes that poison the query.** The source topic's schema changes in a way ksqlDB doesn't handle, so the query fails on every record and falls behind. Pair ksqlDB with Schema Registry, and a compatibility policy.
+
+**Running a single server "for simplicity".** Then you lose all pull-query availability when it goes down. It's a cluster. Run it like one.
+
+**Replays with side effects.** Reprocessing from the earliest offset duplicates side effects, if the sink isn't idempotent.
+
+**Silent late data.** Events arriving after the watermark are skipped silently. Measure the dropped-late metrics.
+
+**The wrong tool for batch correctness.** If you really need batch correctness, a warehouse job may be simpler than window gymnastics.
+
+The table-versus-stream split is worth borrowing, even if you write Java.
+
+Don't use ksqlDB as a replacement for ClickHouse. They answer different questions:
+
+- "What's the latest status of this order?" is ksqlDB's kind of question.
+- "What was the 95th percentile of all orders last quarter?" is ClickHouse's.
+
+A few more habits:
+
+- **Capacity-plan the internal topics.** They aren't free.
+- **Name persistent queries like production services**, with owners and service-level targets on lag. A SQL string on a wiki with no pager is still a job that can take down a downstream table someone uses as a cache.
+- **Treat changing a query as a cutover:** create a new output topic, run old and new side by side, then switch consumers. Rebuilding in place replays side effects.
+
+## What to take away
+
+- Treat changelog tables and event streams as different things, even under SQL syntax.
+- Co-partition join keys. Treat repartitioning as a cost you can see in the topic list.
+- Bound state with windows or retention. A high-cardinality `GROUP BY` is a disk bomb.
+- Version schemas, and make sinks idempotent, before you enable replay.

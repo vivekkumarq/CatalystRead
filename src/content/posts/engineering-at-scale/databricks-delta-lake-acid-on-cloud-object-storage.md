@@ -20,26 +20,77 @@ sources:
     url: "https://www.databricks.com/blog/2019/08/21/diving-into-delta-lake-unpacking-the-transaction-log.html"
 ---
 
-Cloud object stores are durable and cheap and they are not databases. They lack multi-object atomic rename in a portable way, they list slowly, and readers can see a mix of old and new files if a writer dies mid-job. Data lakes built as "directories of Parquet" therefore suffered partial writes, lost updates, and the infamous need to repair tables after a crashed Spark job. Databricks' Delta Lake (open sourced, VLDB 2020 paper) added a transaction log: a linearly numbered sequence of JSON (and later checkpoint Parquet) files that record which data files are part of table version *n*. A commit is the atomic add of the next log file. Readers pick a version and see a consistent snapshot. Writers conflict if they try to produce the same next version.
+Cloud object stores are durable and cheap. They are **not databases**:
 
-## The log is the table; Parquet is the payload
+- They don't offer a portable, atomic rename across many objects.
+- Listing is slow.
+- If a writer dies mid-job, readers can see a mix of old and new files.
 
-A Delta table's `_delta_log` directory is small compared to data. Each commit lists add and remove actions for data files, plus metadata (schema, partition columns, protocol version). Optimistic concurrency: read the latest version, write new Parquet, attempt to commit `n+1`. If someone else committed first, retry: possibly after detecting that the files you read are no longer the whole truth. This is the same idea as Git's refs, applied to analytics files. Object storage's PUT-if-not-exists (or equivalent) becomes the compare-and-swap.
+So data lakes built as "directories of Parquet files" suffered from:
 
-Time travel is a free-ish consequence: old versions remain until vacuum removes unreferenced files. That is a retention and compliance feature and a cost footgun if you rewrite the same partitions forever without vacuum. Schema evolution and generated columns live in the log's metadata so readers do not infer schema by opening a thousand files (the old Hive-style tax).
+- partial writes,
+- lost updates,
+- the infamous need to repair tables after a Spark job crashed.
+
+Databricks' **Delta Lake** (open-sourced, and described in a VLDB 2020 paper) added a **transaction log**.
+
+- The log is a numbered sequence of JSON files (and later, Parquet checkpoint files).
+- Each one records **which data files make up table version *n***.
+- A **commit** is the atomic addition of the next log file.
+- **Readers** pick a version, and see a consistent snapshot.
+- **Writers** conflict if they both try to create the same next version.
+
+## The log is the table. Parquet is just the payload.
+
+A Delta table's `_delta_log` directory is small compared with the data. Each commit lists:
+
+- **add** and **remove** actions for data files,
+- **metadata**: the schema, partition columns and protocol version.
+
+Writes use **optimistic concurrency**:
+
+1. Read the latest version.
+2. Write new Parquet files.
+3. Try to commit version `n+1`.
+4. If someone else committed first, retry, possibly after checking that the files you read are no longer the whole truth.
+
+It's the same idea as Git's refs, applied to analytics files. The object store's "put only if it doesn't already exist" (or an equivalent) becomes the **compare-and-swap**.
+
+**Time travel** comes almost for free: old versions stay until **vacuum** removes files nothing references any more. That's a retention and compliance feature, and a cost trap if you keep rewriting the same partitions without vacuuming.
+
+**Schema evolution** and generated columns live in the log's metadata. Readers don't have to infer the schema by opening a thousand files, which was the old Hive-style tax.
 
 ## Streaming, compaction, and the small-file problem
 
-ACID on a lake does not remove the physics of objects. Streaming ingest that commits every second creates swarms of tiny files; query planners die and S3 rate limits follow. Delta's later features (auto-optimize, optimize/Z-order, compaction) exist because the transaction log made it *safe* to rewrite files without readers seeing a torn table. Without ACID, compaction was a weekend of holding jobs.
+ACID on a lake doesn't change the physics of objects.
 
-Concurrent writers still need discipline. Blind append-only streams scale. Two MERGE jobs targeting the same partition set will collide and retry, which can livelock if both keep rewriting the same keys. Isolation is snapshot isolation, not serializable for arbitrary predicates in all protocol versions; engineers who treat Delta like Postgres row-level locking will be surprised. Deletion vectors and liquid clustering in later protocol versions are performance evolutions of the same log-centric design.
+Streaming ingestion that commits every second creates **swarms of tiny files**. Query planners die, and S3 rate limits follow.
 
-The Databricks product bet was that the lakehouse could absorb warehouse workloads if the table format were transactional. Iceberg and Hudi tell a similar story with different logs and catalogs. The borrowable core is portable: an ordered commit file as the atomic unit, data files as immutable payloads, and vacuum as garbage collection. Object storage stays dumb on purpose.
+Delta's later features (auto-optimize, OPTIMIZE with Z-ordering, compaction) exist because the transaction log made it **safe** to rewrite files without readers seeing a half-written table. Without ACID, compaction meant a weekend of holding back jobs.
 
-## What you can borrow
+**Concurrent writers still need discipline.**
 
-- Put an atomic, monotonically numbered log in front of immutable data files; do not rely on directory listing as truth.
-- Use optimistic commits with retry; detect real conflicts instead of blindly overwriting partitions.
-- Compact small files on a schedule now that rewrites are snapshot-safe.
-- Set vacuum and retention explicitly; time travel is storage until you delete unreferenced objects.
-- Do not assume MERGE is cheap or serializable like a row store. Design keys and partition layout for your write pattern.
+- Blind, append-only streams scale well.
+- Two MERGE jobs targeting the same partitions will collide and retry. That can livelock, if both keep rewriting the same keys.
+
+The isolation is **snapshot isolation**, not serializable for arbitrary predicates in every protocol version. Engineers who treat Delta like Postgres row-level locking will be surprised.
+
+Deletion vectors and liquid clustering, in later protocol versions, are performance improvements on the same log-centred design.
+
+Databricks' product bet was that the **lakehouse** could absorb warehouse workloads, if the table format were transactional. Iceberg and Hudi tell a similar story, with different logs and catalogues.
+
+The core idea is portable:
+
+- an **ordered commit file** as the atomic unit,
+- **immutable data files** as the payload,
+- **vacuum** as garbage collection.
+
+The object store stays dumb, on purpose.
+
+## What to take away
+
+- Put an atomic, monotonically numbered log in front of immutable data files. Don't treat a directory listing as the truth.
+- Use optimistic commits with retries. Detect real conflicts instead of blindly overwriting partitions.
+- Compact small files on a schedule, now that rewrites are safe for readers.
+- Set vacuum and retention explicitly. Time travel costs storage until you delete unreferenced objects.
+- Don't assume MERGE is cheap, or serializable like a row store. Design keys and partition layout for your write pattern.

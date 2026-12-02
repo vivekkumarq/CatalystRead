@@ -19,29 +19,79 @@ sources:
     url: "https://www.coinbase.com/custody"
 ---
 
-In a conventional app, a "secret" is rotated if it leaks. In crypto custody, the secret is the asset. There is no chargeback if an attacker who has the private key broadcasts a transaction. Coinbase's custody and cold-storage practices (described in engineering and security posts over the years) lean on hardware security modules, geographically split key material, quorum approvals, and key-generation ceremonies that look more like nuclear surety than like `openssl genrsa`. The software is important. The human protocol is load-bearing.
+In a normal app, if a secret leaks, you rotate it.
+
+In crypto custody, **the secret is the asset**. If an attacker who has the private key broadcasts a transaction, there's no chargeback.
+
+Coinbase's custody and cold-storage practices, described in engineering and security posts over the years, rely on:
+
+- **hardware security modules (HSMs)**,
+- key material **split across locations**,
+- **quorum approvals** (several people must agree),
+- **key-generation ceremonies** that look more like nuclear safety procedures than `openssl genrsa`.
+
+The software matters. But the **human protocol is load-bearing**.
 
 ## Ceremonies are distributed systems with clipboards
 
-A key ceremony is a scripted procedure: who is in the room, which devices are air-gapped, how entropy is sampled, how shares are produced (Shamir or HSM-native), how the ceremony is filmed or logged, how the HSM is initialized so no single engineer walks out with a working key. The point is not theater. It is to make undetected substitution hard and to produce an audit trail a regulator and an incident reviewer can believe.
+A **key ceremony** is a scripted procedure that covers:
 
-Hot wallets still exist because customers withdraw. They hold limited inventory, with automated policies and alarms. Cold storage holds the bulk, with delayed, multi-party withdraw paths. The bridge between them is where people try to be clever and where most designs fail: a "convenience" hot top-up that bypasses quorum.
+- who is in the room,
+- which devices are air-gapped (never connected to a network),
+- how randomness is gathered,
+- how key **shares** are produced (Shamir secret sharing, or HSM-native),
+- how the ceremony is filmed or logged,
+- how the HSM is initialized, so no single engineer can walk out with a working key.
 
-## HSMs are not magic; policies are
+The point isn't theatre. It's to make an undetected substitution hard, and to produce an audit trail that a regulator, and an incident reviewer, can believe.
 
-An HSM can refuse to sign unless a quorum of smartcards or a policy engine agrees. That policy (amount, destination allowlists, time delays) is the real product. If policy lives in a database that the same app can rewrite, you have a software key with extra latency. Coinbase-scale custody invests in making policy changes as ceremonial as key gen: two-person rules, hardware-enforced constraints, and monitoring that treats a new destination as a threat until proven otherwise.
+**Hot and cold wallets.**
 
-Address generation and deposit detection still need online systems. Those can be watch-only. The signing keys stay offline until a withdrawal ritual. Confusing watch-only infrastructure with signing infrastructure is how a blockchain indexer breach becomes a theft narrative even when keys were safe, or how a signing box gets networked because someone wanted richer logs.
+- **Hot wallets** still exist, because customers withdraw. They hold a limited amount, with automated policies and alarms.
+- **Cold storage** holds the bulk, with a delayed, multi-party withdrawal path.
 
-## Failure modes of custody engineering
+The **bridge** between them is where people try to be clever, and where most designs fail: a "convenience" hot top-up that skips the quorum.
 
-The concrete failure is a hot wallet with an unbounded drain path because the policy engine timed out and the code failed open. Mid-size steal: fail closed, cap inventory, and alert on velocity.
+## HSMs aren't magic. Policies are.
 
-Operational gotcha: ceremony leftovers. A laptop that was used for air-gapped gen and then rejoined the corporate LAN, or a printed share in a desk. The ceremony's last step is destroying or securing intermediates. Another is geographic redundancy of shares that still sit in one provider's "different regions" with the same insider risk. True split is legal and physical, not only AZ-id. Software updates to HSM firmware and to the code that builds unsigned transactions can change what you think you signed; hash the payload on an independent display. If you run any crypto keys, even for a game, do not put them in environment variables. Most companies are not Coinbase; they should still copy the idea of inventory caps and two-person production access. Test restore from backup shares on a schedule. An untested cold backup is a story you tell after the fire. Do not let customer support tools craft withdrawals. Support tickets are a social engineering API.
+An HSM can refuse to sign unless a quorum of smartcards, or a policy engine, agrees.
 
-## What you can borrow
+That **policy** (amount limits, allowed destinations, time delays) is the real product. If the policy lives in a database the same app can rewrite, you've just got a software key with extra latency.
 
-- Treat signing keys as requiring a scripted ceremony, quorum, and fail-closed policy, not a config value.
-- Split hot inventory from cold storage with a delayed, reviewed bridge.
-- Keep watch-only indexing off the boxes that can sign.
-- Practice recovery of key shares; an untested backup is not a backup.
+At Coinbase's scale, custody makes **policy changes as ceremonial as key generation**:
+
+- two-person rules,
+- constraints enforced in hardware,
+- monitoring that treats any new destination as a threat until proven otherwise.
+
+**Watch-only systems stay separate from signing.** Generating addresses and detecting deposits still need online systems, but those can be **watch-only**: they can see balances, but not sign. The signing keys stay offline until a withdrawal ceremony.
+
+Confusing the two causes trouble both ways:
+
+- A breach of the blockchain indexer becomes a "theft" story, even though the keys were safe.
+- A signing box gets connected to the network, because someone wanted richer logs.
+
+## How custody engineering goes wrong
+
+**Failing open.** A hot wallet has an unlimited drain path, because the policy engine timed out and the code failed open. The fix: fail closed, cap how much the hot wallet holds, and alert on withdrawal velocity.
+
+**Ceremony leftovers.** A laptop used for air-gapped key generation later rejoins the corporate network. Or a printed share sits in a desk drawer. The last step of the ceremony is destroying or securing every intermediate.
+
+**Fake geographic splits.** Shares stored "in different regions" of the same cloud provider still share the same insider risk. A true split is legal and physical, not just a different availability-zone ID.
+
+**What you think you signed.** Updates to HSM firmware, or to the code that builds unsigned transactions, can change what's actually being signed. Show a hash of the payload on an independent display.
+
+**Keys in environment variables.** If you run any crypto keys, even for a game, never put them in environment variables.
+
+**Untested backups.** Test restoring from backup shares on a schedule. An untested cold backup is a story you tell after the fire.
+
+**Support tools that can withdraw.** Don't let customer-support tools build withdrawals. Support tickets are a social-engineering API.
+
+Most companies aren't Coinbase. They should still copy **inventory caps** and **two-person production access**.
+
+## What to take away
+
+- Treat signing keys as needing a scripted ceremony, a quorum, and a fail-closed policy, not a config value.
+- Separate hot inventory from cold storage, with a delayed, reviewed bridge between them.
+- Keep watch-only indexing off the machines that can sign.
+- Practise recovering key shares. An untested backup isn't a backup.

@@ -20,24 +20,78 @@ sources:
     url: "https://www.databricks.com/blog/2021/06/17/announcing-photon-next-generation-query-engine-on-the-databricks-lakehouse-platform.html"
 ---
 
-Spark's original execution model was built for flexibility: JVM operators, code generation in later Tungsten releases, and a runtime that could host arbitrary UDFs. Flexibility has a tax. Row-at-a-time loops, virtual calls, and poor SIMD use leave a lot of a modern CPU on the table when the job is SQL over Parquet or Delta. Databricks' Photon engine, described in SIGMOD 2022, is a C++ vectorized execution runtime that plugs into the lakehouse planner. Batches of column values move through operators designed like a database, not like a generic RDD map. The pitch is speed on the same data files customers already stored, without a second copy in a proprietary warehouse format.
+Spark's original execution model was built for **flexibility**:
+
+- operators running on the JVM,
+- code generation, in later Tungsten releases,
+- a runtime that could host arbitrary user-defined functions (UDFs).
+
+Flexibility has a tax. Processing one row at a time, virtual function calls, and poor use of SIMD leave much of a modern CPU idle when the job is SQL over Parquet or Delta.
+
+**Photon**, Databricks' engine described at SIGMOD 2022, is a **vectorized execution runtime written in C++** that plugs into the lakehouse query planner.
+
+**Batches of column values** move through operators designed like a database's, not like a generic RDD `map`.
+
+The pitch: more speed on the **same data files** customers already store, without a second copy in a proprietary warehouse format.
 
 ## Vectors, not rows, and native memory
 
-Vectorized engines process thousands of values per operator invocation, which amortizes dispatch and enables SIMD. Photon takes that textbook (MonetDB/X100, Arrow-style batches) and engineers it against Spark's realities: nullable columns, nested types, and the need to fall back when a UDF or an unsupported expression appears. The SIGMOD paper is explicit about *adaptive* execution: run Photon where it can, Spark where it must, in one query. That hybrid is the product requirement. A pure rewrite that forbids Python UDFs would not migrate the installed base.
+**Vectorized engines** process thousands of values per operator call. That spreads out the cost of each call, and lets the CPU use SIMD instructions.
 
-Native code also means a different failure mode. A crash in Photon is a process death, not a caught JVM exception in one task. Databricks has to treat the engine like a database kernel: fuzz expressions, bound memory, and isolate. Columnar layouts that match Parquet's encoding (dictionary, run-length) avoid decode-to-row-and-back, which is where a lot of lake query time actually goes. Predicate pushdown and late materialization (keep decoding only the columns you need after filters) are as important as "we wrote it in C++."
+Photon takes that textbook approach (from MonetDB/X100 and Arrow-style batches), and engineers it around Spark's realities:
+
+- nullable columns,
+- nested types,
+- the need to **fall back** to Spark when a UDF or an unsupported expression appears.
+
+The SIGMOD paper is explicit about **adaptive execution**: run Photon where it can, and Spark where it must, within one query.
+
+That hybrid is the product requirement. A pure rewrite that banned Python UDFs would never migrate the existing customers.
+
+**Native code brings a different failure mode.** A crash in Photon kills the process. It isn't a caught JVM exception in one task.
+
+So Databricks has to treat the engine like a database kernel:
+
+- fuzz-test expressions,
+- bound memory,
+- isolate failures.
+
+**Matching Parquet's encodings matters.** Columnar layouts that match Parquet's encodings (dictionary, run-length) avoid decoding into rows and back. That conversion is where much of lake query time actually goes.
+
+**Predicate pushdown** and **late materialization** (only decode the columns you need, after filters run) matter as much as "we wrote it in C++".
 
 ## Compatibility is the real benchmark
 
-TPC-DS numbers sell engines; customer queries keep them. Photon had to match Spark SQL semantics: nulls, ANSI vs. non-ANSI modes, floating-point, timestamps, and the long tail of Spark functions. Any discrepancy is a silent correctness incident in a finance pipeline. The engineering program is therefore as much a test corpus as a kernel. Vectorization also changes CPU/GPU stories: Photon is a CPU engine. Databricks later added other accelerators; the lesson from Photon is still that the first huge win was using the chip you already paid for, correctly.
+TPC-DS numbers sell engines. Customer queries keep them.
 
-Shuffle and IO still dominate many jobs. A faster filter does not help if you scan a poorly clustered 100-TB table. Photon pairs with Delta's layout (Z-order, later clustering) because the engine and the table format share a planner. Mid-size teams cannot drop Photon in-house, but they can steal the priority order: file layout and predicate pushdown first, then a columnar runtime, then micro-optimizations. Rewriting a pipeline in a new language without fixing tiny files is how "vectorized" demos fail in production.
+Photon had to match Spark SQL's semantics exactly:
 
-## What you can borrow
+- nulls,
+- ANSI versus non-ANSI modes,
+- floating point,
+- timestamps,
+- the long tail of Spark functions.
 
-- Execute columnar batches with SIMD-friendly operators; row-at-a-time interpreters waste lakehouse hardware.
-- Keep a fallback path for UDFs and exotic types; hybrid engines ship, purist engines stall migrations.
-- Treat native query kernels as crash domains: fuzz, bound memory, and test SQL semantics against a huge corpus.
-- Decode only needed columns after predicates; scan cost still beats CPU cleverness on real tables.
-- Fix file layout and clustering before you bet the budget on a new runtime.
+Any discrepancy is a **silent correctness incident** in someone's finance pipeline. So the engineering programme is as much a **test corpus** as a kernel.
+
+Photon is a **CPU** engine. Databricks later added other accelerators. But the lesson from Photon is that the first huge win came from using the chip you've already paid for, correctly.
+
+**Shuffle and I/O still dominate many jobs.** A faster filter doesn't help if you scan a badly clustered 100 TB table.
+
+Photon is paired with Delta's data layout (Z-ordering, and later clustering), because the engine and the table format share a planner.
+
+Smaller teams can't drop Photon in-house. But they can copy the **priority order**:
+
+1. file layout and predicate pushdown,
+2. then a columnar runtime,
+3. then micro-optimizations.
+
+Rewriting a pipeline in a new language, without fixing tiny files, is how "vectorized" demos fail in production.
+
+## What to take away
+
+- Execute columnar batches with SIMD-friendly operators. Row-at-a-time interpreters waste lakehouse hardware.
+- Keep a fallback path for UDFs and unusual types. Hybrid engines ship. Purist engines stall migrations.
+- Treat native query kernels as crash domains: fuzz them, bound their memory, and test SQL semantics against a huge corpus.
+- Decode only the columns you need, after predicates. Scan cost still beats CPU cleverness on real tables.
+- Fix file layout and clustering before betting the budget on a new runtime.
