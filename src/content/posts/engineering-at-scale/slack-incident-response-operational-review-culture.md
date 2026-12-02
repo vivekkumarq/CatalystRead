@@ -12,11 +12,28 @@ tags:
   - Reliability
 ---
 
-Slack occupies an unusual position for an outage-sensitive company: when Slack goes down, it isn't just Slack's own team affected. It's every customer team that has made Slack the coordination layer for their own incident response, which means a Slack outage can actively hamper other companies' ability to communicate about their own problems. That dynamic raised the stakes on Slack's own reliability practices and pushed the company toward a deliberately structured approach to incident response and operational review, rather than treating on-call and postmortems as a loose set of informal habits that varied team by team.
+Slack is in an unusual position for an outage-sensitive company.
 
-## Severity levels that drive consistent response
+When Slack goes down, it isn't just Slack's own team affected. It's **every customer team** that uses Slack as the coordination layer for **its own incident response**.
 
-Slack's incident process is built around a defined severity scale, with clear criteria for what distinguishes a minor, contained issue from a major incident affecting broad swaths of customers. Assigning severity isn't just a labeling exercise. It drives concrete process, including who gets paged, whether an incident commander role is activated to coordinate the response, how frequently status updates go out to stakeholders and customers, and what level of executive visibility a given incident receives. This structure exists specifically so that responders aren't making judgment calls about process under the stress of an active incident. The severity classification, once assigned, tells everyone involved what's supposed to happen next.
+So a Slack outage can actively **hamper other companies** communicating about **their own** problems.
+
+That raised the stakes on Slack's own reliability practices. It pushed the company towards a **deliberately structured** approach to incident response and operational review, instead of a loose set of habits that varied team by team.
+
+## Severity levels that drive a consistent response
+
+Slack's incident process is built around a **defined severity scale**, with clear criteria that separate a **minor, contained** issue from a **major** incident affecting broad swaths of customers.
+
+**Assigning severity isn't just labelling.** It drives **concrete process**:
+
+- **who** gets paged,
+- whether an **incident commander** role is activated,
+- **how often** status updates go to stakeholders and customers,
+- **how much executive visibility** the incident gets.
+
+That structure exists so responders **aren't making judgement calls about process** under the stress of an active incident.
+
+Once the severity is assigned, it **tells everyone involved what happens next**.
 
 ```
 incident detected --> severity assigned --> response process triggered
@@ -24,27 +41,79 @@ incident detected --> severity assigned --> response process triggered
                                     (paging, incident commander, status updates)
 ```
 
-An incident commander role, distinct from the engineers actually debugging the problem, is a pattern worth calling out specifically: having one person responsible for coordinating communication, tracking timeline, and making prioritization calls frees the engineers with the technical context to focus entirely on diagnosis and mitigation, instead of also having to manage stakeholder updates in the middle of firefighting.
+**The incident commander.** An **incident commander** role, **separate** from the engineers actually debugging, is worth calling out.
 
-## Blameless postmortems as the actual point
+One person is responsible for:
 
-After an incident is resolved, Slack's process centers on a blameless postmortem: a detailed writeup of what happened, why, and what's changing as a result, explicitly structured to focus on systemic and process failures rather than individual mistakes. The blameless framing isn't just a cultural nicety. It's a practical mechanism for getting an honest account of what happened. Engineers are far more likely to describe exactly what they saw, what they assumed, and what they missed if the process isn't implicitly building a case against them, and an honest account is the only kind of account that actually leads to fixing the real underlying cause rather than a superficial one.
+- **coordinating communication**,
+- **tracking the timeline**,
+- **making prioritization calls**.
 
-The postmortem process is explicitly tied to generating concrete action items (specific, owned, tracked follow-up work) rather than ending at a narrative writeup that gets read once and filed away. An incident review that doesn't produce durable changes to monitoring, alerting, runbooks, or architecture has captured the story but missed the actual point of doing the review in the first place.
+That frees the engineers with the technical context to focus **entirely on diagnosis and mitigation**, instead of also managing stakeholder updates mid-firefight.
+
+## Blameless postmortems are the real point
+
+After an incident is resolved, Slack's process centres on a **blameless postmortem**: a detailed write-up of **what happened**, **why**, and **what's changing** as a result.
+
+It's explicitly structured to focus on **systemic and process failures**, not individual mistakes.
+
+**Blameless is a practical mechanism.** The blameless framing isn't just a cultural nicety. It's a **practical mechanism** for getting an **honest account**.
+
+Engineers are far more likely to describe exactly what they **saw**, what they **assumed**, and what they **missed**, if the process isn't **quietly building a case against them**.
+
+And only an **honest** account leads to fixing the **real** underlying cause, not a superficial one.
+
+**Postmortems must produce action items.** The postmortem is explicitly tied to **concrete action items**: **specific, owned, tracked** follow-up work.
+
+It doesn't end at a narrative that gets read once and filed away.
+
+A review that doesn't produce **durable changes** (to monitoring, alerting, runbooks, or architecture) has captured **the story**, but missed **the point**.
 
 ## Turning individual incidents into systemic learning
 
-Beyond any single incident's postmortem, Slack's operational culture includes periodic review of patterns across many incidents: recurring root causes, categories of failure that keep showing up in slightly different forms, systems that generate a disproportionate share of on-call pain. This is where incident response stops being purely reactive and starts feeding back into proactive engineering investment: a service that keeps generating similar incidents is a signal that it needs real architectural attention, not just another round of tactical fixes to the latest symptom.
+Beyond each incident's postmortem, Slack's culture includes **periodic review of patterns across many incidents**:
 
-## What a mid-size team can steal from Slack's ops reviews
+- **recurring root causes**,
+- **categories of failure** that keep showing up in slightly different forms,
+- **systems** that generate a **disproportionate share** of on-call pain.
 
-Slack's operational review culture treats incidents as production data about the socio-technical system, not as trials. Mid-size steal: a blameless write-up within a few days, with contributing factors, and a small number of actions that have owners and dates. Ten actions is zero actions.
+That's where incident response stops being purely **reactive**, and starts feeding **proactive** engineering investment.
 
-The concrete failure mode is a theater review: everyone agrees communication was slow, nobody changes paging, and the next incident has the same timeline. Another is punishing the person who ran the risky migrate, which teaches the org to hide work. Operational gotcha: incident commanders who are always the same two seniors, so the practice does not spread and those two burn out. Rotate. Slack-scale also means customer communication as a skill; a mid-size B2B tool should still have a pre-approved status template and a person who is not also debugging DNS. Steal severity definitions that include customer-visible impact, not only HTTP 500 rates. A search outage with 200s is still an incident. Do not copy a huge ICE/IC/comms org chart for a 15-person company; copy the habit of ending with "what we will do differently" and checking that those tickets closed. If reviews are only written when legal asks, you do not have a culture, you have a file.
+A service that keeps generating **similar incidents** needs **real architectural attention**, not another round of tactical fixes to the latest symptom.
 
-## What you can borrow
+## How operational reviews go wrong
 
-- Define severity levels with concrete criteria before you need them: deciding process under active incident pressure produces worse decisions than following a process someone already thought through calmly.
-- Separate the incident commander role (coordination, communication) from the engineers actively debugging: combining them means both jobs get done worse.
-- Make postmortems genuinely blameless in practice, not just in name: people only report what they actually saw and assumed when they trust it won't be used against them.
-- Require concrete, owned action items from every postmortem, and periodically review patterns across incidents. A postmortem that ends at the narrative has captured the story but missed the point.
+Slack's operational review culture treats incidents as **production data about the socio-technical system**, not as trials.
+
+A mid-size version:
+
+- a **blameless write-up** within **a few days**,
+- with **contributing factors**,
+- and a **small number** of actions, with **owners and dates**.
+
+**Ten actions is zero actions.**
+
+**Theatre reviews.** A **theatre review**: everyone agrees communication was slow, **nobody changes paging**, and the next incident has the **same timeline**.
+
+**Punishing risk-takers.** **Punishing the person** who ran the risky migration. That teaches the organization to **hide work**.
+
+**The same two commanders.** **Incident commanders who are always the same two seniors.** The practice doesn't spread, and those two **burn out**. **Rotate.**
+
+**No customer-comms practice.** At Slack's scale, **customer communication** is a skill.
+
+A mid-size B2B tool should still have a **pre-approved status template**, and a person who **isn't also debugging DNS**.
+
+**Severity that ignores customers.** Borrow **severity definitions that include customer-visible impact**, not just HTTP 500 rates. A **search outage that returns 200s** is still an incident.
+
+**Copying the org chart, not the habit.** **Don't** copy a huge incident-command org chart for a 15-person company.
+
+**Do** copy the habit of **ending with "what will we do differently?"**, and **checking that those tickets closed**.
+
+If reviews are only written **when legal asks**, you don't have a culture. You have a file.
+
+## What to take away
+
+- Define severity levels, with concrete criteria, before you need them. Deciding process under active incident pressure produces worse decisions than following a process someone thought through calmly.
+- Separate the incident commander role (coordination, communication) from the engineers actively debugging. Combining them means both jobs get done worse.
+- Make postmortems genuinely blameless in practice, not just in name. People only report what they actually saw and assumed when they trust it won't be used against them.
+- Require concrete, owned action items from every postmortem, and periodically review patterns across incidents. A postmortem that ends at the narrative captured the story, but missed the point.

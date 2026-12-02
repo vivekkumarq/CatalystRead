@@ -12,15 +12,53 @@ tags:
   - Electron
 ---
 
-Slack's desktop app is built on Electron, which let the team ship a cross-platform client from a shared web codebase rather than maintaining separate native applications for macOS, Windows, and Linux. That choice paid off early, but as Slack usage patterns evolved: users increasingly belonging to and actively switching between many workspaces, sometimes dozens for consultants, open-source maintainers, or people at large multi-team organizations. The desktop app's original architecture started showing real strain. Each workspace was effectively running as its own fairly independent instance within the app, which meant memory usage scaled roughly linearly with the number of workspaces a user had open, and switching between workspaces carried real, user-visible overhead.
+Slack's desktop app is built on **Electron**.
+
+That let the team ship a **cross-platform** client from a **shared web codebase**, instead of maintaining separate native apps for macOS, Windows and Linux.
+
+That choice paid off early. But usage patterns evolved.
+
+Users increasingly belonged to, and actively switched between, **many workspaces**. Sometimes **dozens**: consultants, open-source maintainers, people at large multi-team organizations.
+
+And the app's original architecture started to **strain**:
+
+- Each workspace ran as its **own fairly independent instance** inside the app.
+- So **memory use grew roughly linearly** with the number of workspaces open.
+- **Switching** between workspaces carried real, **user-visible** overhead.
 
 ## The cost of treating each workspace as its own world
 
-In the original architecture, a lot of what a workspace needed (its own rendering context, its own copies of shared UI components, its own in-memory caches of channel and message data) was duplicated per workspace rather than shared across them. For a user with a handful of workspaces this was a manageable, if wasteful, trade-off. For power users with many workspaces, the cumulative memory footprint became a genuine performance problem, and it showed up in exactly the way users notice most: the app feeling sluggish, workspace switches feeling slow, and overall resource consumption creeping up over the course of a long working day with many workspaces open across the day.
+In the original architecture, much of what a workspace needed was **duplicated per workspace**, instead of shared:
 
-## Sharing infrastructure across workspace instances
+- its own **rendering context**,
+- its own copies of **shared UI components**,
+- its own **in-memory caches** of channel and message data.
 
-Slack's rework focused on identifying what genuinely needed to be workspace-specific versus what could be shared across all the workspaces a user had open at once. Core application shell infrastructure, shared UI chrome, and common rendering machinery moved toward being shared once across the whole app rather than duplicated per workspace, while workspace-specific state (the actual channel and message data, notification state, presence for that workspace's members) stayed properly isolated so that one workspace's data never leaked into another's view.
+**For a handful of workspaces**, that was a manageable, if wasteful, trade-off.
+
+**For power users with many workspaces**, the combined memory footprint became a genuine performance problem. It showed up exactly the way users notice most:
+
+- the app **feeling sluggish**,
+- **slow** workspace switches,
+- resource use **creeping up** over a long working day.
+
+## Sharing infrastructure across workspaces
+
+Slack's rework focused on separating what **genuinely needed to be workspace-specific** from what could be **shared** across every open workspace.
+
+**Shared once, across the whole app:**
+
+- the core **application shell**,
+- shared **UI chrome**,
+- common **rendering machinery**.
+
+**Kept strictly isolated, per workspace:**
+
+- the actual **channel and message data**,
+- **notification** state,
+- **presence** for that workspace's members.
+
+That way, **one workspace's data never leaks into another's view**.
 
 ```
 before: [workspace A: full stack] [workspace B: full stack] [workspace C: full stack]
@@ -29,21 +67,56 @@ after:  [shared app shell / rendering infra]
         [workspace A]  [workspace B]  [workspace C]  (workspace-specific state only)
 ```
 
-This is a familiar pattern in application architecture more broadly (separating what's genuinely per-tenant from what's shared platform infrastructure) but executing it inside an existing, shipping Electron application with millions of active users required doing it incrementally and validating along the way that no workspace's data or behavior leaked into another's, since a bug in that isolation would be a serious cross-tenant data problem, not just a performance regression.
+**A familiar pattern, carefully executed.** It's a familiar pattern in application architecture: separating what's genuinely **per-tenant** from what's **shared platform infrastructure**.
+
+But doing it inside an existing, shipping Electron app, with **millions** of active users, meant working **incrementally**, and validating along the way that **no workspace's data or behaviour leaked** into another's.
+
+A bug in that isolation would be a serious **cross-tenant data problem**, not just a performance regression.
 
 ## Measuring what actually mattered to users
 
-Part of the effort involved building better internal tooling and metrics to understand what desktop performance actually looked like for real users with real workspace counts, rather than relying on synthetic benchmarks with one or two workspaces that didn't represent how heavy users actually worked. Startup time, memory footprint as workspace count grew, and the latency of switching between workspaces all needed to be measured against real usage distributions, since the whole point of the rework was improving the experience specifically for the users whose workflows had outgrown the original design's assumptions.
+Part of the effort was building better **internal tooling and metrics**, to see what desktop performance actually looked like for **real users**, with **real workspace counts**.
 
-## What a mid-size team can steal from Slack's client rewrite
+Synthetic benchmarks, with one or two workspaces, didn't represent how heavy users actually worked.
 
-Slack's desktop rewrite had to make multi-workspace real: one process, many tenants, independent connections, and memory that does not grow like the number of unread channels. Mid-size steal: isolate tenant state in the client as strictly as on the server. A bug that writes workspace A's token into workspace B's store is an incident, not a UI glitch.
+They needed to measure, against **real usage distributions**:
 
-The concrete failure mode is a shared Electron or webview cache that mixes localStorage keys by origin only, not by workspace id. Another is performance work that ships a beautiful empty-state and then janks when a customer has 40k channels. Profile on a fixture that looks like your worst enterprise tenant. Operational gotcha: rolling out a rewrite while the old client still emits a different event protocol; the server must dual-speak, and a feature flag that flips too fast strands users on split-brain unread counts. Steal a protocol version and a minimum client. Offline and sleep/wake on laptops produce duplicate connections; the server should treat session replacement as normal. Memory leaks in long-lived desktop apps become "Slack is a hog" on Twitter and then a churn event. Budget an on-call for client performance, not only API. If you are not Slack-sized, still steal workspace-scoped storage and a reconnect backoff that does not thundering-herd your own API.
+- **startup time**,
+- **memory footprint** as the workspace count grows,
+- **latency** of switching between workspaces.
 
-## What you can borrow
+The whole point was improving the experience for **exactly** the users whose workflows had outgrown the original design.
 
-- When a per-tenant (or per-workspace, per-account) architecture starts costing you linearly in memory or startup time, look for what's genuinely tenant-specific versus what can be shared platform infrastructure.
-- Electron and similar cross-platform frameworks are a legitimate choice for shipping fast across platforms, but their resource model needs deliberate architecture as usage patterns diversify beyond what you originally designed for.
-- Isolate tenant-specific state carefully when consolidating shared infrastructure. A performance optimization that leaks one tenant's data into another's view is a much worse outcome than the performance problem it was meant to fix.
-- Benchmark against your actual heavy-usage distribution, not a synthetic light-usage case. The users most affected by a scaling problem are exactly the ones a small benchmark tends to miss.
+## How client rewrites go wrong
+
+Slack's desktop rewrite had to make **multi-workspace** real: **one process, many tenants**, independent connections, and memory that doesn't grow with the number of unread channels.
+
+A mid-size version: **isolate tenant state in the client as strictly as on the server**. A bug that writes workspace A's **token** into workspace B's store is an **incident**, not a UI glitch.
+
+**Cache keys by origin, not workspace.** A **shared Electron or webview cache** that keys localStorage by **origin only**, not by **workspace ID**.
+
+**Profiling the wrong tenant.** Performance work that ships a beautiful empty state, then **janks** when a customer has **40k channels**.
+
+Profile on a fixture that looks like your **worst enterprise tenant**.
+
+**Split-brain protocols.** **Rolling out a rewrite while the old client** still emits a **different event protocol**.
+
+- The server must **speak both**.
+- A feature flag that flips **too fast** strands users on **split-brain unread counts**.
+
+Borrow a **protocol version**, and a **minimum supported client**.
+
+**Duplicate connections after sleep.** **Laptop sleep and wake** produce **duplicate connections**. The server should treat **session replacement** as normal.
+
+**Memory leaks become churn.** **Memory leaks** in long-lived desktop apps become "Slack is a hog" on social media, and then a **churn** event.
+
+Budget an **on-call for client performance**, not just the API.
+
+**Even if you're not Slack-sized**, borrow **workspace-scoped storage**, and a **reconnect backoff** that doesn't thundering-herd your own API.
+
+## What to take away
+
+- When a per-tenant (per-workspace, per-account) architecture starts costing you linearly in memory or startup time, separate what's genuinely tenant-specific from what can be shared platform infrastructure.
+- Electron and similar cross-platform frameworks are a legitimate way to ship fast across platforms, but their resource model needs deliberate architecture as usage patterns diversify.
+- Isolate tenant-specific state carefully when consolidating shared infrastructure. A performance optimization that leaks one tenant's data into another's view is far worse than the problem it was meant to fix.
+- Benchmark against your real heavy-usage distribution, not a light synthetic case. The users most affected by a scaling problem are exactly the ones a small benchmark misses.
