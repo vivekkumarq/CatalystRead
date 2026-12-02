@@ -12,34 +12,65 @@ tags:
   - Code Review
 ---
 
-The mechanics of code review are easy to learn. Clicking through a diff, spotting a missing null check, flagging an inefficient loop. That's the trivial part. The skill that actually separates reviewers people want feedback from is how the comment is phrased, because the same technical observation can land as helpful or as a status challenge depending entirely on wording.
+The mechanics of code review are easy to learn: read the diff, spot a missing null check, flag a slow loop. That's the easy part. What makes people actually want your reviews is how you word the comment. The same technical point can come across as helpful or as a put-down, depending only on how it's phrased.
 
-## Separate the observation from the judgment
+## Describe the problem, don't judge the person
 
-"This is wrong" and "this will throw if `items` is empty, want to add a guard?" point at the same bug, but only one of them describes the failure mode instead of passing verdict on the author. The first puts the reviewer above the author; the second puts both of them next to the same problem. Over many reviews, that difference compounds into either a relationship where people bring you their hardest problems or one where they route around you.
+"This is wrong" and "This will throw if `items` is empty. Want to add a guard?" point at the same bug. But only the second one explains what goes wrong instead of passing a verdict on the author.
 
-This isn't about softening technical standards. A serious bug should be flagged clearly and blocked from merging. The point is that clarity about the issue and generosity toward the person are not in tension. You can be direct about the bug while staying neutral about what it implies about the author.
+The first puts the reviewer above the author. The second puts both of them side by side, looking at the same problem. Over hundreds of reviews, that difference adds up. Either people bring you their hardest problems, or they find ways to avoid you.
 
-## Distinguish blocking issues from preferences
+This isn't about lowering your standards. A serious bug should be flagged clearly and blocked from merging. Being clear about the problem and being kind to the person don't conflict. You can be direct about the bug without implying anything about the author.
 
-Not every comment carries the same weight, and treating a stylistic preference with the same urgency as a security bug trains authors to either over-index on trivial feedback or, worse, start ignoring your comments wholesale because they can't tell which ones actually matter. Many teams adopt an explicit prefix convention, "blocking:", "nit:", "question:", precisely so the author can triage a review in seconds instead of guessing at severity from tone alone.
+## Separate blockers from preferences
 
-Ask genuine questions rather than encoding a preference as a question. "Why not use a Set here?" read literally by someone under deadline pressure often gets answered literally, not received as the suggestion it was meant to be. If you want a change, say so; if you're actually curious about the reasoning, make sure your phrasing doesn't read as a disguised instruction.
+Not every comment matters equally. If you treat a style preference with the same urgency as a security bug, authors learn one of two bad habits: they fuss over trivial things, or they start ignoring all your comments because they can't tell which ones matter.
 
-## Praise specific things, not vague encouragement
+Many teams use simple prefixes so the author can sort a review in seconds:
 
-"LGTM" and "nice work" cost nothing to write and teach the reader nothing about what was actually good. Calling out a specific choice ("the early return here makes the happy path a lot easier to follow") does two things at once: it reinforces a pattern worth repeating, and it proves you actually read the code closely enough to notice it. Reviewers who only ever point out problems train authors to dread seeing their name in the review queue; reviewers who also name what's working build the kind of trust that makes the critical feedback land better too.
+- **blocking:** must be fixed before merging.
+- **nit:** a small preference, optional.
+- **question:** you genuinely want to understand something.
 
-## Timing and volume matter as much as wording
+Don't disguise a request as a question. "Why not use a Set here?", read literally by someone under deadline pressure, often gets a literal answer instead of being taken as the suggestion you meant. If you want a change, say so. If you're actually curious, make sure it doesn't read like a hidden instruction.
 
-A review with forty comments delivered six hours after submission reads very differently from the same forty comments split across two rounds with the biggest structural issues raised first. Front-load architectural concerns (the ones that might mean re-doing the approach) before nitpicking variable names, so the author isn't polishing code that's about to be rewritten. And when a review is going to carry a lot of feedback, a short synchronous conversation often resolves in ten minutes what would take three days of comment threads, without either side losing the thread of what actually needs to change.
+## Praise specific things
 
-The through-line across all of this is that code review feedback is a form of writing, and writing that's read by someone under time pressure and mild ego investment needs more care than an email to a peer. Getting the technical content right is necessary. It's the phrasing, sequencing, and evident respect for the author that determine whether the feedback actually changes the code.
+"LGTM" and "nice work" cost nothing and teach nothing. Pointing out a specific choice, like "the early return here makes the happy path much easier to follow", does two things:
 
-## A worked failure mode
+- it encourages a pattern worth repeating, and
+- it shows you read the code closely enough to notice.
 
-A reviewer leaves 40 nits on naming and one buried comment that the approach is unsafe in production. The author spends a day renaming, merges, and the race ships. Another reviewer writes "this is wrong" on a design the author cannot change because of a deadline they were not told. The author stops sending them review. The failure is mixing blocking issues with taste, and skipping the summary. Lead with the one or two merge blockers, separate optional nits, explain the failure mode with a scenario, and offer to pair on the hard part. Praise a specific good test so the signal is not only negative.
+Reviewers who only ever point out problems teach people to dread seeing their name in the review list. Reviewers who also say what's working build the trust that makes their criticism land better.
 
-## When this is the wrong tool
+## Timing and volume matter too
 
-A giant review is the wrong tool after you skipped the design review; you are now bikeshedding a decided architecture. Chat comments are the wrong place for career feedback. Do not rubber-stamp to be nice on a security path. If you lack context, say so and ask for a walkthrough instead of inventing requirements. Review is for changing the change set in front of you; long-term style belongs in linters and docs.
+Forty comments arriving six hours after submission feel very different from the same forty comments split into two rounds, with the big structural issues first.
+
+- Raise architectural concerns first, the ones that might mean redoing the approach. Only then nitpick names. Otherwise the author polishes code that's about to be rewritten.
+- When a review has a lot of feedback, a short call often settles in ten minutes what would take three days of comment threads.
+
+Code review feedback is a form of writing. It's read by someone short on time and a little emotionally invested, so it needs more care than an email to a colleague. Getting the technical content right is necessary. But the wording, the order and visible respect for the author decide whether the feedback actually changes the code.
+
+## A real way this goes wrong
+
+A reviewer leaves 40 comments about naming and buries one comment saying the approach isn't safe in production. The author spends a day renaming things, merges, and the race condition ships.
+
+Another reviewer writes "this is wrong" on a design the author can't change because of a deadline nobody told the reviewer about. The author stops sending them reviews.
+
+The mistake in both cases: mixing blockers with taste, and skipping a summary. Instead:
+
+1. Start with the one or two things that block the merge.
+2. List optional nits separately.
+3. Explain the risk with a concrete scenario.
+4. Offer to pair on the hard part.
+5. Praise one specific good thing, like a good test, so the feedback isn't all negative.
+
+## When a review isn't the right place
+
+- If the design was never reviewed, a giant code review is too late. You're now arguing about an architecture that's already been decided.
+- Review comments are the wrong place for career feedback.
+- Don't approve something on a security-sensitive path just to be nice.
+- If you lack context, say so and ask for a walkthrough. Don't invent requirements.
+
+Code review is for improving the change in front of you. Long-term style rules belong in linters and docs.

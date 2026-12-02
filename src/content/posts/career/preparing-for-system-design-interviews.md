@@ -12,34 +12,80 @@ tags:
   - Software Engineering
 ---
 
-System design interviews get a reputation for being unpredictable. The prompt varies, the interviewer's priorities vary, and there's no single correct answer to point at afterward. What's actually predictable is the process a strong candidate runs regardless of the specific prompt. Preparing for these interviews is less about memorizing architectures for common systems and more about internalizing a structure you can apply to a prompt you've never seen before.
+System design interviews feel unpredictable. The question changes, each interviewer cares about different things, and there's no single right answer to check against afterwards.
 
-## Spend real time on requirements before designing anything
+What *is* predictable is the process a strong candidate follows, whatever the question. So preparing is less about memorizing designs for famous systems, and more about learning a structure you can apply to a question you've never seen.
 
-The most common mistake isn't a bad architecture. It's a good architecture for the wrong problem, produced by jumping to a design before the requirements are pinned down. Spend the first several minutes explicitly clarifying scope: what's the read and write volume, what's the acceptable latency, what's the consistency requirement, is this a system that needs to handle a specific hard case like a celebrity user with a hundred million followers, or is that out of scope for this conversation. An interviewer watching you ask sharp, specific clarifying questions is getting signal about how you'd behave on a real, ambiguous project, which is usually exactly what they're evaluating for, more than whether you land on their preferred final design.
+## Spend real time on requirements first
 
-Write the numbers down and use them. If you establish that the system needs to handle ten thousand writes per second, every subsequent design decision should be checked against that number, out loud, rather than existing as an unused fact you gathered at the start and never referred to again.
+The most common mistake isn't a bad design. It's a good design for the wrong problem, because the candidate started drawing before pinning down what was needed.
 
-## Build the design in layers, narrating trade-offs as you go
+Spend the first several minutes clarifying scope:
 
-Start with a high-level design that would work for a much smaller version of the problem, then scale it up deliberately, explaining what breaks at each stage and why. This is more legible to an interviewer than starting with the fully scaled final architecture, because it demonstrates that you understand why each piece of complexity exists rather than reciting a pattern you've memorized. A candidate who can explain "a single database would work fine here up to roughly this scale, and here's specifically what breaks past that point" is showing more judgment than one who opens with a sharded, multi-region design for a system that doesn't need it yet.
+- How many reads and writes per second?
+- How fast does a response need to be?
+- How consistent does the data need to be? Is it fine if some users see slightly old data?
+- Is there a hard special case to handle, like a celebrity with a hundred million followers, or is that out of scope today?
 
-Every non-trivial decision has a trade-off, and naming it out loud is worth more than the decision itself. "I'm choosing eventual consistency here because the write throughput requirement makes strong consistency expensive at this scale, and staleness for a few seconds is acceptable for this particular data" tells the interviewer you know there was a choice to make, which is frequently the actual thing being tested, not whether you picked the option they had in mind.
+An interviewer watching you ask sharp, specific questions is learning how you'd behave on a real, unclear project. That's usually what they're really judging, more than whether you land on their favourite final design.
 
-## Manage the conversation, not just the whiteboard
+**Write the numbers down and use them.** If you agree the system needs ten thousand writes per second, check every later decision against that number, out loud. Don't collect it at the start and then forget it.
 
-A system design interview is a collaborative conversation, not a solo presentation, and treating it like the latter is a common way to run out of time on the wrong section. Check in periodically about whether to go deeper on a component or move on ("I could go deeper into how the cache invalidation works here, or move on to the notification service, which would you rather I focus on") which does two things: it uses the interviewer's own priorities to guide your limited time toward what they actually want to evaluate, and it demonstrates a collaborative instinct that matters on real teams, where nobody designs a system in isolation without checking in.
+## Build the design in layers
 
-Leave real time for the parts candidates tend to rush: failure modes, monitoring, and what happens when a component you designed goes down. These sections are often where the differentiation actually happens, precisely because most preparation time goes into the happy-path architecture and comparatively little goes into what happens when a piece of it fails.
+Start with a simple design that would work for a much smaller version of the problem. Then scale it up step by step, explaining what breaks at each stage and why.
 
-## A study plan that does not become a second job
+This is easier for an interviewer to follow than jumping straight to the final, fully scaled design. It shows you understand why each piece of complexity is there, rather than reciting a pattern you memorized.
 
-You do not need a unique architecture memorized for every famous prompt. You need fluency in a small set of primitives: a load balancer, a stateless app tier, a primary store plus a cache, an async queue, and a story for unique IDs, rate limits, and hot keys. Practice applying those primitives to five prompts that look different (a URL shortener, a news feed, a chat system, a file store, a rate limiter) until the first ten minutes of any interview feel like the same muscle.
+Saying "a single database would be fine up to roughly this scale, and here's exactly what breaks past that point" shows more judgment than opening with a sharded, multi-region design for a system that doesn't need it yet.
 
-Read one real system write-up a week from a company engineering blog, and after you finish, write a one-page reconstruction from memory: requirements, boxes, and the one trade-off you would argue about. That reconstruction is better practice than rereading the blog with the diagram still on the screen.
+**Name the trade-off behind each decision.** Every real decision gives something up, and saying what is worth more than the decision itself. For example:
 
-If you freeze on capacity estimates, pre-compute a handful of conversions you will reuse: 1 request/sec is about 2.6 million requests/month; a 500-byte event at 10k QPS is roughly 5 MB/s; a 64-byte UUID is cheap; a 1 MB JSON blob at that rate is not. Interviewers care that you notice the order of magnitude, not that you multiply perfectly on a whiteboard.
+> "I'm choosing eventual consistency here. The write volume makes strong consistency expensive at this scale, and a few seconds of stale data is fine for this kind of data."
 
-## What "good enough" looks like in forty-five minutes
+This tells the interviewer you knew there was a choice to make. Often that's exactly what's being tested, not whether you picked the option they had in mind.
 
-A passing interview usually has a clear API, a data model with access patterns named out loud, a diagram that could be implemented by a team, and two or three failure cases with a mitigation. A spectacular interview has the same things plus a moment where you change the design because a number you wrote down made the first idea illegal. That correction is not a stumble. It is the signal.
+## Steer the conversation, not just the whiteboard
+
+A system design interview is a conversation, not a solo presentation. Treating it like a presentation is a common way to run out of time on the wrong part.
+
+Check in now and then:
+
+> "I could go deeper into how cache invalidation works here, or move on to the notification service. Which would you prefer?"
+
+This does two things. It uses the interviewer's own priorities to spend your limited time on what they want to see. And it shows a collaborative habit that matters on real teams, where nobody designs a system alone without checking in.
+
+Leave real time for the parts candidates rush: **failure modes, monitoring, and what happens when a component goes down.** These are often where candidates stand out, because most people spend their prep on the happy path and very little on what happens when things break.
+
+## A study plan that doesn't become a second job
+
+You don't need a unique design memorized for every famous question. You need to be comfortable with a small set of building blocks:
+
+- a load balancer,
+- a stateless application tier,
+- a main database plus a cache,
+- an asynchronous queue,
+- an approach for unique IDs, rate limits and "hot keys" (single items that get far more traffic than the rest).
+
+Practise applying those building blocks to five questions that look different: a URL shortener, a news feed, a chat system, a file store and a rate limiter. Keep going until the first ten minutes of any interview feel familiar.
+
+Read one real system write-up a week from a company engineering blog. When you finish, close it and write a one-page version from memory: the requirements, the boxes, and the one trade-off you'd argue about. That's better practice than rereading the post with the diagram still in front of you.
+
+If capacity estimates make you freeze, work out a few conversions in advance:
+
+- 1 request per second is about 2.6 million requests per month.
+- A 500-byte event at 10,000 requests per second is roughly 5 MB/s.
+- A 64-byte ID is cheap to store. A 1 MB JSON blob at that same rate is not.
+
+Interviewers care that you notice the order of magnitude, not that you multiply perfectly on a whiteboard.
+
+## What "good enough" looks like in 45 minutes
+
+A **passing** interview usually has:
+
+- a clear API,
+- a data model, with the ways it will be read and written said out loud,
+- a diagram a team could actually build from,
+- two or three failure cases, each with a way to handle it.
+
+A **great** interview has all of that, plus a moment where you change your design because a number you wrote down earlier ruled out your first idea. That correction isn't a stumble. It's exactly what they're looking for.

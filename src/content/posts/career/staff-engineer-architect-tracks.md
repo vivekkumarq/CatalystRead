@@ -20,22 +20,54 @@ sources:
     url: "https://www.oreilly.com/library/view/the-staff-engineers-path/9781098118723/"
 ---
 
-At senior, the next step is often **Staff** (or Principal) on an IC track. Some companies also have **Architect** as a parallel title. The healthy split: Staff is **scope of influence plus delivery**. A sticky problem, a team of teams, still close to code and incidents. Architect is **cross-cutting design authority** (standards, target landscapes, review boards) still useless if they never see production. Unhealthy: Architect as a drawing-only role, Staff as "senior but we ran out of manager heads."
+After senior engineer, the next step on the individual contributor (IC) track is often **Staff**, or Principal. Some companies also have **Architect** as a separate title alongside it.
 
-## Archetypes (Larson)
+In a healthy setup, the two look like this:
 
-Tech lead, architect (as a **role**, not necessarily the HR title), solver, right-hand. You can be Staff as a solver who exits a burning platform. You can be Architect as a staff-plus who owns the event taxonomy. The title should describe **how you are measured**: shipped outcomes and health of the systems you touch, not slide count.
+- **Staff** means wider influence *and* still delivering. You own a sticky problem or work across a group of teams, and you stay close to the code and to incidents.
+- **Architect** means authority over design across the company: standards, the long-term target architecture, review boards. But an architect who never sees production is no use to anyone.
 
-Architect tracks fail when they cannot say no to a snowflake, or when they say no to everything. Staff tracks fail when they become a dumping ground for every cross-team bug without a manager partner to reset load.
+In an unhealthy setup, Architect becomes a role that only draws diagrams, and Staff means "senior, but we ran out of manager positions."
 
-## How to pick (or push back)
+## The four Staff archetypes
 
-If you want to stay in a product org and grow scope, Staff is the usual path. If the company truly needs a small set of people to bind domains (payments + ledger + fraud), an Architect title can match: **if** it includes veto-with-rationale and time in design reviews that ship. Ask how promotion packets look. If Architect packets are "produced a reference architecture" with no adoption, walk.
+Will Larson describes four common shapes of Staff work:
 
-Compensation bands should overlap. A title that pays less for more meetings is a trap.
+1. **Tech lead**: guides one team's technical direction.
+2. **Architect**: owns the direction of a critical area. This is a *role*, not necessarily the HR title.
+3. **Solver**: dives into one hard problem after another, such as rescuing a failing platform.
+4. **Right hand**: extends a senior leader's reach across the organization.
+
+You can be Staff as a solver who gets a team out of a burning platform. You can be an Architect as a staff-plus engineer who owns how events are named and organized across the company.
+
+Whatever the title, it should describe **how you're judged**: the results you shipped and the health of the systems you touch, not how many slides you made.
+
+**How the tracks fail:**
+
+- Architects fail when they can't say no to every special one-off request, or when they say no to everything.
+- Staff engineers fail when they become the dumping ground for every cross-team bug, with no manager partner to reset their workload.
+
+## How to choose (or push back)
+
+- **If you want to stay in a product organization and grow your scope**, Staff is the usual path.
+- **If the company really needs a few people to tie domains together**, for example payments, the ledger and fraud, an Architect title can make sense. But **only** if it comes with the power to veto, with a reason, and with time spent in design reviews for things that actually ship.
+
+Ask what promotion packets look like for each track. If Architect packets are "produced a reference architecture" and nobody adopted it, walk away.
+
+Pay bands should overlap. A title that pays less for more meetings is a trap.
 
 ## Working together
 
-Staff in a stream team + architect in an enterprise group: agree who decides at which zoom (C4 levels help). ADRs need an owner. Conflict is normal; unresolved conflict is a dual-track tax.
+When there's a Staff engineer in a product team and an Architect in a central group, agree on who decides what at which level of detail. The C4 model (which describes systems at four zoom levels, from the big picture down to code) helps here.
 
-Read StaffEng archetypes and Reilly's path book for the human skills (writing, facilitation). Then write your own one-pager: scope, not-goals, how success is measured in 12 months. If your manager cannot name the scope, the title will not save you. Tracks are an org's way of paying for leverage. Leverage without a problem is a conference bio.
+Every architecture decision record (ADR) needs an owner. Disagreement is normal. Disagreement that never gets resolved is a tax you pay for having two tracks.
+
+## Getting started
+
+Read the archetypes on StaffEng.com, and Tanya Reilly's *The Staff Engineer's Path* for the people skills: writing and running discussions. Then write your own one-page note:
+
+- your scope,
+- what's explicitly out of scope,
+- how success will be measured in 12 months.
+
+If your manager can't name your scope, the title won't save you. Career tracks are how a company pays for leverage. Leverage without a real problem to apply it to is just a conference bio.

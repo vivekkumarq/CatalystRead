@@ -12,34 +12,59 @@ tags:
   - Career Growth
 ---
 
-Ask any engineering leader to name the strongest engineers they've worked with, and an uncomfortable pattern shows up: a disproportionate number of them are also good writers. That's not a coincidence and it's not because writing ability and engineering ability share some hidden gene. It's because clear writing is downstream of clear thinking, and the act of writing something down forces exactly the kind of thinking that produces good engineering decisions.
+Ask any engineering leader to name the strongest engineers they've worked with, and a pattern shows up: a lot of them are also good writers.
+
+That isn't a coincidence, and it isn't because writing and engineering share some hidden talent. It's because clear writing comes from clear thinking. Writing something down forces exactly the kind of thinking that leads to good engineering decisions.
 
 ## Writing forces the thinking that talking lets you skip
 
-A design conversation in a meeting can survive a lot of hand-waving: someone nods along, the ambiguity never surfaces, and everyone leaves with a slightly different understanding of what was decided. A design document can't hide that ambiguity nearly as well. The moment you try to write "the service will handle retries," you're forced to specify how many, with what backoff, and what happens after they're exhausted, because a sentence that vague looks obviously incomplete on the page in a way it never did out loud. This is why engineers who write design docs before building tend to catch more design flaws before writing code. The writing is doing real design work, not just documenting a decision already made.
+A design discussion in a meeting can survive a lot of hand-waving. People nod along, the vague parts never come up, and everyone leaves with a slightly different idea of what was decided.
 
-## Writing is how influence scales past your calendar
+A design document can't hide that nearly as well. The moment you write "the service will handle retries", you have to say:
 
-A senior engineer can influence maybe a dozen people through conversation in a given week. The people in their meetings, their reviews, their hallway conversations. A well-written document read by two hundred people has done more organizational work in the same week than any number of one-on-one conversations could. This is the actual mechanism behind a lot of staff and principal-level impact: a strategy memo, a well-argued RFC, a postmortem that reframes how the org thinks about a class of failure. These are how one person's judgment reaches people who will never sit in a room with them.
+- how many retries,
+- how long to wait between them,
+- what happens when they run out.
 
-## The formats worth deliberately practicing
+A vague sentence looks obviously incomplete on the page, in a way it never did out loud. That's why engineers who write design docs before building tend to catch more design flaws before writing any code. The writing is doing real design work, not just recording a decision already made.
 
-Design docs that state the problem, the constraints, and the trade-offs between real alternatives (not just the chosen solution) are read more carefully and survive scrutiny better than ones that present a single option as inevitable. Postmortems that trace a failure to its actual systemic cause, rather than stopping at "the engineer forgot to check X," produce fixes that prevent whole classes of future incidents instead of one specific recurrence. Onboarding docs and internal explainers that anticipate the reader's confusion before it happens are some of the most quietly high-leverage writing anyone can produce, because they save an accumulating amount of other people's time for as long as they stay accurate.
+## Writing is how your influence grows beyond your calendar
 
-## Getting better at it is a tractable, ordinary skill
+In a week, a senior engineer can influence perhaps a dozen people through conversation: the people in their meetings, their reviews and their chats in the hallway. A well-written document read by two hundred people does more in the same week than any number of one-on-one conversations.
 
-Technical writing improves the same way code quality does: through feedback and revision, not talent. Ask a colleague you trust to read your next design doc specifically for where they got confused, not just whether they agree with the conclusion: confusion points are usually where the thinking, not just the prose, needs work. Read documents that worked, the ones that actually changed a decision or got widely cited afterward, and notice concretely what made them effective: how they front-loaded the problem, how they handled the counterargument to their own proposal, how they used structure to make a long document skimmable.
+This is how a lot of staff- and principal-level impact actually happens. A strategy memo, a well-argued RFC (a "request for comments" design proposal), or a postmortem that changes how the organization thinks about a kind of failure. These are how one person's judgment reaches people who will never sit in a room with them.
 
-None of this requires becoming a stylist. The bar for effective technical writing is much lower than the bar for good prose. It's precision, honest treatment of trade-offs, and respect for the reader's time. Engineers who invest in that bar consistently find their ideas travel further than their peers', which is, in most organizations, functionally indistinguishable from influence.
+## The formats worth practising
 
-## A working template that does not sound like a template
+- **Design docs.** State the problem, the constraints, and the trade-offs between real alternatives, not just the chosen solution. These get read more carefully, and hold up better under questioning, than docs that present one option as the only possible answer.
+- **Postmortems.** Trace a failure back to its real cause in the system, instead of stopping at "the engineer forgot to check X." That produces fixes that prevent a whole class of future incidents, not just a repeat of this one.
+- **Onboarding docs and internal explainers.** Answer the reader's confusion before it happens. These are some of the most quietly valuable things anyone can write, because they keep saving other people's time for as long as they stay accurate.
 
-Most design docs fail in the first screen. Lead with the decision you need, the deadline, and the one or two constraints that actually bind (latency budget, compliance, staffing). Then the problem in one paragraph a new teammate could understand. Then alternatives in a table: option, what it optimizes, what it costs, why you are not picking it. Put the chosen design after that, not before: readers who skip to the end still deserve an honest comparison.
+## Getting better is an ordinary, learnable skill
 
-Close with open questions and a rollback story. Documents that pretend every risk is already handled get shredded in review; documents that name the remaining uncertainty get better comments and faster approval.
+Technical writing improves the same way code does: through feedback and revision, not talent.
 
-## Editing like you would review a pull request
+- **Ask a trusted colleague to read your next design doc** and mark where they got confused, not just whether they agree. The confusing parts are usually where the *thinking* needs work, not just the wording.
+- **Study documents that worked**: ones that changed a decision or got widely shared. Notice what made them effective. How did they put the problem up front? How did they handle the argument against their own proposal? How did they use structure so a long document was easy to skim?
 
-First pass: delete throat-clearing ("It is important to note", "In today's world"). Second pass: every adjective that is not backed by a number or a named constraint. Third pass: read it out loud once. If you run out of breath mid-sentence, the sentence is doing two jobs.
+You don't need to become a stylist. The bar for good technical writing is much lower than for good prose: be precise, be honest about trade-offs, and respect the reader's time. Engineers who reach that bar find their ideas travel further than their peers'. In most organizations, that's hard to tell apart from influence.
 
-Ask a reviewer who was not in the design meeting to mark the first sentence that confused them. That sentence is usually where you skipped a definition or assumed shared history the rest of the org does not have. Fix that before you polish tone.
+## A simple structure for a design doc
+
+Most design docs lose the reader on the first screen. Use this order instead:
+
+1. **The decision you need, the deadline, and the one or two constraints that really matter**, such as a latency budget, compliance or staffing.
+2. **The problem**, in one paragraph a new teammate could understand.
+3. **The alternatives, in a table**: each option, what it's good at, what it costs, and why you aren't choosing it.
+4. **The chosen design.** Put it after the alternatives, not before. Readers who skip to the end still deserve an honest comparison.
+5. **Open questions and how you'd roll back.**
+
+Documents that pretend every risk is already handled get torn apart in review. Documents that name the uncertainty that's left get better comments and faster approval.
+
+## Edit it like you'd review a pull request
+
+1. **First pass:** delete the throat-clearing, like "It is important to note" or "In today's world".
+2. **Second pass:** remove every adjective that isn't backed by a number or a named constraint.
+3. **Third pass:** read it out loud once. If you run out of breath mid-sentence, that sentence is doing two jobs. Split it.
+
+Then ask a reviewer who wasn't in the design meeting to mark the first sentence that confused them. That's usually where you skipped a definition, or assumed background the rest of the organization doesn't have. Fix that before you worry about tone.

@@ -12,34 +12,80 @@ tags:
   - Software Engineering
 ---
 
-A design doc that goes through three rounds of confused comments and stalls for a month is rarely stuck because the underlying idea is bad. It's usually stuck because the document is answering questions the reader didn't ask, in an order that doesn't match how they're trying to evaluate it. Getting a doc approved quickly is largely a writing problem, not a technical one, and it responds to specific, learnable fixes.
+When a design doc goes through three rounds of confused comments and stalls for a month, the idea is rarely the problem. Usually the document answers questions the reader didn't ask, in an order that doesn't match how they're trying to judge it.
+
+Getting a doc approved quickly is mostly a writing problem, not a technical one. And it has specific, learnable fixes.
 
 ## Lead with the decision, not the journey
 
-A common structure for a first draft is chronological: here's the problem, here's what I first considered, here's why that didn't work, here's what I considered next, and eventually, several paragraphs in, here's what I'm actually proposing. This mirrors how the thinking happened, which makes it satisfying to write and frustrating to review, because the reader has to hold several rejected options in their head before finding out what they're actually being asked to approve.
+First drafts are often written in the order the thinking happened:
 
-Put the recommendation near the top, before the exploration of alternatives. State the problem in a sentence or two, state the proposed solution in a sentence or two, and only then walk through the alternatives you considered and why you didn't pick them. A reader who agrees with the recommendation on sight can skim the rest for validation instead of reading linearly to find out what you're even asking for. A reader who disagrees knows immediately what they're pushing back on, rather than discovering it on page three.
+1. Here's the problem.
+2. Here's what I tried first, and why it didn't work.
+3. Here's what I tried next...
+4. ...and finally, several paragraphs in, here's what I'm proposing.
 
-## Make the trade-offs impossible to skip past
+That's satisfying to write and frustrating to review. The reader has to hold several rejected ideas in their head before finding out what they're being asked to approve.
 
-Every real design decision involves a trade-off, and burying it inside a paragraph of prose is the single most common reason a reviewer approves a doc and then is surprised by a consequence later, not because the trade-off wasn't disclosed, but because it wasn't visible enough to register during a normal read-through. A short, explicit list of what you're giving up in exchange for what you're gaining, set apart from the surrounding prose, forces a reviewer to actually engage with it rather than skim past it as part of a longer paragraph.
+Put the recommendation near the top instead:
 
-This also protects you later. A trade-off that was clearly flagged and implicitly accepted by an approving reviewer is a very different conversation, six months on, than one that was technically mentioned in passing and gets treated as something you should have called out more clearly.
+1. State the problem in a sentence or two.
+2. State your proposed solution in a sentence or two.
+3. *Then* walk through the alternatives and why you didn't pick them.
+
+A reader who agrees straight away can skim the rest to check your reasoning. A reader who disagrees knows immediately what they're pushing back on, instead of discovering it on page three.
+
+## Make the trade-offs impossible to miss
+
+Every real design decision gives something up. The most common reason a reviewer approves a doc and is later surprised by a consequence is that the trade-off was buried in a paragraph. It was disclosed, but not visible enough to register on a normal read.
+
+Put the trade-offs in a short, separate list:
+
+- what you're giving up,
+- what you're getting in return.
+
+Setting it apart from the surrounding text forces the reviewer to actually think about it instead of skimming past.
+
+This also protects you later. Six months on, "this trade-off was clearly flagged and the reviewer approved it" is a very different conversation from "it was technically mentioned in passing."
 
 ## Answer the objection before it's raised
 
-Every experienced reviewer in a given domain has a small set of default concerns they reach for automatically. A database person asks about migration safety, a security-minded reviewer asks about auth boundaries, a cost-conscious reviewer asks about resource usage at scale. If you know your audience, you know roughly what these are, and a doc that addresses the two or three predictable objections proactively, in a short "risks and open questions" section, gets through review meaningfully faster than one that waits for the reviewer to raise them and then responds in the comments.
+Experienced reviewers each have a few concerns they raise automatically:
 
-This isn't about pre-emptively winning every argument, sometimes the honest answer is "this is a real risk and I don't have a full mitigation yet, here's my current thinking." Naming it yourself, even without a complete answer, reads as more credible than a document that's silent on a concern the reviewer was always going to have.
+- a database person asks about migration safety,
+- a security-minded reviewer asks about access boundaries,
+- a cost-conscious reviewer asks about resource use at scale.
 
-## End with an explicit ask
+If you know your audience, you know roughly what these will be. A doc that answers the two or three predictable objections up front, in a short "risks and open questions" section, gets through review much faster than one that waits for them to come up in the comments.
 
-Docs frequently trail off without stating clearly what kind of response is being requested: is this asking for a sign-off to start building, feedback on the general direction, or just visibility into a decision that's already been made. State it directly: "I'm looking for approval to start implementation" reads completely differently to a reviewer than "I'd like feedback on the approach before I go further," and a doc that doesn't specify which one it wants tends to get the vaguer, slower version of both.
+This isn't about winning every argument in advance. Sometimes the honest answer is: "This is a real risk, I don't have a full fix yet, and here's my current thinking." Naming it yourself, even without a full answer, is more credible than staying silent about something the reviewer was always going to ask.
 
-## A worked failure mode
+## End with a clear ask
 
-A design doc opens with history and tools, and hides the decision on page six. Reviewers argue about the diagram tool. The actual open question, single writer vs multi-region, is never posed as a choice with consequences. A later "approved" doc is reread during an incident and does not match production because the dissenting comment was "resolved" without a change. The failure is a memo that does not force a decision. Start with context, the decision, alternatives, risks, and how you will roll back. Put names on who can say yes. Update the doc when the decision changes.
+Many docs trail off without saying what kind of response they want. Is it:
 
-## When this is the wrong tool
+- approval to start building,
+- feedback on the general direction, or
+- just letting people know about a decision that's already made?
 
-A long RFC is the wrong tool for a reversible, one-file change; a ticket is enough. Docs will not get approval if the political decision is already made in a hallway: name that and stop writing fiction. Do not design-doc a vendor choice you are not allowed to reverse. Use a design doc when the cost of being wrong exceeds the cost of writing, and when multiple groups must live with the result.
+Say it directly. "I'm looking for approval to start implementation" reads completely differently from "I'd like feedback on the approach before I go further." A doc that doesn't say which one it wants usually gets a vaguer, slower version of both.
+
+## A real way this goes wrong
+
+A design doc opens with history and tooling, and hides the actual decision on page six. Reviewers argue about the diagramming tool. The real open question, whether to have a single writer or write in multiple regions, is never presented as a choice with consequences.
+
+Later, during an incident, someone rereads the "approved" doc, and it doesn't match production. A dissenting comment was marked "resolved" without anything actually changing.
+
+The mistake is a document that never forces a decision. Instead:
+
+1. Start with the context, the decision, the alternatives, the risks and how you'd roll back.
+2. Name the people who can say yes.
+3. Update the doc whenever the decision changes.
+
+## When a design doc is the wrong tool
+
+- For a small change to one file that's easy to undo, a ticket is enough.
+- If the decision was already made politically in a hallway, a doc won't change it. Say so, and stop writing fiction.
+- Don't write a design doc for a vendor choice you aren't allowed to reverse.
+
+Write a design doc when being wrong would cost more than writing it, and when several groups will have to live with the result.

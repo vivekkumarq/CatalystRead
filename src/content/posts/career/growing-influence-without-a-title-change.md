@@ -12,65 +12,74 @@ tags:
   - Professional Growth
 ---
 
-Titles lag reality, and sometimes they never arrive. Influence is still visible: your design becomes the default, your checklist shows up in another org's wiki, people ping you before they ping your manager. That is not mystique. It is a set of habits that compound.
+Job titles lag behind reality, and sometimes they never catch up. But influence is still easy to see. Your design becomes the default. Your checklist turns up on another team's wiki. People message you before they message your manager. None of that is magic. It comes from a handful of habits that build on each other.
 
-## Pick work that other teams already feel
+## Work on problems other teams already feel
 
-Reducing p99 on an internal API used by eight squads beats rewriting a tool only your team loves. The test: if you disappeared for a month, would someone outside your standup notice the problem you were attacking? If not, it can still be good work; it will not grow influence.
+Cutting the slowest response times on an internal API that eight teams use beats rewriting a tool only your team loves.
 
-Write down the user of the work. "Platform team" is not a user. "Checkout on-call during peak" is.
+A simple test: if you vanished for a month, would anyone outside your own stand-up notice the problem you were working on? If not, it may still be good work, but it won't grow your influence.
 
-## Leave an artifact, not a meeting
+Write down who the work is for. "The platform team" isn't a real user. "The checkout on-call engineer during peak hours" is.
 
-Meetings evaporate. A one-page diagnosis, a runbook, a reference implementation, a decision record. Those get copied. Spend the last 20% of a project on making the artifact usable without you in the room: glossary, failure modes, how to extend it, how to tell it is broken.
+## Leave something written, not just a meeting
 
-Review other teams' designs when asked, and be specific. "Looks good" does not travel. "This retry will double traffic to billing on a 502; here is the budget" does.
+Meetings are forgotten. Documents get copied. A one-page diagnosis, a runbook, a reference implementation or a decision record will keep working after you leave the room.
 
-## Influence is not calendar density
+Spend the last 20% of a project making that document usable without you: a glossary, the ways things fail, how to extend it, and how to tell when it's broken.
 
-Being invited everywhere can be a trap: you become a bottleneck and you stop doing the deep work that made the invites happen. A staff-shaped pattern is **office hours plus documents**, not a 35-hour meeting week. Decline with a pointer: "I wrote this up here; ping me if the constraint is different."
+When other teams ask you to review their designs, be specific. "Looks good" goes nowhere. "This retry will double traffic to billing on a 502; here's a retry budget" gets remembered.
 
-Credit other people in public. Influence that looks like credit-stealing dies the first time a director asks around. Influence that looks like "they make the people around them better" gets staffed.
+## Influence isn't a full calendar
+
+Being invited to everything can be a trap. You become a bottleneck, and you stop doing the deep work that got you invited in the first place.
+
+A better pattern is **office hours plus documents**, not a 35-hour meeting week. Decline with a pointer: "I wrote this up here. Ping me if your situation is different."
+
+Give other people credit in public. Influence that looks like taking credit dies the first time a director asks around. Influence that looks like "they make the people around them better" gets rewarded.
 
 ## Talk to your manager like an investor
 
-Once a quarter, state the bet: "I am spending 30% of time on the payment retry story because three teams page on it." Ask what would make that the wrong bet. If they wanted a different bet, it is better to know before promotion packet season.
+Once a quarter, tell your manager your bet: "I'm spending 30% of my time on payment retries because three teams get paged for it." Then ask what would make that the wrong bet. If they wanted you betting on something else, it's better to find out now than at promotion time.
 
-You do not need permission to write the document. You might need permission to change another team's SLO. Start with the document anyway; many SLO conversations are stuck on missing shared facts.
+You don't need permission to write a document. You might need permission to change another team's service level objective (SLO). Write the document anyway. Many SLO discussions are stuck only because people don't share the same facts.
 
-Titles are a lagging indicator. The leading indicator is whether your writing and your reviews change what ships when you are not in the stand-up.
+Titles are a lagging sign. The leading sign is whether your writing and reviews change what gets shipped when you aren't in the room.
 
-## A worked week
+## An example week
 
-Monday: write a one-page note on why checkout p99 is the payment-retry storm, with one graph and a proposed budget (max 2 retries, idempotency key). Tuesday: review two designs from other teams and leave the retry budget as a concrete comment. Wednesday: office hours, 45 minutes, agenda in the calendar description. Thursday: pair with the owning team on the flag, not on rewriting their service. Friday: send the manager the bet in four sentences, including what you will stop doing.
+- **Monday:** write a one-page note showing that slow checkout is caused by a storm of payment retries. Include one graph and a proposed budget: at most 2 retries, with an idempotency key so a retried payment can't be charged twice.
+- **Tuesday:** review two designs from other teams and leave the retry budget as a concrete comment.
+- **Wednesday:** hold 45 minutes of office hours, with the agenda in the calendar invite.
+- **Thursday:** pair with the owning team on the feature flag. Don't rewrite their service.
+- **Friday:** send your manager the bet in four sentences, including what you'll stop doing.
 
-The artifact is the note plus a tiny reference implementation of the key header, not a slide deck. If nobody cites the note in two weeks, the problem was not “lack of title”; the note was not useful or not findable. Put it where on-call already looks.
+What you leave behind is the note plus a tiny reference implementation of the key header, not a slide deck. If nobody refers to the note in two weeks, the problem wasn't your title. The note either wasn't useful or wasn't easy to find. Put it where on-call engineers already look.
 
-## Failure modes
+## Common mistakes
 
-**Shadow management.** You become the person who must bless every change. Influence that requires your calendar does not scale and eventually gets you labeled as a blocker.
+- **Shadow management.** You become the person who must approve every change. Influence that depends on your calendar can't grow, and eventually you get labelled a blocker.
+- **Drive-by architecture.** Commenting on every design proposal without owning any result. People stop asking you. Commenting on everything just "to be visible" makes authors work around you.
+- **Acting without consent.** Quietly rewriting another team's service over a weekend. It may work, but the team stops trusting surprise changes.
+- **Chasing visibility over users.** Giving internal talks about process while the pager keeps going off. Directors notice both, and only one earns support.
+- **Skipping your manager.** Cross-team work that surprises your skip-level manager creates political debt. The document can start without permission. Changing another team's SLO can't.
 
-**Drive-by architecture.** Comments on every RFC without owning an outcome. People stop asking.
-
-**Optimizing for visibility over users.** Internal talks about process while the pager still fires. Directors notice both; only one is influence they will staff.
-
-**Skipping the manager.** Cross-org work that surprises your skip-level creates political debt. The document can start without permission; the SLO change cannot.
+The fix for all of these is the same: pick a painful shared problem (deploys, on-call, a flaky test suite), make it reliably better, write down the new default, and hand the keys to the team that owns it. You've earned influence when people ask you to take a look, not when you announce yourself.
 
 ## When not to push for influence
 
-When you are still ramping and do not yet know which problems are real. When the team is in a Sev-1. When “influence” would mean overriding a team that has a written decision you simply dislike: write a dissent, do not campaign in Slack. When the work only massages your promotion packet and does not change user or operator outcomes.
+- When you're still new and don't yet know which problems are real.
+- When the team is in the middle of a major incident.
+- When "influence" would mean overriding a team's written decision you just don't like. Write a dissent instead of campaigning in Slack.
+- When the work only polishes your promotion packet and doesn't change anything for users or operators.
+- When you're being paid below your level and need the title for the pay band. Then negotiate, or leave with a clear case. Informal influence won't fix pay.
+- When you're only using it to avoid management in a company where the only real power is a reporting line.
 
-## Review checklist
+Use informal influence to change technical defaults. Use the promotion process for pay.
 
-- The user of the work is a named on-call or customer, not “the org.”
-- There is an artifact that works without you in the meeting.
-- Calendar time is bounded; declines point at documents.
-- The manager can repeat the bet in one sentence.
+## Checklist
 
-## A worked failure mode
-
-An engineer starts commenting on every RFC to "be visible." Authors route around them. Another silently rewrites a team's service over a weekend; it works, and the team stops trusting unannounced changes. Influence dies both ways: noise without ownership, and ownership without consent. The failure is optimizing for presence instead of being useful on a constraint the org already feels. Pick a painful interface (deploy, on-call, a flaky test suite), make it reliably better, write down the new default, and leave the keys with the team. Influence is earned when people ask you to look, not when you announce a personal brand.
-
-## When this is the wrong tool
-
-Shadow leadership is the wrong strategy if you are being underleveled and need a title for pay bands you cannot otherwise reach; negotiate or leave with a clear-eyed packet. Do not grow influence by collecting approval on work you do not intend to support in production. It is the wrong tool for avoiding management if the only power in the org is a reporting line. Use informal influence to move technical defaults; use the promotion process for compensation.
+- The work is for a named group, like an on-call rotation or a customer, not "the org".
+- There's a document that works without you in the meeting.
+- Your meeting time has a limit, and when you decline, you point to a document.
+- Your manager can repeat your bet in one sentence.

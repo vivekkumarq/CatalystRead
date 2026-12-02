@@ -12,30 +12,62 @@ tags:
   - Performance Review
 ---
 
-Most promotion cases fail for the same reason: they describe the candidate rather than demonstrate them. "I'm ready for the next level" and "I consistently show strong technical judgment" are claims, and claims from an interested party carry very little weight with a committee that's never worked with you directly. What actually moves a promotion decision is evidence specific enough that someone with zero context could read it and reach the same conclusion independently.
+Most promotion cases fail for the same reason: they describe the person instead of showing what the person did. "I'm ready for the next level" and "I consistently show strong technical judgment" are claims. Claims from the person who wants the promotion don't carry much weight with a committee that has never worked with you.
 
-## Start collecting evidence before you need it
+What actually moves the decision is evidence specific enough that a stranger could read it and reach the same conclusion on their own.
 
-The biggest mistake is starting to assemble a promotion case the month before the cycle closes, trying to reconstruct six months of impact from memory. By then the details are gone. The exact metric improvement, the name of the person who said your design doc changed their approach, the specific decision you made under pressure that avoided an outage. Keep a running document, updated in the moment, not reconstructed later. When you ship something meaningful, resolve a hard incident, or get unsolicited praise from a peer, write it down immediately with enough detail that it's still legible in eight months.
+## Start collecting before you need it
 
-## Evidence beats adjectives
+The biggest mistake is building the case a month before the deadline, trying to remember six months of work. By then the details are gone: the exact metric that improved, the name of the person who said your design doc changed their thinking, the decision you made under pressure that prevented an outage.
 
-Every level's rubric uses words like "significant," "consistently," and "independently," and the temptation is to just restate those words back at the committee. That doesn't work because the committee's job is to judge whether the words apply: repeating them back is circular. Replace every adjective with a fact that implies it. Instead of "led a complex cross-team project," write "coordinated the migration across three teams, wrote the technical plan that became the reference doc for two other org migrations, and delivered it two weeks ahead of the original estimate." The second version doesn't need to claim leadership; the facts make the claim for you.
+Keep a running document instead, and update it as things happen. Whenever you:
 
-Quantify where you honestly can, but don't force numbers onto things that don't have them. A fabricated or stretched metric is worse than no metric, because a sharp committee member will notice the stretch and it undermines the rest of the packet. Qualitative evidence is fine when it's specific: a direct quote from a peer's feedback, a concrete description of a decision and its consequence, a before-and-after description of a process you changed.
+- ship something meaningful,
+- handle a hard incident, or
+- get unprompted praise from a colleague,
 
-## Third-party corroboration matters more than self-report
+write it down straight away, with enough detail that it still makes sense eight months later.
 
-A committee weighs a peer's unprompted praise far more heavily than your own description of the same event, because self-assessment has an obvious incentive problem and peer feedback doesn't. Actively collect this: ask people you've worked closely with for specific, written feedback while the work is still fresh in their memory, not vague endorsements after the fact. A manager or skip-level who can speak to your impact from their own vantage point, with specifics, is worth more in a packet than three more bullet points you wrote yourself.
+## Facts beat adjectives
 
-## Calibrate scope against the actual bar
+Every level's rubric uses words like "significant", "consistently" and "independently". It's tempting to repeat those words back to the committee. That doesn't work. The committee's job is to decide whether the words apply to you, so repeating them proves nothing.
 
-Before writing anything, get an honest read on what the target level actually requires at your company. The written rubric is a starting point, but the real bar is often set by recent examples of people who were and weren't promoted. Ask your manager directly what's missing, not just what's present. A packet stuffed with evidence for the level you're already at, no matter how well-written, doesn't make a case for the next one; it just proves you're solid where you are. The strongest cases show a small number of examples that clearly demonstrate next-level scope, judgment, or impact, rather than a long list that mostly demonstrates competence at the current level with more items.
+Swap every adjective for a fact that shows it.
 
-## A worked failure mode
+- **Weak:** "Led a complex cross-team project."
+- **Strong:** "Coordinated the migration across three teams, wrote the technical plan that two other org migrations later used as their reference, and delivered two weeks ahead of the original estimate."
 
-An engineer writes a promotion doc that lists every ticket and a vague "I improved reliability." The committee asks what broke, what changed, and who else could claim the same incidents. The packet has no before/after graphs, no named partners, and no unsuccessful bets. A peer who shipped a smaller, measured migration with quotes from partner teams gets the yes. The failure is a narrative without artifacts. Keep a running log: metrics, design docs, incident roles, mentee outcomes, and decisions you owned. Tie each claim to a link. Ask your manager quarterly whether the evidence matches the next level's rubric, not the week before the packet is due.
+The second version never says "leadership". It doesn't need to. The facts say it for you.
 
-## When this is the wrong tool
+Use numbers where you honestly can, but don't force them onto things that don't have any. A made-up or stretched number is worse than none. A sharp committee member will notice, and it casts doubt on everything else in your packet. Evidence without numbers is fine if it's specific: a direct quote from a colleague, a clear account of a decision and what came of it, a before-and-after description of a process you changed.
 
-A promotion packet is the wrong tool to fix a broken leveling system or a manager who will not sponsor you; that is a different conversation (and sometimes a different job). Do not spend a quarter polishing slides instead of doing the work the rubric asks for. Evidence files are the wrong place for grievances. If the org promotes on tenure and relationships only, a perfect packet still may not move the needle: decide with eyes open. Use evidence when the process claims to be evidence-based and you can map work to the published bar.
+## Other people's words count more than yours
+
+A committee trusts a colleague's unprompted praise far more than your own account of the same event. You obviously have a reason to talk yourself up. They don't.
+
+So collect it on purpose. Ask the people you worked closely with for specific written feedback while the work is still fresh, not vague endorsements months later. A manager or skip-level manager who can speak about your impact from what they saw, with details, is worth more than three more bullet points you wrote yourself.
+
+## Aim at the real bar
+
+Before writing anything, get an honest picture of what the next level really requires at your company. The written rubric is a starting point. The real bar is often set by recent examples of who did and didn't get promoted.
+
+Ask your manager directly what's *missing*, not just what's there. A packet full of evidence for the level you're already at, however well written, doesn't make the case for the next one. It just proves you're solid where you are.
+
+The strongest cases show a few examples that clearly demonstrate next-level scope, judgment or impact. A long list that mostly shows competence at your current level doesn't.
+
+## A real way this goes wrong
+
+An engineer writes a promotion doc that lists every ticket they closed, plus a vague "I improved reliability". The committee asks: What broke? What changed? Who else could claim the same incidents? The packet has no before-and-after graphs, no named partners, and no bets that didn't work out.
+
+Meanwhile, a colleague who shipped a smaller migration, with measured results and quotes from partner teams, gets the yes.
+
+The mistake was a story with no evidence behind it. Instead, keep a running log of metrics, design docs, your role in incidents, how the people you mentored did, and decisions you owned. Link each claim to something real. Ask your manager every quarter whether your evidence matches the next level's rubric, not the week before the packet is due.
+
+## When a packet won't help
+
+- A promotion packet can't fix a broken levelling system, or a manager who won't support you. That's a different conversation, and sometimes a different job.
+- Don't spend a quarter polishing slides instead of doing the work the rubric asks for.
+- An evidence file is not the place for complaints.
+- If your company really promotes on tenure and relationships, even a perfect packet may not change anything. Go in with your eyes open.
+
+Use evidence when the process says it is evidence-based, and you can match your work to the published bar.

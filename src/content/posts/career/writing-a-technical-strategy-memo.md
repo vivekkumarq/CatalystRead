@@ -18,15 +18,23 @@ sources:
     url: "https://www.allthingsdistributed.com/"
 ---
 
-A technical strategy memo is a **document with a recommendation**, not a brainstorm. It states the problem in operational terms, the constraints (compliance, budget, talent), the **options** you considered, the **decision**, and the **risks** plus leading indicators. People can comment on a paragraph. They cannot comment on a slide that says "synergy" over a hexagon.
+A technical strategy memo is a **document that makes a recommendation**. It isn't a brainstorm. It covers:
 
-## A shape that works
+- the problem, described in terms of how things actually run,
+- the constraints, such as compliance, budget and available people,
+- the **options** you considered,
+- the **decision**,
+- the **risks**, and the early signs that would warn you it's going wrong.
 
-1. **Context** (one page): what is true, metrics, who hurts.  
-2. **Thesis** (a few sentences): we will do X in 12 months because Y.  
-3. **Options** (including "do nothing"): costs, time-to-value, what we give up.  
-4. **Plan**: milestones, owners, explicit non-goals.  
-5. **Risks and checks**: what would falsify this in six months.
+People can comment on a paragraph. They can't comment on a slide that says "synergy" over a hexagon.
+
+## A structure that works
+
+1. **Context** (one page): what's true today, the key numbers, and who is hurting.
+2. **Thesis** (a few sentences): "We will do X in the next 12 months because of Y."
+3. **Options**, including "do nothing": what each costs, how soon it pays off, and what we give up.
+4. **Plan**: milestones, owners, and what's explicitly *not* part of this.
+5. **Risks and checks**: what result in six months would prove this wrong.
 
 ```text
 Decision: retire Datacenter ZooKeeper to etcd-on-EKS by Q3
@@ -34,16 +42,26 @@ Non-goal: rewrite Kafka
 Falsify if: p99 metadata exceeds 50ms after canary
 ```
 
-Link to ADRs for local decisions. The memo is the **portfolio**. Keep it under ~six pages; appendix for tables. Amazon's six-pager culture is a useful extreme: narrative first, slides later if at all.
+That small block does a lot. It states the decision, rules out a tempting side project, and names a measurable result that would tell you to stop.
+
+Link to architecture decision records (ADRs) for the smaller, local decisions. The memo is the overall picture. Keep it under about six pages, and put big tables in an appendix. Amazon's "six-pager" habit is a useful extreme to learn from: write the story first, and make slides later, if at all.
 
 ## Tone
 
-Skip empty jargon. Name teams and systems. Steelman the strongest objection (usually cost or risk to the current quarter). If you cannot steelman, you have not talked to the people who will kill this in a meeting.
+- Skip empty jargon. Name the actual teams and systems.
+- Make the strongest possible case for the main objection, usually cost or risk to this quarter's goals, and answer it.
+- If you can't state the objection well, you haven't talked to the people who will shoot this down in a meeting.
 
-A memo without an owner is a blog post. A memo without a date to revisit is dogma.
+A memo with no owner is just a blog post. A memo with no date to revisit it becomes dogma.
 
-## Circulation
+## Sharing it
 
-Send to the smallest group that can say yes, then widen. Collect comments in the doc. If a VP only reads the thesis and the cost table, put those first.
+1. Send it first to the smallest group that can say yes, then widen the circle.
+2. Collect comments in the document itself, not in side chats.
+3. If a VP will only read the thesis and the cost table, put those first.
 
-Read how your org actually decides (some want a deck; still write the memo first and paste). Then pick a live fork in the road and write two pages this week. Strategy that exists only in your head is a 1:1. Strategy that can be forwarded is leverage. The quality bar is: a smart skeptic can disagree **specifically**.
+## Getting started
+
+Find out how your organization actually makes decisions. Some want a slide deck. Even then, write the memo first and turn it into slides afterwards.
+
+Then pick a real fork in the road your team is facing, and write two pages this week. Strategy that lives only in your head is just a one-on-one conversation. Strategy that can be forwarded is leverage. The quality bar: a smart sceptic should be able to disagree with it **specifically**.
