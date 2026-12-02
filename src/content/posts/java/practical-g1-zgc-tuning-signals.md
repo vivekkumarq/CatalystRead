@@ -12,9 +12,11 @@ tags:
   - Performance
 ---
 
-The most common GC tuning mistake isn't picking the wrong collector. It's tuning before measuring. Flags copied from a conference talk about a service with a completely different allocation profile than yours will do nothing, or make things worse. Before touching a single `-XX` flag, you need to know what your application's actual allocation and pause behavior looks like, and both G1 and ZGC give you that data if you know where to look.
+The most common GC tuning mistake isn't picking the wrong collector; it's tuning before measuring. Flags copied from a conference talk about a service with a completely different allocation pattern will do nothing, or make things worse.
 
-## Start With GC Logging, Not Flags
+Before you touch a single `-XX` flag, find out what your app's real allocation and pause behaviour looks like. Both G1 and ZGC give you that data, if you know where to look.
+
+## Start with GC logging, not flags
 
 Every tuning session should start the same way:
 
@@ -22,15 +24,17 @@ Every tuning session should start the same way:
 -Xlog:gc*:file=gc.log:time,uptime,level,tags
 ```
 
-This gives you pause durations, cause, and heap occupancy before and after every collection. Before forming an opinion about what's wrong, read a few hundred lines of this log. Two numbers matter more than anything else at first: **pause frequency** and **pause duration**. A service doing sixty young-gen pauses a minute at 5ms each is fine. A service doing four pauses a minute at 400ms each has a real latency problem, even though the total GC time might be similar.
+This logs every collection, with its pause length, its cause, and heap usage before and after. Read a few hundred lines of it before forming an opinion.
 
-## G1: Reading Allocation Pressure
+Two numbers matter most at first: **how often** it pauses, and **how long** each pause lasts. Sixty young-generation pauses a minute at 5 ms each is fine. Four pauses a minute at 400 ms each is a real latency problem, even if the total GC time is similar.
 
-G1 is region-based and aims for a configurable pause target (`-XX:MaxGCPauseMillis`, default 200ms) rather than a fixed heap layout. When G1 pauses grow long or frequent, the log almost always points to one of these:
+## G1: reading allocation pressure
 
-- **High allocation rate.** Look at "Eden regions" size and how fast young collections recur. If young GCs fire every second under normal load, your allocation rate is the bottleneck, not the collector. This is an application problem (excessive object churn), not a JVM flag problem.
-- **Humongous allocations.** G1 treats any object larger than half a region size as "humongous" and allocates it directly in the old generation, bypassing the young generation entirely. Large byte arrays or oversized collections show up here. `-Xlog:gc+humongous=debug` will confirm it. The fix is usually application-side: stop allocating huge arrays, or increase `-XX:G1HeapRegionSize` so fewer objects cross the humongous threshold.
-- **Mixed GC not keeping up.** If old-gen occupancy climbs steadily across mixed collections, G1 isn't reclaiming old regions fast enough relative to promotion rate, often a sign of a genuine memory leak rather than a tuning problem.
+G1 splits the heap into regions, and aims for a configurable pause target (`-XX:MaxGCPauseMillis`, 200 ms by default) rather than a fixed heap layout. When G1's pauses get long or frequent, the log almost always points to one of these:
+
+- **A high allocation rate.** Look at the Eden region size, and how quickly young collections repeat. If they fire every second under normal load, your allocation rate is the bottleneck, not the collector. That's an application problem (too much object churn), not a JVM flag problem.
+- **Humongous allocations.** G1 treats any object bigger than half a region as **humongous**, and puts it straight into the old generation, skipping the young generation. Large byte arrays and oversized collections show up here; `-Xlog:gc+humongous=debug` will confirm it. The fix is usually in the app: stop allocating huge arrays, or raise `-XX:G1HeapRegionSize` so fewer objects cross the threshold.
+- **Mixed collections falling behind.** If old-generation usage climbs steadily across mixed collections, G1 isn't reclaiming old regions as fast as objects are being promoted. That's often a real memory leak rather than a tuning problem.
 
 ```
 -XX:+UseG1GC
@@ -38,11 +42,11 @@ G1 is region-based and aims for a configurable pause target (`-XX:MaxGCPauseMill
 -XX:InitiatingHeapOccupancyPercent=35
 ```
 
-Lowering `InitiatingHeapOccupancyPercent` starts concurrent marking earlier, which helps when mixed collections are consistently behind.
+Lowering `InitiatingHeapOccupancyPercent` starts concurrent marking earlier, which helps when mixed collections keep falling behind.
 
-## ZGC: When Pause Time Is the Whole Point
+## ZGC: when pause time is the whole point
 
-ZGC targets sub-millisecond pauses regardless of heap size, by doing almost all of its work concurrently with application threads. If you're reaching for ZGC, it's almost always because G1's pause times, even tuned, aren't good enough for a latency-sensitive service with a large heap.
+ZGC aims for pauses under a millisecond, whatever the heap size, by doing almost all its work at the same time as your application threads. If you're reaching for ZGC, it's almost always because even a tuned G1 can't keep pauses low enough for a latency-sensitive service with a large heap.
 
 | Signal | G1 | ZGC |
 | --- | --- | --- |
@@ -51,7 +55,9 @@ ZGC targets sub-millisecond pauses regardless of heap size, by doing almost all 
 | CPU overhead | Lower | Higher (more concurrent work) |
 | Tuning surface | Large, many flags | Small, mostly self-tuning |
 
-ZGC's main tuning lever isn't a pause-time flag. It's making sure it has enough concurrent GC threads (`-XX:ConcGCThreads`) to keep up with your allocation rate, and enough heap headroom. If ZGC logs show "Allocation Stall" events, the collector is falling behind the application's allocation rate; the fix is more heap or fewer allocations, not a magic flag.
+ZGC's main tuning lever isn't a pause-time flag. It's making sure there are enough concurrent GC threads (`-XX:ConcGCThreads`) to keep up with your allocation rate, and enough spare heap.
+
+If ZGC's logs show **Allocation Stall** events, the collector is falling behind your app's allocation rate. The fix is more heap or fewer allocations, not a magic flag.
 
 ```
 -XX:+UseZGC
@@ -59,18 +65,18 @@ ZGC's main tuning lever isn't a pause-time flag. It's making sure it has enough 
 -Xmx8g
 ```
 
-`ZGenerational` (default from JDK 21 onward, standardized further in later releases) adds a young generation to ZGC, closing much of the throughput gap it used to have against G1.
+`ZGenerational` adds a young generation to ZGC. It's the default from JDK 21 onwards, and later releases settled it further. It closes much of the throughput gap ZGC used to have against G1.
 
-## The Rule That Actually Matters
+## The rule that actually matters
 
-Change one flag at a time, under realistic load, and compare GC logs before and after. Any tuning advice, including everything above, is a starting hypothesis, not a guarantee. The collector that's right for a batch ETL job is often wrong for a request-serving API, even on identical hardware.
+Change one flag at a time, under realistic load, and compare the GC logs before and after. All tuning advice, including everything above, is a starting hypothesis, not a guarantee. The right collector for a batch ETL job is often wrong for a request-serving API, even on identical hardware.
 
-## A worked failure mode
+## A real way this goes wrong
 
-Heap is grown to 64GB to hide a leak; G1 pause goals are set to 1ms; CPU burns on concurrent marking while allocation rate is the real issue. ZGC is enabled on a tiny heap where the extra machinery does not pay. Flags are copied from a 2018 blog. The failure is tuning without allocation rate, live set, and pause histograms. Fix leaks and object churn first; then pick a collector that matches pause vs throughput needs.
+A team grows the heap to 64 GB to hide a leak, sets G1's pause goal to 1 ms, and burns CPU on concurrent marking, when the real issue is the allocation rate. Elsewhere, ZGC is switched on for a tiny heap, where its extra machinery doesn't pay off. The flags were copied from a 2018 blog post.
+
+The mistake is tuning without knowing the allocation rate, the live data size, and the pause distribution. Fix leaks and object churn first. Then choose the collector that matches your pause-versus-throughput needs.
 
 ## When this is the wrong tool
 
-GC flag soup is the wrong tool for a memory leak. Do not switch collectors weekly. Default G1 is fine for many services. Tune when you have GC logs and a stated pause SLO.
-
-A second, quieter failure is operational: the idea is copied from a talk into a path that has no rollback, no owner, and no metric that would show the invariant breaking. For "Practical Tuning Signals for G1 and ZGC", that usually means a Friday deploy with production as the first realistic test. Write down the user-visible symptom, the invariant, and the revert before you scale the pattern. If revert is a data rewrite, you do not have a revert. You have a project. Practice the failure in staging with production-sized data at least once, or you will practice it on customers.
+A pile of GC flags won't fix a memory leak. Don't switch collectors every week. Default G1 is fine for many services. Tune when you have GC logs and a written pause target.

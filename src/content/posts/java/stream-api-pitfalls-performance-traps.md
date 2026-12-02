@@ -12,11 +12,13 @@ tags:
   - Collections
 ---
 
-Streams make code read closer to the problem statement, which is exactly why they're dangerous. A chain of `.filter().map().collect()` looks declarative and cheap, but every stage is still real work, and some common patterns generate far more of it than the equivalent loop ever would. None of these issues are exotic; they're the kind of thing that survives code review because the stream reads clean, then shows up in a profiler six months later.
+Streams make code read close to the problem statement, and that's exactly why they're dangerous. A chain of `.filter().map().collect()` looks declarative and cheap, but every stage is still real work. Some common patterns create far more work than the equivalent loop ever would.
 
-## Boxing Is Not Free
+None of these issues is exotic. They're the kind of thing that passes code review because the stream reads cleanly, then shows up in a profiler six months later.
 
-`Stream<Integer>` boxes every element. In a hot path over primitives, that means an object allocation and a pointer dereference for every value, plus GC pressure proportional to stream size.
+## Boxing isn't free
+
+A `Stream<Integer>` **boxes** every element: each number is wrapped in an `Integer` object. On a hot path over numbers, that means an allocation and a pointer lookup for every value, plus garbage collection work in proportion to the stream's size.
 
 ```java
 // Boxes every element, allocates an Integer per item
@@ -30,11 +32,11 @@ int total = orders.stream()
     .sum();
 ```
 
-`IntStream`, `LongStream`, and `DoubleStream` exist specifically to avoid this. If a stream pipeline is doing numeric aggregation and profiling shows allocation pressure, this is the first thing to check.
+`IntStream`, `LongStream` and `DoubleStream` exist precisely to avoid this. If a numeric pipeline shows allocation pressure in a profile, check this first.
 
-## Collectors.toList() vs. a Pre-Sized Collection
+## Collectors.toList() versus a pre-sized list
 
-`Collectors.toList()` builds its result with an internal `ArrayList` that grows and copies as it fills, exactly like calling `new ArrayList<>()` with no capacity hint. For a stream whose size you already know, that's wasted copying:
+`Collectors.toList()` builds its result in an internal `ArrayList` that grows and copies itself as it fills, just like `new ArrayList<>()` with no capacity hint. If you already know the size, that copying is wasted:
 
 ```java
 // Unknown size to the collector — may resize several times
@@ -47,11 +49,11 @@ for (Order order : orders) {
 }
 ```
 
-In practice this rarely matters for small collections, but for pipelines processing tens of thousands of elements in a loop that runs per request, the resize-and-copy overhead adds up. Measure before rewriting. This is a targeted fix, not a blanket rule against `toList()`.
+For small collections this rarely matters. But for pipelines handling tens of thousands of elements, in code that runs on every request, the resizing and copying adds up. Measure before rewriting; this is a targeted fix, not a blanket rule against `toList()`.
 
-## Nested Streams Over Large Collections
+## Nested streams over large collections
 
-A `flatMap` or nested `.stream()` call inside another stream's lambda quietly turns an O(n) operation into O(n × m):
+A `flatMap`, or a nested `.stream()` inside another stream's lambda, can quietly turn an O(n) operation into O(n × m):
 
 ```java
 // For every order, streams every line item — fine at small scale,
@@ -63,31 +65,35 @@ List<String> skus = orders.stream()
     .toList();
 ```
 
-This isn't wrong — `flatMap` is the right tool for flattening, but `distinct()` on a large flattened stream needs a `HashSet` internally to track what it's seen, and that cost is easy to forget about when you're chaining five operations that each look free.
+This isn't wrong; `flatMap` is the right tool for flattening. But `distinct()` on a large flattened stream needs an internal `HashSet` to remember what it's already seen. That cost is easy to forget when you're chaining five operations that each look free.
 
-## Parallel Streams: Not a Free Speedup
+## Parallel streams aren't a free speed-up
 
-`.parallel()` looks like a one-word performance switch. It's actually a decision to hand your workload to the common `ForkJoinPool`, shared by the entire JVM, including any other parallel streams or `CompletableFuture` callbacks running at the same time.
+`.parallel()` looks like a one-word performance switch. It's actually a decision to hand your work to the common `ForkJoinPool`, which is **shared by the entire JVM**, including every other parallel stream and `CompletableFuture` callback running at the same time.
 
 | Situation | parallel() likely helps | parallel() likely hurts |
 | --- | --- | --- |
-| Large collection, CPU-heavy per-element work | Yes | — |
-| Small collection (a few hundred elements or fewer) | — | Yes, overhead dominates |
-| I/O-bound work per element | — | Yes, threads block the shared pool |
-| Called from within a web request handler | — | Yes, competes with other requests' streams |
+| Large collection, CPU-heavy per-element work | Yes | No |
+| Small collection (a few hundred elements or fewer) | No | Yes, overhead dominates |
+| I/O-bound work per element | No | Yes, threads block the shared pool |
+| Called from within a web request handler | No | Yes, competes with other requests' streams |
 
-For most application code (request handlers processing collections in the hundreds or low thousands) sequential streams are faster in practice because the fork/join overhead and shared-pool contention outweigh any parallel gain. Reach for `.parallel()` only after profiling shows CPU-bound, large-scale work, and even then, consider a dedicated executor instead of the shared pool.
+For most application code, like request handlers processing a few hundred or a few thousand items, sequential streams are actually faster. The cost of splitting and joining the work, plus contention on the shared pool, outweighs any parallel gain.
 
-## The General Rule
+Only reach for `.parallel()` after profiling shows large-scale, CPU-bound work. Even then, consider a dedicated executor instead of the shared pool.
 
-Streams optimize for readability, not throughput. That's a fine trade for the majority of code, but in a loop that runs millions of times, drop back to an indexed `for` loop or a primitive stream and measure. Readability that costs 20% throughput in a background batch job is a good trade; the same cost in your hottest request path usually isn't.
+## The general rule
 
-## A worked failure mode
+Streams optimise for readability, not throughput. That's a fine trade for most code. But in a loop that runs millions of times, drop back to an indexed `for` loop or a primitive stream, and measure.
 
-`stream().sorted().filter()` sorts the world then filters. `peek` is used for business logic and skipped on short-circuit. A parallel stream on a tiny list hits the common pool and stalls other work. Boxing in `mapToInt` missed. The failure is streams as a style, not as a pipeline you would write as a loop. Order operations, avoid parallel by default, and do not hide side effects in `peek`.
+Losing 20% throughput for readability in a background batch job is a good trade. The same cost in your hottest request path usually isn't.
 
-## When this is the wrong tool
+## A real way this goes wrong
 
-Streams are the wrong tool for a 5-line imperative block with early returns. Parallel streams are the wrong tool on a latency-critical request thread. Use streams for clean, lazy, sequential transforms of in-memory data.
+`stream().sorted().filter()` sorts everything, then throws most of it away. `peek` is used for business logic, and gets skipped when the stream short-circuits. A parallel stream on a tiny list ties up the common pool and stalls other work. A `mapToInt` is missed, so everything gets boxed.
 
-Treat the counterexample as part of the spec. Someone will apply "Stream API Pitfalls That Quietly Kill Performance" to a problem that only looks similar at the noun level: same words, different constraints. Require a one-page fit check: scale, consistency, failure domains, and who is on call. If two of those are guesses, run a spike, not a rewrite. The expensive bugs are not the ones in the happy-path tutorial; they are the ones where the tutorial's silent assumptions were load-bearing.
+The mistake is using streams as a style, instead of as a pipeline you'd also be happy to write as a loop. Filter before you sort, avoid `parallel` by default, and never hide side effects in `peek`.
+
+## When streams are the wrong tool
+
+A five-line imperative block with early returns is clearer as a loop. Parallel streams don't belong on a latency-critical request thread. Use streams for clean, lazy, sequential transformations of in-memory data.

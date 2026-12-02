@@ -12,11 +12,19 @@ tags:
   - Language Features
 ---
 
-Java's `switch` spent two decades limited to primitives, enums, and strings, with fall-through as the default and a `break` you had to remember on every branch. Pattern matching for switch, finalized in JDK 21, is close to a different language feature wearing the same keyword. It can match on type, destructure records, and guard with arbitrary conditions, all while the compiler checks you've covered every case.
+For two decades, Java's `switch` only worked on primitives, enums and strings. Fall-through was the default, and you had to remember a `break` on every branch.
 
-## From instanceof Chains to Type Patterns
+Pattern matching for `switch`, finalised in JDK 21, is almost a different feature wearing the same keyword. It can:
 
-The pre-pattern-matching way of branching on type looked like this:
+- match on **type**;
+- **unpack** records;
+- add **guard** conditions;
+
+all while the compiler checks you've covered every case.
+
+## From instanceof chains to type patterns
+
+Before pattern matching, branching on type looked like this:
 
 ```java
 static double perimeter(Object shape) {
@@ -32,7 +40,7 @@ static double perimeter(Object shape) {
 }
 ```
 
-Every branch repeats the same three steps: check the type, cast, extract fields. Pattern matching for switch collapses all of it:
+Every branch repeats the same three steps: check the type, cast, and pull out the fields. Pattern matching for `switch` collapses all of that:
 
 ```java
 static double perimeter(Object shape) {
@@ -44,11 +52,11 @@ static double perimeter(Object shape) {
 }
 ```
 
-No explicit cast is needed — `c` and `r` are already typed correctly inside their branches, and the compiler enforces it. Combined with a sealed hierarchy for `shape`'s type, the `default` branch can be dropped entirely, and the compiler will verify exhaustiveness for you at compile time.
+No cast is needed: `c` and `r` already have the right type inside their branches, and the compiler enforces it. If `shape` comes from a sealed hierarchy, you can drop the `default` entirely, and the compiler checks at compile time that every case is covered.
 
-## Record Patterns: Destructuring, Not Just Matching
+## Record patterns: unpacking, not just matching
 
-Record patterns, also from JDK 21, let a `case` reach directly into a record's components instead of matching the whole record and then calling accessors separately.
+**Record patterns**, also from JDK 21, let a `case` reach straight into a record's components, instead of matching the whole record and then calling accessors.
 
 ```java
 sealed interface Shipment permits Domestic, International {}
@@ -66,11 +74,13 @@ static String label(Shipment shipment) {
 }
 ```
 
-Patterns can nest arbitrarily deep: a record containing another record can be destructured in one `case` line, which is especially useful when matching over parsed data or event payloads with several levels of structure.
+Patterns can nest as deep as you like. A record that contains another record can be unpacked in a single `case` line, which is especially handy for parsed data or event payloads with several levels of structure. It's like opening a parcel and its inner box in one move.
 
-## Guards With `when`
+## Guards with when
 
-The `when` clause attaches an arbitrary boolean condition to a case, evaluated only after the pattern itself matches. This replaces what used to require a nested `if` inside the branch body, and it participates in exhaustiveness checking. The compiler knows a guarded pattern might not match, so it won't let a guarded case stand in for full coverage of that type on its own.
+A `when` clause adds any boolean condition to a case. It's only checked after the pattern itself has matched.
+
+This replaces what used to need a nested `if` inside the branch, and it takes part in exhaustiveness checking. The compiler knows a guarded case might not match, so it won't let a guarded case alone count as full coverage of that type.
 
 ```java
 static String classify(Object value) {
@@ -85,9 +95,9 @@ static String classify(Object value) {
 }
 ```
 
-## null Handling Is Explicit Now
+## null handling is explicit now
 
-Traditional `switch` throws `NullPointerException` if the selector is `null`. Pattern-matching switch lets you handle it as an explicit case instead of forcing a null check beforehand:
+A traditional `switch` throws `NullPointerException` if the value is `null`. A pattern-matching `switch` lets you handle `null` as an explicit case, instead of checking for it beforehand:
 
 ```java
 static String describe(Object value) {
@@ -106,14 +116,14 @@ static String describe(Object value) {
 | Manual accessor calls after cast | Record pattern destructuring |
 | Null-check before switch | `case null ->` |
 
-The net effect across all of this is that a `switch` over a sealed type now reads as a complete, checked specification of every shape your data can take: closer to how pattern matching works in languages built around it from the start, without leaving Java's syntax behind.
+The overall effect: a `switch` over a sealed type now reads as a complete, compiler-checked description of every shape your data can take. That's much closer to languages built around pattern matching from the start, without leaving Java's syntax behind.
 
-## A worked failure mode
+## A real way this goes wrong
 
-A switch on a sealed type omits a new subtype because the code was compiled against an older jar; at runtime a match throws. Another switch uses `when` guards with side effects that do not run as expected. Null falls into `default` and is misclassified. The failure is incomplete deployment and guards with effects. Compile against the types you ship, keep cases pure, and handle null explicitly.
+A switch over a sealed type was compiled against an older JAR, so it doesn't know about a newer subtype, and throws at runtime when it meets one. Another switch uses `when` guards with side effects, which don't run when people expect. A `null` falls into `default` and gets misclassified.
 
-## When this is the wrong tool
+The mistake is an incomplete deployment, and guards with side effects. Compile against the exact types you ship, keep guard conditions pure, and handle `null` explicitly.
 
-Pattern switch is the wrong tool for a boolean. Do not replace a visitor on a huge hierarchy overnight without tests. Use it when the type algebra is sealed and the compiler can prove exhaustiveness.
+## When it's the wrong tool
 
-Treat the counterexample as part of the spec. Someone will apply "Switch Pattern Matching in Modern Java" to a problem that only looks similar at the noun level: same words, different constraints. Require a one-page fit check: scale, consistency, failure domains, and who is on call. If two of those are guesses, run a spike, not a rewrite. The expensive bugs are not the ones in the happy-path tutorial; they are the ones where the tutorial's silent assumptions were load-bearing.
+A pattern `switch` is overkill for a boolean. Don't replace a visitor on a huge hierarchy overnight without tests. Use it when the set of types is sealed, so the compiler can prove you've covered every case.

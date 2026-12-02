@@ -12,11 +12,13 @@ tags:
   - Language Features
 ---
 
-Before sealed classes, an interface in Java was open to the world: anyone could implement `Shape`, and any `switch` over its implementations needed a `default` branch to satisfy the compiler, whether or not one logically made sense. That `default` was a quiet liability: add a new implementation six months later, forget to update one of the twelve switches handling it, and the new case silently falls into whatever the `default` branch does. Sealed classes, finalized in JDK 17, close that gap.
+Before sealed classes, an interface in Java was open to the world. Anyone could implement `Shape`, so any `switch` over its implementations needed a `default` branch to keep the compiler happy, whether or not one made sense.
 
-## Declaring a Closed Hierarchy
+That `default` was a quiet liability. Add a new implementation six months later, forget to update one of the twelve switches that handle it, and the new case silently falls into whatever the `default` does. Sealed classes, finalised in JDK 17, close that gap.
 
-A `sealed` type lists exactly which classes or interfaces are allowed to extend or implement it, via `permits`.
+## Declaring a closed hierarchy
+
+A `sealed` type lists exactly which classes or interfaces may extend or implement it, using `permits`.
 
 ```java
 public sealed interface Shape permits Circle, Rectangle, Triangle {}
@@ -26,11 +28,13 @@ public record Rectangle(double width, double height) implements Shape {}
 public record Triangle(double base, double height) implements Shape {}
 ```
 
-Every permitted subtype must itself be declared `final`, `sealed`, or `non-sealed` — there's no accidentally leaving a gap open. If `Circle`, `Rectangle`, and `Triangle` are all `final` (records are implicitly final), the compiler now knows, with certainty, that those three are the *only* possible shapes that will ever exist.
+Every permitted subtype must itself be declared `final`, `sealed` or `non-sealed`, so you can't accidentally leave a gap open.
 
-## Why This Matters for Switch
+If `Circle`, `Rectangle` and `Triangle` are all `final` (records always are), the compiler knows for certain that these three are the **only** shapes that can ever exist. It's like a guest list at the door: if your name isn't on it, you're not getting in.
 
-Pair a sealed hierarchy with a pattern-matching `switch`, and the compiler can verify exhaustiveness without a `default` clause:
+## Why this matters for switch
+
+Combine a sealed hierarchy with a pattern-matching `switch`, and the compiler can check that you've covered every case, with no `default` needed:
 
 ```java
 static double area(Shape shape) {
@@ -42,11 +46,13 @@ static double area(Shape shape) {
 }
 ```
 
-Add a fourth shape, say `Trapezoid`, to the `permits` clause, and every `switch` like this one across the codebase fails to compile until you add a matching case. That's the entire value proposition in one sentence: a modeling change becomes a compile error at every call site that needs to know about it, instead of a runtime surprise in whichever one you forgot.
+Add a fourth shape, say `Trapezoid`, to the `permits` list, and every `switch` like this across the codebase fails to compile until you add a case for it.
 
-## Sealed Classes vs. Enums
+That's the whole value in one sentence: a change to your model becomes a compile error at every place that needs to know about it, instead of a runtime surprise in whichever one you forgot.
 
-It's tempting to reach for an enum whenever you need a fixed set of alternatives, but enums only work when every variant has the same shape. Sealed hierarchies handle the case where variants carry genuinely different data:
+## Sealed classes versus enums
+
+It's tempting to use an enum whenever you need a fixed set of options. But enums only work when every option has the same shape. Sealed hierarchies handle options that carry genuinely different data:
 
 | Need | Enum | Sealed hierarchy |
 | --- | --- | --- |
@@ -55,39 +61,42 @@ It's tempting to reach for an enum whenever you need a fixed set of alternatives
 | Each variant needs its own logic | Workaround with abstract methods | Natural fit via pattern matching |
 | Singleton instances | Yes | Only if variants are objects, not records |
 
-A `PaymentEvent` with `Authorized(txId, amount)`, `Captured(txId, amount)`, and `Refunded(txId, amount, reason)` can't be an enum (the fields differ per variant) but it's exactly what sealed interfaces plus records were built for.
+A `PaymentEvent` with `Authorized(txId, amount)`, `Captured(txId, amount)` and `Refunded(txId, amount, reason)` can't be an enum, because the fields differ between variants. It's exactly what sealed interfaces plus records were built for.
 
-## Non-Sealed as an Escape Hatch
+## non-sealed as an escape hatch
 
-Sometimes one branch of the hierarchy genuinely needs to stay open to unknown future implementations. A plugin system, for instance. `non-sealed` opts a specific subtype back out of the closed-world guarantee:
+Sometimes one branch of the hierarchy really must stay open to implementations you don't know about yet, as in a plugin system. `non-sealed` lets one specific subtype opt back out of the closed-world guarantee:
 
 ```java
 public sealed interface Notification permits EmailNotification, PushNotification, PluginNotification {}
 public non-sealed interface PluginNotification extends Notification {}
 ```
 
-Now `switch` statements over `Notification` still need a `default` (or a `case PluginNotification n` catch-all), because the compiler correctly can't prove exhaustiveness anymore. Use this sparingly. Every `non-sealed` branch is a place where you've deliberately given up the compiler's help, and it should be a conscious design decision, not a default you reach for because sealing felt restrictive.
+Now a `switch` over `Notification` needs a `default` again, or a `case PluginNotification n` catch-all, because the compiler correctly can no longer prove you've covered everything.
+
+Use this sparingly. Every `non-sealed` branch is a place where you've deliberately given up the compiler's help. That should be a conscious design decision, not something you reach for because sealing felt restrictive.
 
 ## A worked example
 
-`sealed interface Payment permits Card, Cash, Wire`. A switch over `Payment` that does not compile if a new permit is added (with exhaustive switch). Records as permits. You keep the permits in one module so exhaustiveness is a feature.
+- `sealed interface Payment permits Card, Cash, Wire`, with records as the permitted types.
+- An exhaustive `switch` over `Payment` that stops compiling when a new type is permitted.
+- The permitted types live in one module, so exhaustiveness actually works.
 
-A test: adding a `Crypto` type fails compilation of the switch: that is the point.
+A test adds a `Crypto` type, and the switch fails to compile. That's the point.
 
-## Failure modes
+## Common mistakes
 
-`default` that hides exhaustiveness. Permits list in another package you always forget. Mixing with non-sealed extension points accidentally. Using sealed for a plugin SPI that third parties must implement (they cannot). Pattern matching on null.
+- A `default` branch that hides the exhaustiveness check.
+- A `permits` list in another package that people always forget to update.
+- Accidentally mixing in `non-sealed` extension points.
+- Sealing a plugin SPI that third parties must implement. They can't.
+- Pattern matching on `null` without handling it.
+- Switching on a `String` of the type name, instead of on the type itself.
+- A sealed interface in one module, with a new subtype shipped in a child JAR that nobody added to `permits`. The compile-time check becomes a lie, and the runtime throws `MatchException`.
+- Sealing DTOs that a JSON mapper then can't instantiate.
 
-Switch on `String` of the type name instead of the type.
+Keep the hierarchy together, add tests that fail when a new subtype appears, and choose a serialisation strategy up front.
 
-## When this is the wrong tool
+## When it's the wrong tool
 
-Open plugin systems. JPA polymorphic entities with unknown subclasses. If there is only one implementation, skip sealed. Enums may be enough for a closed set of constants without data. Do not sealed a type just to look modern. Visitor pattern on an open hierarchy is the opposite problem.
-
-## A worked failure mode
-
-A sealed interface is in another module and `permits` is forgotten on a new type shipped in a child jar. Exhaustiveness at compile time is a lie; runtime hits `MatchException`. Another design seals DTOs that a JSON mapper cannot instantiate. The failure is seals without a single compilation unit and serialization story. Keep the hierarchy together, add tests that fail on new subtypes, and pick a mapping strategy.
-
-Sealed types are the wrong tool for third-party plugins you cannot list. Do not seal a type you will mock in awkward ways. Use seals when you own all variants and want the compiler to nag you.
-
-A second, quieter failure is operational: the idea is copied from a talk into a path that has no rollback, no owner, and no metric that would show the invariant breaking. For "Sealed Classes and Exhaustive Pattern Matching", that usually means a Friday deploy with production as the first realistic test. Write down the user-visible symptom, the invariant, and the revert before you scale the pattern. If revert is a data rewrite, you do not have a revert. You have a project. Practice the failure in staging with production-sized data at least once, or you will practice it on customers.
+Don't seal open plugin systems, or JPA polymorphic entities with unknown subclasses. If there's only one implementation, skip it. For a closed set of constants with no data, an enum may be enough. Don't seal a type just to look modern, or one you'll need to mock in awkward ways. The visitor pattern on an open hierarchy solves the opposite problem. Use sealed types when you own every variant and want the compiler to nag you.

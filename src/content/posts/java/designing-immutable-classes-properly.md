@@ -12,16 +12,18 @@ tags:
   - Records
 ---
 
-`final` fields feel like they should guarantee immutability, and that belief is exactly how mutable state sneaks into classes their authors believed were safe to share across threads without synchronization. Real immutability is a property of the entire object graph reachable from an instance, not a keyword on its fields, and it's worth being precise about what that actually requires.
+`final` fields feel like they should guarantee immutability. That belief is exactly how mutable state sneaks into classes their authors thought were safe to share across threads without locks.
 
-## The Four Conditions
+Real immutability is a property of **everything reachable** from an object, not a keyword on its fields. It's worth being precise about what that takes.
 
-A class is genuinely immutable only when all of the following hold:
+## The four conditions
+
+A class is truly immutable only when all of these hold:
 
 1. All fields are `final`.
-2. The class itself is `final`, or its constructors are otherwise not overridable in a way that breaks invariants.
-3. No method mutates state after construction. No setters, no in-place `add`/`remove`.
-4. Any mutable object referenced by a field is either never exposed, or exposed only as a defensive copy.
+2. The class itself is `final`, or otherwise can't be subclassed in a way that breaks its rules.
+3. No method changes state after construction: no setters, no in-place `add` or `remove`.
+4. Any mutable object held in a field is either never exposed, or only exposed as a **defensive copy**.
 
 Condition 4 is where most "immutable" classes actually fail:
 
@@ -47,7 +49,7 @@ mutable.add("TOK");           // mutates the itinerary from outside, unnoticed
 trip.stops().add("PARIS");    // mutates it again, through the "immutable" object itself
 ```
 
-Both bugs come from the same root cause: never having made a copy. The fix is defensive copying at both boundaries, in and out.
+Both bugs have the same root cause: no copy was ever made. It's like locking your front door but handing out spare keys. The fix is to copy at both boundaries, on the way in and on the way out.
 
 ```java
 public final class Itinerary {
@@ -63,11 +65,11 @@ public final class Itinerary {
 }
 ```
 
-`List.copyOf` both copies and wraps the result in an unmodifiable view, so any attempt to mutate it later, from either direction, throws `UnsupportedOperationException` immediately instead of corrupting state silently.
+`List.copyOf` makes an independent copy **and** makes it unmodifiable. Any later attempt to change it, from either side, throws `UnsupportedOperationException` straight away, instead of quietly corrupting state.
 
-## Records Don't Automatically Solve This
+## Records don't solve this automatically
 
-Records generate accessors that return the field directly, with no defensive copying. A record holding a `List` has exactly the same leak unless you add it yourself, in the compact constructor:
+A record's accessors return the field directly, with no copying. So a record holding a `List` has exactly the same leak, unless you add the copy yourself in the **compact constructor**:
 
 ```java
 public record Itinerary(List<String> stops) {
@@ -77,9 +79,9 @@ public record Itinerary(List<String> stops) {
 }
 ```
 
-Without that compact constructor, `new Itinerary(mutableList).stops()` returns the same mutable list the caller passed in, and the record's immutability is cosmetic. The fields can't be reassigned, but the object graph underneath one of them still can be mutated freely.
+Without that compact constructor, `new Itinerary(mutableList).stops()` returns the very list the caller passed in. The record's immutability is only cosmetic: the field can't be reassigned, but the list inside it can still be changed freely.
 
-## Why This Is Worth the Effort
+## Why it's worth the effort
 
 | Benefit | Mechanism |
 | --- | --- |
@@ -88,24 +90,34 @@ Without that compact constructor, `new Itinerary(mutableList).stops()` returns t
 | Safe to cache and share freely | No caller can corrupt a shared instance |
 | Simpler reasoning | Object's state is fully known at construction, forever |
 
-The thread-safety benefit alone is usually the strongest argument in a service handling concurrent requests: a genuinely immutable object can be freely shared across threads, cached, and passed around without a single `synchronized` block, because there is no mutable state left for two threads to race over.
+In a service handling concurrent requests, thread safety alone is usually the strongest argument. A truly immutable object can be shared across threads, cached and passed around without a single `synchronized` block, because there's no mutable state for two threads to fight over.
 
-## A Practical Default
+## A sensible default
 
-For value objects (configuration, DTOs, domain value types) default to immutable and require a specific reason to introduce mutability, rather than the other way around. Use `List.copyOf`, `Map.copyOf`, and `Set.copyOf` at construction boundaries as a habit, not an afterthought reached for only after a bug report. The cost is a handful of copy calls; the payoff is an entire category of concurrency and aliasing bugs that simply can't happen.
+For value objects, like configuration, DTOs and domain values, make them immutable by default, and require a specific reason to allow mutation, not the other way round.
+
+Use `List.copyOf`, `Map.copyOf` and `Set.copyOf` at construction as a habit, not something you reach for after a bug report. The cost is a few copy calls. The payoff is a whole category of concurrency and aliasing bugs that simply can't happen.
 
 ## A worked example
 
-`final` class, `final` fields, no setters, defensive copy of a mutable `Date` or use `Instant`. `List.copyOf` for collections. `equals`/`hashCode` on values. Records for the boring cases. A builder if there are 8 fields.
+- A `final` class, with `final` fields and no setters.
+- A defensive copy of any mutable `Date`, or better, use `Instant` instead.
+- `List.copyOf` for collections.
+- `equals` and `hashCode` based on the values.
+- Records for the simple cases, and a builder once there are around eight fields.
 
-A test: mutate the list you passed in after construction; the object does not change.
+A test changes the list you passed in after construction, and checks that the object doesn't change.
 
-## Failure modes
+## Common mistakes
 
-Exposing a live `ArrayList`. Subclassing to add mutation. Lazy init without care for publication. `java.util.Date` fields. Arrays returned directly. `Collections.unmodifiableList` wrapping a list you still mutate.
+- Exposing a live `ArrayList`.
+- Subclassing to add mutation.
+- Lazy initialisation without thinking about how the value is published to other threads.
+- `java.util.Date` fields.
+- Returning arrays directly.
+- `Collections.unmodifiableList` wrapped around a list you still modify elsewhere.
+- Calling a class immutable because it has no setters, while `getMap()` returns the raw map.
 
-Calling it immutable because there is no setter but a `getMap()` returns the raw map.
+## When it's the wrong tool
 
-## When this is the wrong tool
-
-A 1 GB buffer you cannot copy. Entities with JPA identity and dirty checking. Builders for two fields. If performance requires mutation in a hot loop, mutate locally then publish an immutable result. Do not freeze objects that are DTOs for a single thread. Kotlin `data class` val is a different language's tool, in Java, records cover many cases.
+You can't copy a 1 GB buffer. JPA entities rely on identity and dirty checking, so they're mutable by design. A builder for two fields is overkill. If performance demands mutation in a hot loop, mutate locally, then publish an immutable result. Don't bother freezing DTOs that only ever live on one thread. And Kotlin's `data class` with `val` belongs to a different language; in Java, records cover many of the same cases.

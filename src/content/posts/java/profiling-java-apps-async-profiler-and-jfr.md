@@ -12,11 +12,15 @@ tags:
   - Performance
 ---
 
-The fastest way to waste an afternoon on a performance problem is to guess which method is slow, optimize it, and discover throughput didn't move because the actual bottleneck was somewhere else entirely. Java has had genuinely low-overhead profiling tools for years (Java Flight Recorder and async-profiler) and the only real barrier to using them is not knowing which one answers which question.
+The fastest way to waste an afternoon on a performance problem is to guess which method is slow, optimise it, and find throughput didn't move, because the real bottleneck was somewhere else.
 
-## JFR: Always-On, Low Overhead
+Java has had genuinely low-overhead profilers for years: **Java Flight Recorder** (JFR) and **async-profiler**. The only real barrier is knowing which one answers which question.
 
-Java Flight Recorder ships in every modern JDK and is designed to run continuously in production with overhead low enough to leave on permanently, typically well under 2%. It records a structured stream of events: GC pauses, allocation samples, thread states, lock contention, and (with the right settings) method-level execution samples.
+## JFR: always on, low overhead
+
+JFR ships with every modern JDK. It's designed to run continuously in production, with overhead low enough to leave on permanently, usually well under 2%.
+
+It records a structured stream of events: GC pauses, allocation samples, thread states, lock contention and, with the right settings, method-level samples.
 
 ```
 java -XX:+FlightRecorder \
@@ -24,37 +28,43 @@ java -XX:+FlightRecorder \
      -jar app.jar
 ```
 
-You can also start and stop a recording against a running process without a restart, using `jcmd`:
+You can also start and stop a recording on a running process, without restarting it, using `jcmd`:
 
 ```
 jcmd <pid> JFR.start duration=120s filename=recording.jfr
 ```
 
-The resulting `.jfr` file opens in JDK Mission Control, which turns raw events into flame graphs, allocation hot spots, and GC timelines. Because JFR is always sampling at low overhead, it's the right first move for "something got slower in production and I don't know why". You don't need to reproduce the issue locally, you just need a recording from the window it happened in.
+The `.jfr` file opens in JDK Mission Control, which turns the raw events into flame graphs, allocation hot spots and GC timelines.
 
-## async-profiler: Deeper, On-Demand
+Because JFR is always sampling cheaply, it's the right first move for "something got slower in production and I don't know why". You don't need to reproduce the problem locally; you just need a recording from the window when it happened.
 
-async-profiler is a separate, open-source tool that samples using OS-level signals (`perf_events` on Linux) rather than JVM-internal safepoint sampling, which avoids **safepoint bias**. A real problem with older profiling tools, where samples were only taken at JVM safepoints, systematically over-representing code paths near safepoint checks and under-representing tight loops that don't hit one.
+## async-profiler: deeper, on demand
+
+async-profiler is a separate open-source tool. It samples using OS-level signals (`perf_events` on Linux) rather than the JVM's internal safepoints.
+
+That avoids **safepoint bias**, a real problem with older profilers. They could only take samples at JVM safepoints, so they over-counted code near safepoint checks, and under-counted tight loops that never hit one.
 
 ```
 ./profiler.sh -d 30 -f flamegraph.html <pid>
 ```
 
-That command samples the running process for 30 seconds and produces an interactive flame graph directly. async-profiler can also sample allocations specifically, which is the fastest way to find exactly which call site is generating the most garbage:
+That command samples the running process for 30 seconds and produces an interactive flame graph. async-profiler can also sample **allocations** specifically, which is the fastest way to find the call site producing the most garbage:
 
 ```
 ./profiler.sh -e alloc -d 30 -f alloc-flamegraph.html <pid>
 ```
 
-## Reading a Flame Graph
+## Reading a flame graph
 
-A flame graph's x-axis is *not* time: it's sorted alphabetically or by sample count, and width represents the proportion of total samples where that frame was on the stack. The y-axis is stack depth, root at the bottom. The practical reading strategy:
+A flame graph's x-axis is **not** time. It's sorted alphabetically or by sample count, and a frame's width shows the share of samples in which that frame was on the stack. The y-axis is stack depth, with the root at the bottom.
 
-1. Find the widest frames near the top of a stack (deepest, most specific). These are where time is actually being spent, not just passed through.
-2. A wide frame low in the stack with a narrow child means time is spent in that frame's own code, not in what it calls.
-3. Many separate narrow towers with the same top frame usually means one hot method is called from many call sites: worth caching or optimizing centrally rather than at each call site.
+A practical way to read one:
 
-## Which Tool for Which Question
+1. **Find the widest frames near the top of a stack,** the deepest and most specific. That's where time is actually spent, not just passed through.
+2. **A wide frame low down with a narrow child** means the time is spent in that frame's own code, not in what it calls.
+3. **Many separate narrow towers with the same top frame** usually means one hot method is called from many places. It's worth caching or optimising centrally, rather than at each call site.
+
+## Which tool for which question
 
 | Question | Tool |
 | --- | --- |
@@ -64,16 +74,18 @@ A flame graph's x-axis is *not* time: it's sorted alphabetically or by sample co
 | "Are threads blocked on locks?" | JFR lock contention events, or async-profiler lock mode |
 | "What does GC pause behavior look like over a day?" | JFR, long recording, Mission Control GC view |
 
-## A Habit Worth Building
+## A habit worth building
 
-Attach a profiler before forming a hypothesis, not after. It's tempting to read a stack trace or a slow endpoint and jump straight to "it's probably the JSON serialization", sometimes that's right, and sometimes the actual cost is a connection pool starving under load while the serialization code sits idle waiting for a connection. A 30-second flame graph settles the question directly instead of burning an afternoon optimizing the wrong thing.
+Attach a profiler **before** forming a hypothesis, not after.
 
-## A worked failure mode
+It's tempting to look at a slow endpoint and decide "it's probably the JSON serialisation". Sometimes that's right. Sometimes the real cost is a connection pool starved under load, while the serialisation code sits idle waiting for a connection. A 30-second flame graph settles it, instead of an afternoon spent optimising the wrong thing.
 
-A CPU profile is taken for 2 seconds during GC and they rewrite a random method. Allocation profiling is off; the problem is young-gen churn. Async-profiler without `-XX:+UnlockDiagnosticVMOptions` stories on an unsupported JDK version silently samples poorly. The failure is short, biased profiles. Capture under load, include allocations and locks, and change only what the flame graph names.
+## A real way this goes wrong
 
-## When this is the wrong tool
+Someone takes a 2-second CPU profile in the middle of a GC pause, and rewrites a random method. Allocation profiling is off, but the real problem is young-generation churn. Or async-profiler runs on an unsupported JDK version without the right diagnostic options, and silently samples badly.
 
-Profiling is the wrong tool to guess a missing index in the database: check SQL first. Do not run high-overhead method tracing in prod all week. Profile when you have a symptom and a representative load.
+The mistake is short, biased profiles. Capture under real load, include allocations and locks, and only change what the flame graph actually points at.
 
-Copy-paste from an internal success is still a failure mode. The last team had different traffic, a different datastore, and six months of scars. "Profiling Java Apps with async-profiler and JFR" should be adopted with the scars attached: the dashboard they wished they had, the migration they feared, the incident that made the rule. If those artifacts are missing, you are adopting a slide. Spend a day interviewing the last on-call before you spend a quarter implementing their diagram.
+## When it's the wrong tool
+
+A profiler won't find a missing database index; check the SQL first. Don't run high-overhead method tracing in production all week. Profile when you have a symptom and a representative load.

@@ -12,26 +12,32 @@ tags:
   - Performance
 ---
 
-Java code starts life as interpreted bytecode, slow but immediately runnable, and the JVM continuously promotes "hot" methods to native machine code as it learns which parts of your program actually matter. This is why a Java microbenchmark that skips warmup is measuring the interpreter, not your algorithm, and why the same method can run ten times faster after a minute of sustained traffic than it did on the first call.
+Java code starts out as **interpreted bytecode**: slow, but ready to run straight away. As the program runs, the JVM keeps promoting "hot" methods to native machine code, as it learns which parts of your program actually matter.
 
-## Tiered Compilation: Two Compilers, Not One
+That's why a Java microbenchmark that skips warm-up is measuring the interpreter, not your algorithm. It's also why the same method can run ten times faster after a minute of steady traffic than on its first call.
 
-Modern HotSpot uses two just-in-time compilers with different goals, and by default runs both in sequence.
+## Tiered compilation: two compilers, not one
 
-- **C1 (client compiler)** compiles quickly with light optimization. Its job is to get off the interpreter fast.
-- **C2 (server compiler)** compiles slowly but aggressively (inlining, loop unrolling, escape analysis) producing much faster code at a higher compilation cost.
+Modern HotSpot has two just-in-time (JIT) compilers with different goals, and by default uses both, one after the other:
 
-Tiered compilation moves a method through five levels: interpreted, then C1 with light profiling, then progressively more aggressive C1 tiers, and finally C2 once the method has been called enough times and the JVM has gathered enough profiling data to justify the expensive compilation.
+- **C1, the client compiler,** compiles quickly with light optimisation. Its job is to get off the interpreter fast.
+- **C2, the server compiler,** compiles slowly but aggressively, with inlining, loop unrolling and escape analysis. It produces much faster code, at a higher compilation cost.
+
+With **tiered compilation**, a method moves through five levels: interpreted, then C1 with light profiling, then more thorough C1 tiers, and finally C2. It reaches C2 once it's been called often enough, and the JVM has gathered enough profiling data, to justify the expensive compilation.
+
+It's a bit like learning a commute: the first trips use the map, and once you've done the route enough times, you take the shortcuts without thinking.
 
 ```
 -XX:+PrintCompilation
 ```
 
-Running with this flag shows every method as it gets compiled, and at which tier. It's the fastest way to confirm whether your hot path has actually reached C2 or is stuck lower.
+This flag prints every method as it's compiled, and at which tier. It's the fastest way to check whether your hot path has actually reached C2, or is stuck lower down.
 
-## Inlining: The Optimization That Enables Others
+## Inlining: the optimisation that unlocks the others
 
-Method inlining (replacing a call site with the callee's body) is arguably C2's most important optimization, because it's a prerequisite for many others. A small, frequently-called method (a getter, a comparator, an equals check) gets inlined directly into its caller, eliminating call overhead and exposing more code to further optimization like dead-code elimination.
+**Inlining** means replacing a method call with the body of the method being called. It's arguably C2's most important optimisation, because many others depend on it.
+
+A small method that's called often, like a getter, a comparator or an `equals` check, gets copied straight into its caller. That removes the cost of the call, and exposes more code to further optimisations like dead code elimination.
 
 ```java
 // This getter is a prime inlining candidate: small, final, called constantly
@@ -42,11 +48,11 @@ public final class Point {
 }
 ```
 
-The JVM has an inlining budget: methods beyond a certain bytecode size (`-XX:MaxInlineSize`, default 35 bytes) generally won't inline unless they're "hot" enough to qualify for a larger threshold. This is one of the practical arguments for small methods: not just readability, but genuine inlining eligibility.
+The JVM has an inlining budget. Methods above a certain bytecode size (`-XX:MaxInlineSize`, 35 bytes by default) generally aren't inlined, unless they're hot enough to qualify for a bigger limit. That's one practical argument for small methods: not just readability, but real eligibility for inlining.
 
-## Escape Analysis and Scalar Replacement
+## Escape analysis and scalar replacement
 
-C2 can determine that an object never "escapes" the method it's created in, never gets returned, stored in a field, or passed elsewhere. When that's provable, the JVM can skip heap allocation entirely and keep the object's fields as local variables, sometimes even in CPU registers.
+C2 can work out that an object never **escapes** the method that created it: it's never returned, stored in a field, or passed anywhere else. When it can prove that, the JVM can skip the heap allocation entirely, and keep the object's fields as local variables, sometimes even in CPU registers.
 
 ```java
 double distance(int x1, int y1, int x2, int y2) {
@@ -56,28 +62,30 @@ double distance(int x1, int y1, int x2, int y2) {
 }
 ```
 
-If `a` and `b` never leave this method, C2 can perform scalar replacement: decomposing the object into its primitive fields and eliminating the allocation, along with the GC pressure it would have caused. This only kicks in once the method is hot enough to be compiled by C2; the interpreter and C1 do not perform escape analysis.
+If `a` and `b` never leave this method, C2 can apply **scalar replacement**: break the object into its separate fields and remove the allocation, along with the garbage collection work it would have caused. This only happens once the method is hot enough for C2; the interpreter and C1 don't do escape analysis.
 
-## Deoptimization: When the JVM Changes Its Mind
+## Deoptimisation: when the JVM changes its mind
 
-C2 optimizes aggressively based on assumptions gathered from profiling, for example, that a call site has only ever seen one concrete implementation of an interface, so it can be inlined as if it were final. If that assumption later breaks (a second implementation shows up at runtime), the JVM **deoptimizes**: it discards the compiled code and falls back to the interpreter for that method, then recompiles with updated assumptions.
+C2 optimises aggressively, based on assumptions from profiling. For example, if a call site has only ever seen one implementation of an interface, C2 can inline it as if it were final.
+
+If that assumption later breaks, say a second implementation appears at runtime, the JVM **deoptimises**. It throws away the compiled code, falls back to the interpreter for that method, then recompiles with the new information.
 
 ```
 -XX:+PrintCompilation -XX:+UnlockDiagnosticVMOptions -XX:+PrintDeoptimization
 ```
 
-Frequent deoptimization is a real performance smell. It usually means a call site is polymorphic in a way the JIT can't stabilize around, often from overusing interfaces where a concrete type would do, or from megamorphic call sites in generic frameworks.
+Frequent deoptimisation is a real performance warning sign. It usually means a call site sees so many types that the JIT can't settle on an assumption. That often comes from using interfaces where a concrete type would do, or from **megamorphic** call sites (ones that see many different implementations) in generic frameworks.
 
-## Why This Matters for Benchmarking
+## Why this matters for benchmarking
 
-Any measurement taken before a method has reached its steady-state compilation tier is measuring the JIT's warmup behavior, not your code's actual performance. This is the entire reason JMH exists as a separate tool rather than "just time it with `System.nanoTime()`", and it's covered in depth in a dedicated benchmarking article. For now, the takeaway is simpler: never trust a Java performance number from a run shorter than a few seconds of sustained load.
+Any measurement taken before a method reaches its final compilation tier is measuring the JIT warming up, not your code's real performance. That's the whole reason JMH exists, instead of "just time it with `System.nanoTime()`"; it has its own article. The short version: never trust a Java performance number from a run shorter than a few seconds of sustained load.
 
-## A worked failure mode
+## A real way this goes wrong
 
-A developer inlines by hand and copies a method 15 times to "help the JIT," then a bug is fixed in 3 copies. Another relies on escape analysis in a debug JVM with `-Xint` and ships a conclusion. A megamorphic call site (many implementations) stays slow while they blame GC. The failure is optimizing without a profile. Let HotSpot see hot paths, keep types monomorphic where it matters, and verify with PrintCompilation / async-profiler, not folklore.
+A developer inlines code by hand, copying a method 15 times "to help the JIT". Later a bug gets fixed in only 3 of the copies. Someone else tests escape analysis on a JVM running with `-Xint`, where the JIT is switched off, and ships a conclusion. A megamorphic call site stays slow, while the team blames GC.
+
+The mistake is optimising without a profile. Let HotSpot see the hot paths, keep types monomorphic where it matters, and check with PrintCompilation or async-profiler, not folklore.
 
 ## When this is the wrong tool
 
-JIT trivia is the wrong tool for an N+1 query. Do not disable the JIT in prod to "make it fair." Micro-optimizing before a profiler is the wrong order. Care about the JIT when a hot method shows up in a flame graph.
-
-Copy-paste from an internal success is still a failure mode. The last team had different traffic, a different datastore, and six months of scars. "How the JIT Compiler Actually Optimizes Your Code" should be adopted with the scars attached: the dashboard they wished they had, the migration they feared, the incident that made the rule. If those artifacts are missing, you are adopting a slide. Spend a day interviewing the last on-call before you spend a quarter implementing their diagram.
+JIT trivia won't fix an N+1 query. Don't disable the JIT in production to "make it fair". Micro-optimising before running a profiler is the wrong order. Care about the JIT when a hot method shows up in a flame graph.

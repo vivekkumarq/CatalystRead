@@ -12,13 +12,17 @@ tags:
   - JIT
 ---
 
-Java looks like it allocates everything on the heap. HotSpot's escape analysis can prove that a new object never becomes reachable from another thread or from the heap after the method returns. Then the JIT may **scalar-replace** it: explode the object into fields in registers or on the stack, and skip the heap allocation entirely. That is why a tight loop that "news" a Point every iteration is not automatically a GC disaster, and why a single innocent `toString` that stores the Point in a list destroys the optimization.
+Java looks like it puts every object on the heap. But HotSpot's **escape analysis** can prove that a new object never becomes visible to another thread, or stays reachable on the heap after the method returns.
+
+When it can prove that, the JIT may **scalar-replace** the object: split it into separate fields held in registers or on the stack, and skip the heap allocation entirely.
+
+That's why a tight loop that creates a new `Point` on every iteration isn't automatically a GC disaster. It's also why one innocent line that stores that `Point` in a list destroys the optimisation.
 
 ## Escape states, informally
 
-- **No escape:** only the allocating method uses the object. Candidate for scalar replacement.
-- **Arg escape:** passed to a callee the compiler cannot see through. Often still allocatable on the stack in simpler schemes, but HotSpot is conservative.
-- **Global escape:** stored in a static, a heap field, or published to another thread. Heap it is.
+- **No escape:** only the method that created the object uses it. It's a candidate for scalar replacement.
+- **Argument escape:** it's passed to a method the compiler can't see into. Simpler schemes might still put it on the stack, but HotSpot is conservative.
+- **Global escape:** it's stored in a static, a heap field, or shared with another thread. It goes on the heap.
 
 ```java
 static int manhattan(int x, int y) {
@@ -33,55 +37,57 @@ static Point leak(int x, int y) {
 }
 ```
 
-Synchronization on a non-escaping object can be elided too (lock elision). That is a separate, related trick: if no other thread can see the object, the monitor is theater.
+Locks on an object that doesn't escape can be removed too; this is called **lock elision**. If no other thread can see the object, the lock is just theatre.
 
-## Why production still allocates
+## Why production code still allocates
 
-Reflection, `Object[]` varargs, and storing into an array that the compiler treats as escaping will keep the allocation. Iterator objects from enhanced-for over a custom collection often escape. Autoboxing is a classic: `map.get` returning `Integer` allocates when the JIT cannot prove otherwise.
+Some things keep the allocation no matter what:
 
-JFR / allocation profiling tells the truth. If `Point` still dominates TLAB allocations in a loop you thought was scalar-replaced, look at the bytecode the JIT saw: logging, an interface call the compiler will not inline, or a debug `System.out` you left in. `-XX:+PrintEscapeAnalysis` is a diagnostic, not a production flag.
+- reflection;
+- `Object[]` varargs;
+- storing the object in an array the compiler treats as escaping;
+- iterators from an enhanced `for` loop over a custom collection, which often escape;
+- **autoboxing**, a classic: `map.get` returning an `Integer` allocates when the JIT can't prove otherwise.
 
-## Writing code the JIT can actually optimize
+Allocation profiling with JFR tells you the truth. If `Point` still dominates allocations in a loop you thought was scalar-replaced, look at what the JIT actually saw: logging, an interface call it won't inline, or a debug `System.out` you left in. `-XX:+PrintEscapeAnalysis` is a diagnostic flag, not something for production.
 
-Keep hot objects short-lived and unescaped. Prefer primitives in hot loops. Do not "micro-optimize" by reusing a mutable buffer across threads without measurement; you may lose more to contention than you gain versus a young-gen bump. Escape analysis is a reason the boring style (local variables, small methods the JIT inlines) is often faster than a clever object pool.
+## Writing code the JIT can optimise
 
-When someone claims "Java always GCs my DTOs," ask for an allocation profile from the JIT-warmed process, not from `-Xint`. Interpreted mode allocates everything. The compiler is the other half of the language.
+- Keep hot objects short-lived and inside the method.
+- Prefer primitives in hot loops.
+- Don't "optimise" by sharing a mutable buffer across threads without measuring. You may lose more to contention than you'd lose to a cheap young-generation allocation.
 
-## A worked elimination
+Escape analysis is one reason the boring style, with local variables and small methods the JIT inlines, is often faster than a clever object pool.
 
-`manhattan` allocates a `Point` in source. After C2, JFR shows no `Point` TLAB allocations in a tight loop; the fields live in registers. Add `CACHE.add(p)` and the same JFR run is dominated by `Point` and a growing `ArrayList`. The source change is one line; escape analysis’s answer flipped from no-escape to global escape.
+When someone says "Java always garbage-collects my DTOs", ask for an allocation profile from a **warmed-up** JIT, not from `-Xint`. Interpreted mode allocates everything. The compiler is the other half of the language.
 
-A third variant: pass `p` into an interface method the JIT cannot inline (`debugLog(Object o)` on a classpath that keeps changing). Allocation often returns. Inlining and escape analysis are coupled.
+## Watching it happen
 
-## Failure modes
+In source, `manhattan` allocates a `Point`. After C2 compiles it, JFR shows no `Point` allocations in a tight loop; the fields live in registers.
 
-**Profiling in interpreted mode** or during warmup, then “proving” Java allocates everything.
+Add `CACHE.add(p)`, and the same JFR run is dominated by `Point` objects and a growing `ArrayList`. A one-line source change flipped escape analysis's answer from "no escape" to "global escape".
 
-**Varags `Object...` wrapping** of primitives on a hot path.
+A third version passes `p` into an interface method the JIT can't inline, like a `debugLog(Object o)` whose implementation keeps changing. The allocation often comes back. Inlining and escape analysis go hand in hand.
 
-**Using a mutable `Point` pool across threads** to “help GC” and paying for contention and residual correctness bugs.
+## Common mistakes
 
-**Reading `-XX:+PrintEscapeAnalysis` in production.** Diagnostic flags, huge logs, not a control plane.
+- **Profiling in interpreted mode,** or during warm-up, then "proving" Java allocates everything.
+- **Varargs `Object...`** wrapping primitives on a hot path.
+- **A shared, mutable `Point` pool across threads** to "help the GC", paying for contention and leftover correctness bugs.
+- **Reading `-XX:+PrintEscapeAnalysis` in production.** It's a diagnostic flag that produces huge logs, not a control knob.
+- **Assuming records always get scalar-replaced.** They follow the same escape rules; a record stored in a list is still a heap object.
+- **Trusting a benchmark** that showed no allocations, then storing those small objects in a field in production. They escape, and GC comes back.
+- **Folklore flags** like `-XX:+DoEscapeAnalysis` on a JVM where it's already on by default, which changes nothing.
 
-**Assuming records always scalar-replace.** They follow the same escape rules; storing the record in a list is still a heap object.
+If the object's identity is observed, stored, or passed to code that can't be inlined, it allocates. Measure with JFR allocation profiling, not hope.
 
 ## When not to care
 
-Allocation that dies in young-gen and does not show in a CPU or p99 profile. Micro-optimizing DTO allocation at a boundary you hit 10 times per request. Native code and JNI where the JVM cannot see the object. If the profiler says Jackson or SQL, fix that plateau first.
+Don't worry about allocations that die young and don't show up in a CPU or p99 profile. Don't micro-optimise DTO allocation at a boundary you hit ten times per request. Native code and JNI are invisible to the JVM anyway. If the profiler points at Jackson or SQL, fix that first. And escape analysis is never a reason to write unreadable code. Write clear code, and optimise the allocations the profiler actually shows.
 
-## Review checklist
+## Checklist
 
-- JFR/allocation flame from a warmed JIT, same workload as the SLO.
-- Hot objects stay method-local; no debug `toString` that stores them.
-- Primitives in the tightest loops; autoboxing inspected.
-- No cross-thread object pool without a measurement that beat bump allocation.
-
-## A worked failure mode
-
-A benchmark shows no allocations so a team allocates `Optional` and small objects in a tight loop in production. The objects are stored in a field, escape, and GC returns. Another uses `-XX:+DoEscapeAnalysis` folklore on a JVM where it is already default, changing nothing. The failure is assuming scalar replacement always fires. If the object identity is observed, stored, or passed to uninlinable code, it allocates. Measure with JFR allocation, not hope.
-
-## When this is the wrong tool
-
-Escape analysis is the wrong reason to write unreadable code. It will not save you from a cache that retains everything. Do not turn experimental flags in prod. Write clear code; optimize the allocations the profiler shows.
-
-When this pattern is stretched past its assumptions, the first outage looks like a mysterious performance cliff instead of a design limit. "Escape Analysis: When the JVM Allocates Your Objects on the Stack (or Not at All)" fails that way when traffic mix, data shape, or team skill does not match the blog that sold the approach. Keep a kill switch: feature flag, smaller blast radius, or an older path that still works. Measure the thing the idea claims to improve, not a vanity graph. If you cannot name a workload where you would refuse to use it, you have not finished the design.
+- Allocation profiles come from a warmed-up JIT, running the same workload as the SLO.
+- Hot objects stay inside their method, with no debug `toString` that stores them.
+- The tightest loops use primitives, and autoboxing has been checked.
+- No cross-thread object pool without a measurement proving it beats normal allocation.
