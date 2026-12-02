@@ -12,17 +12,29 @@ tags:
   - Performance
 ---
 
-Most frontend work should stay on message passing: `postMessage`, structured clone, transferable `ArrayBuffer`. SharedArrayBuffer exists for the remaining cases (audio graphs, WASM heaps, codecs, lock-free ring buffers) where copying every frame is the bottleneck. It is also how you accidentally invent data races in a language that spent years pretending threads were not its problem.
+Most frontend code should pass data between threads with messages: `postMessage`, which copies the data, or a transferable `ArrayBuffer`, which hands it over. Message passing is safe because the two sides never touch the same memory at once.
 
-## Isolation first, then the headers
+`SharedArrayBuffer` (SAB) is for the few cases where copying every frame is the actual bottleneck: audio processing, WebAssembly memory, video codecs and lock-free ring buffers. It's also how you accidentally create **data races**, where two threads read and write the same memory at the same time and the result depends on luck. JavaScript spent years pretending threads weren't its problem.
 
-Browsers require a cross-origin isolated context (`Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`, or a documented equivalent) before SAB is available. That requirement is not bureaucracy; it is leftover from Spectre-class attacks where high-resolution shared memory was a timer. If `typeof SharedArrayBuffer === "undefined"` in production, check isolation before rewriting the algorithm.
+## First, isolation and the headers
 
-Workers still do not share JavaScript objects. They share a block of bytes. You pick a layout: a 4-byte sequence number, a 4-byte lock word, then payload. Document that layout once. The next engineer will not guess it from `Int32Array` indexes.
+Browsers only make SAB available on pages that are **cross-origin isolated**. That means sending these headers (or a documented equivalent):
 
-## Atomics are the only safe operators
+- `Cross-Origin-Opener-Policy: same-origin`
+- `Cross-Origin-Embedder-Policy: require-corp`
 
-Plain `i32[0]++` from two workers is a race. `Atomics.add`, `compareExchange`, `load`, and `store` are the operations the memory model defines. `Atomics.wait` / `notify` (and `waitAsync` on the main thread) are how you block a worker until a producer flips a flag without a busy loop that melts a laptop.
+This isn't red tape. It's left over from the Spectre attacks, where shared memory could be used as a very precise timer to read secrets. If `typeof SharedArrayBuffer === "undefined"` in production, check your isolation headers before you rewrite any code.
+
+Workers still don't share JavaScript objects. They share a block of raw bytes, and you decide the layout. For example: 4 bytes for a sequence number, 4 bytes for a lock, then the data. Write that layout down once. The next engineer won't guess it from `Int32Array` indexes.
+
+## Only use Atomics on shared memory
+
+Plain `i32[0]++` from two workers is a race. Both can read the same old value and both write back the same new one, so one update is lost.
+
+The `Atomics` operations are the ones the memory model guarantees:
+
+- `Atomics.add`, `Atomics.compareExchange`, `Atomics.load` and `Atomics.store` read and write safely.
+- `Atomics.wait` and `Atomics.notify` let a worker sleep until another thread changes a value. That's much better than a busy loop that spins and heats up a laptop. On the main thread, use `Atomics.waitAsync` instead.
 
 ```javascript
 // producer
@@ -34,51 +46,58 @@ Atomics.wait(i32, 0, 0); // park until not 0
 const ready = Atomics.load(i32, 0);
 ```
 
-`wait` on the main thread is forbidden for good reason. It would freeze the page. Use `waitAsync` or keep waiting on a worker.
+Calling `wait` on the main thread is forbidden for good reason: it would freeze the page. Use `waitAsync`, or do the waiting in a worker.
 
-## A mutex you can actually review
+## A lock you can actually review
 
-A compare-exchange spinlock is a teaching toy. In the browser it can livelock with a tab in the background. Prefer a wait/notify lock, or better: a single-producer single-consumer ring buffer with atomic head/tail and no lock at all. If you need a general mutex, ask whether the work should have been a job queue with ownership transfer instead of shared mutation.
+A spinlock built on `compareExchange` (a loop that keeps trying to grab the lock) is a teaching toy. In a browser, a background tab is slowed down, and the spinlock can get stuck. Better options:
 
-WASM threads (pthreads) sit on this same primitive. If your build enables threads, you inherited SAB requirements and a data-race story in C++ as well as JS. Treat the linear memory as hostile shared state: no JS object graphs, no assuming `Date.now` is a fence.
+1. A lock based on `wait` and `notify`.
+2. Better still, a **single-producer, single-consumer (SPSC) ring buffer**: one thread writes, one thread reads, and atomic head and tail positions mean no lock is needed at all.
 
-Use shared memory when profiling said copies were the tax. Use messages when a race would be worse than a copy. That split will keep you out of the comments on a three-year-old GitHub issue titled "random NaNs in the audio thread."
+If you think you need a general-purpose mutex, first ask whether the work should be a job queue that hands ownership over, instead of shared data that both sides change.
 
-## A worked SPSC ring
+WebAssembly threads (compiled from C or C++ pthreads) are built on this same feature. If your build turns on threads, you also inherit the SAB requirements, and data races in the C++ as well as the JavaScript. Treat that shared memory as dangerous: no JavaScript object graphs in it, and don't assume something like `Date.now` keeps operations in order.
 
-Producer worker writes samples into a `Float32Array` view on SAB. Head and tail are `Int32` indexes updated with `Atomics`. Producer advances tail after the payload is written; consumer waits with `Atomics.wait` on a seq word, then `load`s tail, copies a chunk out, advances head, `notify`s the producer if the buffer was full. No mutex. Two producers on the same ring is undefined: that is the “single” in SPSC.
+Use shared memory when profiling shows copying is the cost. Use messages when a race would be worse than a copy. Following that split keeps you out of a three-year-old GitHub issue titled "random NaNs in the audio thread."
 
-Document byte offsets in one comment block. Tests should run two workers in Node (`worker_threads`) with a deterministic fill pattern and assert no torn reads (a sequence number next to the payload, or wrap the payload in a checksum for the test).
+## Example: an SPSC ring buffer
 
-## Failure modes
+1. A producer worker writes audio samples into a `Float32Array` view of the SAB.
+2. The head and tail positions are `Int32` values, updated only with `Atomics`.
+3. The producer moves `tail` forward only *after* the data is written.
+4. The consumer waits with `Atomics.wait` on a sequence number, then `load`s `tail`, copies a chunk out, moves `head` forward, and `notify`s the producer if the buffer was full.
 
-**Non-atomic `++` on indexes.** Classic lost updates; buffer overruns.
+There's no mutex. Two producers on the same ring isn't supported. That's what "single" in SPSC means.
 
-**`wait` on the main thread.** Throws or is forbidden; freeze risk.
+Write down the byte offsets in one comment block. For tests, run two workers in Node (`worker_threads`) with a predictable fill pattern, and check there are no torn reads (half-written data). Put a sequence number next to the data, or wrap the data in a checksum for the test.
 
-**Missing COOP/COEP.** SAB is undefined; you “fix” it by polyfilling with copies and lose the point.
+## Common mistakes
 
-**Endianness and WASM.** Mixed views without a documented endian story.
+- **Non-atomic `++` on positions.** Updates get lost and the buffer overflows.
+- **`wait` on the main thread.** It throws or is forbidden, and risks freezing the page.
+- **Missing COOP/COEP headers.** SAB is undefined, so the feature silently doesn't work. Teams then "fix" it with a copying polyfill and lose the whole point.
+- **A spin loop instead of `wait`/`notify`**, burning a whole CPU core.
+- **Writing after transferring.** Posting the buffer to a worker as a transfer, then still writing to it from the main thread.
+- **Byte order with WebAssembly.** Mixing different views without a written decision on endianness (byte order).
+- **Background tab throttling.** Spinlocks get stuck. Even with `wait`/`notify`, you need a timeout so a dead producer doesn't leave a worker asleep forever.
 
-**Background tab throttling.** Spinlocks livelock; wait/notify still needs a timeout story so a dead producer does not park a worker forever.
+The root cause is shared memory without a protocol. Decide who writes which position, use `Atomics`, and set the isolation headers.
 
-## When not to use SAB
+## When not to use SharedArrayBuffer
 
-UI state, Redux stores, DOM nodes: message passing. Anything where a race is a security or money bug and you have not written a memory-model review. If copies of 128-byte messages are not in the profile, skip shared memory. If you cannot set isolation headers because of third-party iframes, you do not have SAB in the browser; use workers + transferables.
+- For UI state, Redux stores or DOM nodes, use message passing.
+- To send JSON to a worker, `postMessage` is enough.
+- If a race would be a security or money bug, and nobody has reviewed the memory model, don't.
+- If copying 128-byte messages doesn't show up in the profile, you don't need shared memory.
+- If third-party iframes stop you from setting the isolation headers, SAB isn't available in the browser. Use workers with transferables.
+- Don't invent a mutex when a queue message would do.
 
-## Review checklist
+Use SAB for high-rate numeric pipelines that you can prove are correct.
 
-- Isolation headers verified in production, not only localhost.
-- Only Atomics on shared indexes; layout documented.
-- No main-thread `wait`; prefer SPSC over a homemade mutex.
-- Profiled copies-before-SAB; teardown unparks waiters on worker exit.
+## Checklist
 
-## A worked failure mode
-
-A SAB is used as a lock without `Atomics.wait`/`notify`; a spin loop burns a core. Another posts the buffer to a worker after transferring it and still writes from the main thread. COOP/COEP headers are missing; the feature is silently unavailable in browsers. The failure is shared memory without a protocol. Define who writes which index, use Atomics, and set isolation headers.
-
-## When this is the wrong tool
-
-SharedArrayBuffer is the wrong tool for passing JSON to a worker; `postMessage` is enough. Do not invent a mutex if a queue message would do. Use SAB for high-rate numeric pipelines you can prove correct.
-
-A worked anti-pattern: the team ships the architecture, then staffs it like a toy. "SharedArrayBuffer and Atomics: Shared Memory Without Inventing a Mutex Wrong" needs boring operations, backups, timeouts, ownership, and a budget for the tax the idea always charges (compaction, replay, dual writes, extra latency, extra types). Unstaffed taxes come due at 2am. Put the tax in the design doc's cost section. If leadership wants the benefit without the tax, the honest answer is a smaller idea, not a heroic on-call rotation.
+- Isolation headers are confirmed in production, not just on localhost.
+- Shared positions are only touched with `Atomics`, and the layout is written down.
+- No `wait` on the main thread. Prefer SPSC to a homemade mutex.
+- Copying was profiled before choosing SAB. When a worker exits, any waiting threads are woken up.

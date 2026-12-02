@@ -18,11 +18,15 @@ sources:
     url: "https://github.com/tc39/proposal-promise-with-resolvers"
 ---
 
-The "deferred" pattern: construct a Promise and keep `resolve`/`reject` outside the executor: showed up in every test helper and message queue. People wrote it with `let resolve` in an outer scope, mistyped types, or subclassed Promise. **`Promise.withResolvers()`** returns `{ promise, resolve, reject }` from the standard library. Same semantics, no custom class.
+Sometimes you need to create a Promise now and resolve it later, from somewhere else in your code. This is called the **"deferred" pattern**. You keep the `resolve` and `reject` functions outside the function you pass to `new Promise`.
 
-## Where it is the right shape
+It turned up in every test helper and message queue. People wrote it with a `let resolve` in an outer scope, got the types wrong, or even subclassed Promise.
 
-A gate: wait until an event fires.
+**`Promise.withResolvers()`** does it for you. It returns `{ promise, resolve, reject }` straight from the standard library. It behaves exactly the same, with no custom class needed.
+
+## Where it fits
+
+**A gate: wait until an event happens.**
 
 ```js
 const { promise, resolve } = Promise.withResolvers();
@@ -30,18 +34,29 @@ button.addEventListener('click', resolve, { once: true });
 await promise;
 ```
 
-A queue: each waiter has a deferred; a producer resolves the next. A protocol: map correlation ids to resolvers, resolve on the matching response, reject on timeout. That last one **must** delete the map entry; leaking resolvers is a memory leak.
+**A queue:** each waiter gets its own deferred, and a producer resolves the next one in line.
 
-Don't use withResolvers when `new Promise(async (resolve) => …)` was already wrong (async executor). Don't use it to wrap callbacks that `util.promisify` already handles.
+**A request/response protocol:** keep a map from request IDs to their resolvers. Resolve the matching one when its response arrives, and reject it on timeout. In this case you **must** delete the map entry afterwards. Resolvers left in the map are a memory leak.
+
+**When not to use it:**
+
+- If you were about to write `new Promise(async (resolve) => …)`, that was already wrong. Don't use an async function as the executor.
+- Don't use it to wrap callback-style functions that `util.promisify` already handles.
 
 ## Errors
 
-`reject` without `await promise.catch` is an unhandled rejection if nobody awaits. Same as any Promise. TypeScript: `Promise.withResolvers<T>()` types `resolve` with `T`.
+If you call `reject` and nobody is awaiting the promise or has attached `.catch`, you get an unhandled rejection, just like any other Promise.
 
-Polyfill for older runtimes is a few lines; prefer the native method in Node 22+ / modern browsers.
+In TypeScript, `Promise.withResolvers<T>()` types `resolve` to accept a `T`.
 
-## Tests
+A polyfill for older runtimes is only a few lines. In Node 22+ and modern browsers, use the built-in method.
 
-A deferred is nicer than a boolean flag plus `setTimeout` poll. Resolve when the fake server fires. Still prefer fake timers over real clocks.
+## In tests
 
-Read MDN's examples, then delete your project's `createDeferred()` utility if it is identical. The language grew the helper because the pattern was universal, not because it is a new concurrency model. It is `new Promise` with the executor inverted. Use it for inversion of control, not as a substitute for `async/await` linear flows.
+A deferred is nicer than a boolean flag plus a `setTimeout` loop that keeps checking it. Resolve it when the fake server fires. But still prefer fake timers over a real clock.
+
+## Getting started
+
+Read the examples on MDN. Then, if your project has its own `createDeferred()` helper that does exactly the same thing, delete it.
+
+The language added this helper because everyone was writing the pattern, not because it's a new way of doing concurrency. It's just `new Promise` turned inside out. Use it when the code that resolves the promise lives somewhere else, not as a replacement for straightforward `async/await` code.

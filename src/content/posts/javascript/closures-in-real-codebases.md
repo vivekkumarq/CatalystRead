@@ -13,11 +13,13 @@ tags:
   - Frontend Engineering
 ---
 
-Every JavaScript tutorial teaches closures with a counter function that increments on each call. It's a fine demonstration of the mechanism, but it doesn't explain why closures matter day to day. In real codebases, closures are the thing that makes memoization work, the thing that gave us private state before `#private` fields existed, and, less happily, the thing behind a whole category of stale-data bugs in React.
+Every JavaScript tutorial teaches closures with a counter function that goes up by one each time you call it. That shows how they work, but not why they matter in everyday code.
 
-## Memoization is just a closure over a cache
+A **closure** is a function that remembers the variables from the place where it was created, even after that place has finished running. In real codebases, closures are what make memoization work. They gave us private state long before `#private` fields existed. And, less happily, they cause a whole family of stale-data bugs in React.
 
-The simplest useful closure pattern is a function that remembers results between calls by capturing a cache variable in its enclosing scope:
+## Memoization is a closure over a cache
+
+Memoization means remembering a function's results so you don't compute them twice. The simplest version is a function that holds on to a cache variable from the scope around it:
 
 ```javascript
 function memoize(fn) {
@@ -34,11 +36,11 @@ function memoize(fn) {
 const expensiveLookup = memoize((id) => db.querySync(id));
 ```
 
-The returned function keeps a live reference to `cache` even after `memoize` has returned and its stack frame is gone. That's the entire mechanism. No special syntax, just a function that outlives the scope it was created in while still holding a reference to that scope's variables.
+The function that `memoize` returns keeps a live reference to `cache`, even after `memoize` itself has finished. That's the whole trick. There's no special syntax. It's just a function that outlives the scope it was made in, while still holding on to that scope's variables.
 
 ## Private state before `#private` fields
 
-Before class fields got real privacy syntax, the module pattern used closures to fake it, and you'll still find this all over older codebases and some libraries that target older runtimes:
+Before classes had real private fields, the "module pattern" used closures to fake privacy. You'll still see it a lot in older code, and in libraries that support older runtimes:
 
 ```javascript
 function createCounter(start = 0) {
@@ -57,11 +59,11 @@ counter.increment();
 console.log(counter.value()); // 2, and count is unreachable from outside
 ```
 
-Nothing external can touch `count` directly. There's no property to read off the returned object. This is functionally equivalent to a `#count` private field, and it predates that syntax by well over a decade.
+Nothing outside can touch `count` directly. There's no property on the returned object to read it from. It works just like a `#count` private field, and it's more than a decade older than that syntax.
 
 ## Event handler factories
 
-Closures are also how you parameterize handlers without extra state management:
+Closures also let you create handlers with built-in parameters, without any extra state:
 
 ```javascript
 function createRemoveHandler(itemId, onRemove) {
@@ -76,11 +78,13 @@ items.forEach((item) => {
 });
 ```
 
-Each handler closes over its own `itemId`, so you don't need a shared mutable variable or a data attribute lookup at click time.
+Each handler remembers its own `itemId`. You don't need a shared variable that changes, or a lookup of a data attribute when the button is clicked.
 
-## The stale closure problem in React
+## Stale closures in React
 
-This is where closures stop being purely convenient. A function component re-renders by calling itself again, and each render creates a fresh closure over that render's props and state. A callback created in one render: say, inside a `useEffect` with an empty dependency array: keeps referencing the variables from the render it was created in, not the current ones.
+This is where closures stop being simply handy.
+
+A React function component re-renders by being called again. Each render creates fresh closures over *that render's* props and state. A callback created during one render, for example inside a `useEffect` with an empty dependency array, keeps seeing the variables from the render where it was created. It never sees the newer ones.
 
 ```javascript
 function Timer({ onTick }) {
@@ -98,18 +102,36 @@ function Timer({ onTick }) {
 }
 ```
 
-The fix is either an updater function (`setCount((c) => c + 1)`, which doesn't need to close over `count` at all) or including `count` in the dependency array so the effect re-subscribes with a fresh closure each render. Understanding that this is a closure problem, not a "React bug," is what makes the dependency array make sense instead of feeling like arbitrary linting.
+There are two fixes:
+
+- Use an updater function, `setCount((c) => c + 1)`. It gets the latest value passed in, so it doesn't need to remember `count` at all.
+- Add `count` to the dependency array, so the effect is recreated with a fresh closure after each change.
+
+Once you see that this is a closure problem, not a "React bug", the dependency array starts to make sense instead of feeling like a random lint rule.
 
 ## The memory cost
 
-Closures keep their entire enclosing scope alive, not just the variables they reference: if a closure captures one variable from a scope that also holds a large array, that array can't be garbage collected until the closure itself is unreachable. This matters most for long-lived closures: event listeners never removed, timers never cleared, or callbacks stored in module-level caches. It's rarely worth avoiding closures over it, but it's worth knowing when auditing a memory leak that everything a closure could reach counts as reachable.
+A closure can keep its surrounding scope alive. In practice, if a closure captures one small variable from a scope that also holds a huge array, that array may not be freed until the closure itself is no longer reachable.
 
-## A worked failure mode
+This matters most for closures that live a long time:
 
-A loop of async handlers closes over `var i` (or a reused `let` in a poorly transpiled bundle) and every handler sees the last index. A React effect closes over stale props because the dependency array omitted them; the closure is "correct JS" and wrong product. A cache of callbacks retains the entire request object via a closure and leaks memory. The failure is lifetime: what the function sees vs what you think it saw. Capture values you need, bind explicitly, and do not retain large objects in long-lived callbacks.
+- event listeners that are never removed,
+- timers that are never cleared,
+- callbacks stored in module-level caches.
 
-## When this is the wrong tool
+It's rarely worth avoiding closures because of this. But when you're hunting a memory leak, remember that anything a closure can reach counts as still in use.
 
-Clever closures are the wrong tool when a named function with parameters would be clearer. Do not hide globals in closures to avoid passing deps. Use closures for small adapters; pass explicit context for long-lived workers.
+## A real way this goes wrong
 
-Treat the counterexample as part of the spec. Someone will apply "Closures in Real Codebases, Not Just Interview Questions" to a problem that only looks similar at the noun level: same words, different constraints. Require a one-page fit check: scale, consistency, failure domains, and who is on call. If two of those are guesses, run a spike, not a rewrite. The expensive bugs are not the ones in the happy-path tutorial; they are the ones where the tutorial's silent assumptions were load-bearing.
+- A loop sets up async handlers that close over `var i` (or a `let` that a bad transpiler turned back into one shared variable). Every handler sees the last index.
+- A React effect captures old props because they were left out of the dependency array. The code is valid JavaScript and still wrong for the product.
+- A cache of callbacks keeps an entire request object alive through a closure, and memory leaks.
+
+The root problem is lifetime: what the function actually sees versus what you think it saw. Capture only the values you need, pass things in explicitly, and don't keep large objects alive inside long-lived callbacks.
+
+## When not to be clever
+
+- If a named function with parameters would be clearer, use that instead of a clever closure.
+- Don't hide global state inside closures just to avoid passing dependencies.
+
+Closures are great for small adapters. For long-lived workers, pass context in explicitly.

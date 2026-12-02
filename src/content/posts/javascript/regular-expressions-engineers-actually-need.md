@@ -12,11 +12,18 @@ tags:
   - Node.js
 ---
 
-Most engineers know just enough regex to write `/^\d+$/` and then start copy-pasting from Stack Overflow the moment things get harder. That's fine for simple validation, but a handful of features (named groups, lookaround, sticky matching, and Unicode property escapes) cover the vast majority of real-world text extraction and validation tasks, and they're worth actually learning instead of reassembling from memory every time.
+Most engineers know just enough regex (regular expressions) to write `/^\d+$/`, then start copying from Stack Overflow as soon as things get harder. That's fine for simple checks.
 
-## Named capture groups make regex maintainable
+But four features cover most real-world text extraction and validation, and they're worth actually learning instead of piecing together from memory each time:
 
-Numbered capture groups (`match[1]`, `match[2]`) are unreadable six months later and break silently if someone reorders the pattern. Named groups fix both problems.
+1. named capture groups,
+2. lookahead and lookbehind,
+3. the global and sticky flags (and their `lastIndex` trap),
+4. Unicode property escapes.
+
+## Named capture groups keep regex readable
+
+Numbered groups like `match[1]` and `match[2]` are impossible to read six months later, and they silently break if someone reorders the pattern. Named groups fix both problems.
 
 ```javascript
 const logLine = "2026-02-08T14:32:01Z ERROR user_id=4821 failed login";
@@ -29,11 +36,14 @@ if (match) {
 }
 ```
 
-This is the pattern you want for log parsing, structured extraction from semi-structured text, and anywhere the capture groups have obvious semantic meaning.
+`(?<name>...)` gives a group a name, and `match.groups` gives you the results by name. Use this for parsing logs, pulling data out of semi-structured text, and anywhere the groups have an obvious meaning.
 
-## Lookahead and lookbehind for context without consuming it
+## Lookahead and lookbehind: check the context without matching it
 
-Lookaround lets you assert that something precedes or follows a match without including it in the matched text. This is the tool for "match a number but only if it's followed by a currency symbol" or "match a word but only if it's not preceded by a specific prefix."
+**Lookaround** lets you check what comes before or after a match without including it in the result. It's the tool for "match a number, but only if `px` follows it" or "match a word, but only if a certain prefix doesn't come before it."
+
+- `(?=...)` is a **lookahead**: what follows must match.
+- `(?<!...)` is a **negative lookbehind**: what comes before must *not* match.
 
 ```javascript
 // Match digits only when immediately followed by "px"
@@ -46,11 +56,13 @@ const realErrors = text.match(/(?<!no )error/g);
 // ["error"] — only the first one
 ```
 
-Lookbehind support is universal in current engines, but if you're writing a library that has to run in genuinely ancient environments, check your target runtime first. It was the last of the four lookaround forms to land everywhere.
+Lookbehind works in all current engines. But if you're writing a library that must run in really old environments, check first. Lookbehind was the last of the four lookaround forms to be supported everywhere.
 
-## The `g`/`y` flag and `lastIndex` gotcha
+## The `g`/`y` flag and the `lastIndex` trap
 
-Using a regex with the global flag in a loop with `.exec()` mutates the regex object's `lastIndex` property between calls. This is a well-known footgun: reusing the same global regex literal across unrelated calls without resetting `lastIndex` produces matches that silently start from the wrong position.
+A regex with the global (`g`) or sticky (`y`) flag remembers where it stopped, in a property called `lastIndex`. Calling `.exec()` updates it each time.
+
+That's a well-known trap. If you reuse the same global regex for unrelated strings without resetting `lastIndex`, the next search silently starts from the wrong position.
 
 ```javascript
 const re = /\d+/g;
@@ -58,11 +70,18 @@ re.exec("abc123"); // matches "123", lastIndex now 6
 re.exec("abc123"); // starts searching from index 6, finds nothing — returns null unexpectedly
 ```
 
-The fix is either to avoid reusing a stateful global regex across calls, or to explicitly reset `re.lastIndex = 0` before each independent use. `matchAll` sidesteps this entirely. It returns an iterator and doesn't require you to manage state manually, so prefer it over manual `exec` loops when you just need every match.
+The fixes:
+
+- Don't reuse a global regex across separate calls, or
+- reset it with `re.lastIndex = 0` before each new use, or
+- use `matchAll`, which returns an iterator and handles this for you. Prefer it over manual `exec` loops when you just want every match.
 
 ## Unicode property escapes for real-world text
 
-`\w` and `\d` assume ASCII-ish input. If your app handles names, addresses, or free text from users worldwide, `\p{L}` (any letter in any script) and `\p{N}` (any number) with the `u` flag are what you actually want.
+`\w` and `\d` assume mostly English, ASCII-style text. If your app handles names, addresses or free text from users around the world, use these with the `u` flag:
+
+- `\p{L}`: any letter, in any script.
+- `\p{N}`: any number.
 
 ```javascript
 const isLetters = (s) => /^\p{L}+$/u.test(s);
@@ -73,14 +92,22 @@ isLetters("hello1");  // false
 
 ## When to stop using regex
 
-Regex is a poor tool for anything with nesting or recursive structure: matching balanced parentheses, parsing JSON, or extracting values from HTML. It's not that it's impossible for simple cases, it's that the pattern becomes unreadable and fragile faster than you'd expect. The rule of thumb: if you find yourself writing a regex to validate or extract from a format that has its own grammar (JSON, HTML, a config DSL), stop and use an actual parser or the format's official library. Regex is for flat, line-oriented, or token-level matching, not for structure.
+Regex is a poor fit for anything nested or recursive: matching balanced brackets, parsing JSON, or pulling values out of HTML. It isn't impossible for simple cases, but the pattern becomes unreadable and fragile much faster than you'd expect.
 
-## A worked failure mode
+Rule of thumb: if you're writing a regex for a format that has its own grammar (JSON, HTML, a config language), stop and use a real parser or the format's official library. Regex is for flat, line-by-line or token-level matching, not for structure.
 
-An email regex from a wiki is catastrophic backtracking on a long `a@a.a.a...` string and pins the event loop. A parser uses regex to match HTML. Unicode is forgotten; `\w` misses letters. The failure is unbounded regex on untrusted input and the wrong parser. Use possessive/`atomic` where available, timeouts, and a real parser for grammars.
+## A real way this goes wrong
 
-## When this is the wrong tool
+- An email regex copied from a wiki hits **catastrophic backtracking** on a long string like `a@a.a.a...`. The regex engine tries a huge number of combinations and freezes the event loop.
+- Someone parses HTML with regex.
+- Unicode is forgotten, and `\w` misses letters like `é`.
 
-Regex is the wrong tool for nested HTML, CSV with quotes, and email validation per RFC. Do not paste 20-year-old patterns. Use regex for simple tokens and bounded line patterns.
+The root problem is running an unbounded regex on untrusted input, and using regex where a parser belongs. Use atomic or possessive patterns where your engine supports them, add timeouts, and use a real parser for anything with a grammar.
 
-A second, quieter failure is operational: the idea is copied from a talk into a path that has no rollback, no owner, and no metric that would show the invariant breaking. For "The Regular Expressions Engineers Actually Need", that usually means a Friday deploy with production as the first realistic test. Write down the user-visible symptom, the invariant, and the revert before you scale the pattern. If revert is a data rewrite, you do not have a revert. You have a project. Practice the failure in staging with production-sized data at least once, or you will practice it on customers.
+## When not to use regex
+
+- Nested HTML.
+- CSV with quoted fields.
+- Full email validation according to the RFC.
+
+Don't paste in 20-year-old patterns you don't understand. Use regex for simple tokens and line patterns with clear limits.

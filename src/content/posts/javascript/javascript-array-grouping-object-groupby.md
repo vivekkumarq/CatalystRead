@@ -18,9 +18,14 @@ sources:
     url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Map/groupBy"
 ---
 
-Grouping an array by a key used to be `reduce` into `Record<string, T[]>` with an `||= []` push. **`Object.groupBy(iterable, fn)`** returns a null-prototype object of arrays. **`Map.groupBy(iterable, fn)`** returns a `Map` whose keys can be **any** value (objects, numbers) without string coercion.
+Grouping an array by a key used to mean writing a `reduce` that builds an object of arrays, with an `||= []` and a `push` for each item. JavaScript now has two built-in functions for this:
 
-## Object versus Map
+- **`Object.groupBy(iterable, fn)`** returns a plain object of arrays. The object has no prototype (more on that below).
+- **`Map.groupBy(iterable, fn)`** returns a `Map`. Its keys can be **any** value, including objects and numbers, and they aren't turned into strings.
+
+In both cases, `fn` is called for each item and returns the key that item belongs under.
+
+## Object or Map?
 
 ```js
 const rows = [
@@ -32,22 +37,24 @@ const byType = Object.groupBy(rows, r => r.type);
 // { a: […], b: […] }  (null prototype)
 ```
 
-`Object.groupBy` stringifies keys (ToPropertyKey). `1` and `'1'` collide. Use `Map.groupBy` for numeric or object keys:
+`Object.groupBy` turns every key into a string, because object keys are strings. So `1` and `'1'` end up in the same group. If your keys are numbers or objects, use `Map.groupBy`:
 
 ```js
 Map.groupBy(points, p => p.bucket);
 ```
 
-Null prototype means `byType.toString` is not a method from `Object.prototype` — a small security/hygiene win if you iterate keys from user data. `for…in` still needs care; prefer `Object.entries`.
+**What "null prototype" means:** the returned object doesn't inherit from `Object.prototype`. So `byType.toString` isn't a built-in method that could clash with a group called `"toString"`. That's a small safety and tidiness win when keys come from user data. Still, prefer `Object.entries` over `for…in` when you loop over it.
 
-## Lazy iterables
+## Things to know
 
-The first argument is iterable. A generator is consumed once. The callback should be pure; it is the key selector, not a mapper. To map and group, map first (iterator helper or array).
-
-Not a sort. Groups appear in **first-seen key order** for Object (ordinary object key order rules) and insertion order for Map. Within a group, original encounter order is preserved.
+- **Any iterable works as input**, not just arrays. A generator can only be read once, though.
+- **Keep the callback pure.** Its only job is to pick the key. It isn't a mapping function. If you want to transform and group, transform first (with an array method or an iterator helper), then group.
+- **It doesn't sort.** For `Object.groupBy`, groups appear in the order their keys were first seen (following normal object key-order rules). For `Map.groupBy`, groups appear in insertion order. Inside each group, items keep their original order.
 
 ## Support and lodash
 
-Lodash `groupBy` is similar to `Object.groupBy` with prototype quirks. Native methods are smaller. Polyfill for older browsers. TypeScript: ensure lib includes the ES2024 (or whichever year your target uses) signatures.
+Lodash's `groupBy` works much like `Object.groupBy`, but with some prototype quirks. The built-in versions mean one less dependency. Use a polyfill for older browsers. In TypeScript, make sure your `lib` setting includes ES2024 (or whichever year your target uses) so the types are available.
 
-Read both MDN pages; the Map version is the one people miss when they group by a Date or a tuple. Then delete a 12-line reduce. The ritual was never the domain logic.
+## Getting started
+
+Read both MDN pages. The `Map` version is the one people forget when they need to group by a `Date` or a tuple. Then go and delete a 12-line `reduce`. All that boilerplate was never your real logic.
