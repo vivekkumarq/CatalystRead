@@ -12,11 +12,17 @@ tags:
   - Engineering Practices
 ---
 
-Code review works fine at five engineers on shared context and vibes. At fifty, the informal version breaks in predictable ways: review queues back up, standards drift by reviewer, and the loudest reviewer's preferences start functioning as unwritten policy. Scaling review isn't about better tooling first. It's about making the informal parts explicit before they cause damage.
+Code review works fine with five engineers who share context and good vibes. At fifty, the informal version breaks in predictable ways:
 
-## Separate "Must Fix" From "Consider"
+- review queues back up,
+- standards drift depending on who reviews,
+- the loudest reviewer's preferences quietly become unwritten policy.
 
-The single highest-leverage habit is distinguishing blocking feedback from optional feedback, explicitly, in the comment itself:
+Scaling review isn't about better tools first. It's about writing down the informal parts before they cause damage.
+
+## Separate "must fix" from "consider"
+
+The single most useful habit is marking each comment as blocking or optional, right in the comment:
 
 ```text
 [blocking] This query is unindexed on a table with 40M rows — will time out in prod.
@@ -24,15 +30,26 @@ The single highest-leverage habit is distinguishing blocking feedback from optio
 [question] Why retry here instead of at the caller?
 ```
 
-Without a convention like this, every comment reads as equally mandatory, and authors either bikeshed on nits (extending review time for no quality gain) or learn to numbly resolve everything without judgment, including the comment that actually mattered. Prefixing severity costs the reviewer three seconds and saves the author from guessing.
+Without a convention like this, every comment reads as equally mandatory. Authors then either argue over small details (making review longer for no gain in quality), or learn to resolve everything without thinking, including the one comment that really mattered.
 
-## Write Down What "Good" Means
+Adding a severity tag costs the reviewer three seconds, and saves the author from guessing.
 
-Most review friction isn't about correctness. It's undocumented style preference dressed up as an objective critique. A short, living style guide (even one page: naming conventions, error handling patterns, when to add a comment) turns "I'd do this differently" into either "this violates our documented convention, please fix" or "this is a genuine preference, not a blocker", and makes it possible to update the convention itself when enough people disagree with it, instead of relitigating it in every PR.
+## Write down what "good" means
 
-## Bound the Review, Don't Just Bound the Diff
+Most review friction isn't about correctness. It's undocumented personal preference, dressed up as objective criticism.
 
-"Keep PRs small" is common advice and still correct, but the part usually left out is bounding *review turnaround time*, not just PR size. A team norm of "first response within one business day" does more for velocity than any diff-size limit, because the actual cost of slow review isn't the time spent reviewing. It's the context-switch tax on the author who has moved on to something else and now has to reload a PR from three days ago.
+A short, living style guide fixes this. Even one page is enough: naming conventions, how to handle errors, when to add a comment. It turns "I'd do this differently" into one of two things:
+
+- "This breaks our documented convention, please fix it", or
+- "This is just my preference, not a blocker."
+
+It also lets you change the convention itself when enough people disagree with it, instead of re-arguing it in every pull request.
+
+## Limit review time, not just PR size
+
+"Keep PRs small" is common advice, and still right. The part people usually leave out is limiting how long a review takes to *start*.
+
+A team rule like "first response within one business day" does more for speed than any limit on diff size. The real cost of slow review isn't the time spent reviewing. It's the context-switching cost for the author, who has moved on to other work and now has to reload a PR from three days ago.
 
 | Failure mode | Root cause | Fix |
 | ------------- | ---------- | --- |
@@ -41,26 +58,52 @@ Most review friction isn't about correctness. It's undocumented style preference
 | Author demoralized by tone | No shared severity convention | Tag comments blocking/nit/question |
 | One reviewer bottlenecks everything | No load balancing | Rotate reviewers, don't let ownership calcify |
 
-## Automate What Doesn't Need a Human Opinion
+## Automate what doesn't need a human opinion
 
-Formatting, import ordering, basic linting, and test coverage thresholds should never appear as PR comments. They should fail CI before a human looks at the diff. Every one of those comments a human writes is attention not spent on the things a linter genuinely can't judge: is this the right abstraction, does this handle the actual failure mode, does this match how the rest of the system already does things. Teams that skip this step end up with senior engineers spending review time on semicolons.
+Formatting, import order, basic linting and test coverage thresholds should never show up as PR comments. They should fail CI before a human even looks at the diff.
 
-## The Cultural Part
+Every one of those comments a human writes is attention *not* spent on what a linter can't judge:
 
-None of the above works if review is treated as a gate to survive rather than a second pair of eyes genuinely trying to catch what the author missed. That tone comes from the top of the team, not from a guideline doc: reviewers who ask questions instead of issuing verdicts, and authors who don't take blocking comments personally, are a leadership example more than a written policy. The mechanics above just remove the friction that makes a bad culture worse; they don't substitute for the culture itself.
+- Is this the right abstraction?
+- Does it handle the real way things fail?
+- Does it match how the rest of the system already works?
 
-## A worked example
+Teams that skip automation end up with senior engineers reviewing semicolons.
 
-PRs under 400 lines. Reviewer SLA 1 business day. Checklist: tests, rollback, logs, not nits-first. "Nit:" prefix. Owners via CODEOWNERS, not pinging everyone. A weekly 20-minute calibration on one PR. You measure time-to-first-review, not comments per line.
+## The cultural part
 
-A blocked PR: reviewer posts the question, author answers in code, not a 40-comment thread.
+None of this works if review is treated as a gate to survive, rather than a second pair of eyes genuinely trying to catch what the author missed.
 
-## Failure modes
+That tone comes from the team's leaders, not a guideline document. Reviewers who ask questions instead of issuing verdicts, and authors who don't take blocking comments personally, are an example set by leadership more than a written policy. The mechanics above just remove the friction that makes a bad culture worse. They can't replace the culture itself.
 
-Review as gate for power. Drive-by style nits blocking a security fix. Rubber stamps. 3000-line PRs. Review after merge. Personal tone. Requiring 5 approvers. Using review to redesign from scratch.
+## A setup that works
 
-Hero reviewers as SPOF.
+- PRs under 400 lines.
+- Reviewers respond within one business day.
+- A checklist that starts with tests, rollback and logging, not nits.
+- A "Nit:" prefix for small suggestions.
+- Owners assigned through CODEOWNERS, instead of pinging everyone.
+- A weekly 20-minute calibration session on one PR.
+- Measure time to first review, not comments per line.
 
-## When this is the wrong tool
+When a PR is blocked, the reviewer asks the question, and the author answers in code, not in a 40-comment thread.
 
-Pairing can replace review for a spike. Formal review is the wrong tool for a typo in a comment you can commit yourself if policy allows. Do not copy FAANG review theater for a 3-person team. If the build is red, review is later. Architecture belongs in an RFC before a 50-file PR.
+## Common mistakes
+
+- Using review as a power gate.
+- Drive-by style nits holding up a security fix.
+- Rubber-stamp approvals.
+- 3,000-line PRs.
+- Reviewing after merging.
+- A personal, hostile tone.
+- Requiring five approvers.
+- Using review to redesign everything from scratch.
+- One "hero" reviewer who becomes a single point of failure.
+
+## When formal review is the wrong tool
+
+- For a spike, pairing can replace review.
+- A typo in a comment doesn't need a formal review, if your policy lets you commit it yourself.
+- Don't copy big-tech review rituals for a three-person team.
+- If the build is red, fix that first. Review comes later.
+- Architecture belongs in an RFC *before* a 50-file PR.

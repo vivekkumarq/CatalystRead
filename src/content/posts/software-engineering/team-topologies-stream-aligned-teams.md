@@ -19,11 +19,26 @@ sources:
     url: "https://teamtopologies.com/resources"
 ---
 
-Conway's law says the org chart leaks into the architecture. **Team Topologies** (Skelton and Pais) gives four team types so you can **choose** the leak. **Stream-aligned** teams own a flow of change to a user-facing value stream. **Platform** teams provide internal products that reduce cognitive load. **Enabling** teams coach (temporarily). **Complicated-subsystem** teams wrap a gnarly domain (a pricing engine, a codec) so stream teams need not all become specialists.
+**Conway's law** says your org chart leaks into your architecture: systems end up shaped like the teams that build them.
 
-## Cognitive load is the constraint
+**Team Topologies**, by Matthew Skelton and Manuel Pais, gives you four team types, so you can *choose* how that leak happens:
 
-A stream team that must also be a Kubernetes distro vendor, a DBA, and a mobile shop will not stream. The platform's job is a **paved road** with a good UX, not a ticket queue named "platform." If stream teams open an incident ticket to get a namespace, you built a bottleneck, not a platform. Interaction mode should be **X-as-a-Service** for a mature platform, **collaboration** while the API is being discovered, and **facilitating** for enabling teams.
+- **Stream-aligned teams** own the flow of changes for one stream of value that users see.
+- **Platform teams** build internal products that reduce how much other teams need to know.
+- **Enabling teams** coach other teams, temporarily.
+- **Complicated-subsystem teams** look after a genuinely hard area (a pricing engine, a video codec), so every stream team doesn't have to become a specialist.
+
+## Cognitive load is the real limit
+
+A stream team that also has to be a Kubernetes distribution vendor, a database administrator and a mobile shop won't deliver a steady stream of anything. It's simply carrying too much in its head.
+
+The platform's job is to provide a **paved road** with a good user experience, not a ticket queue with "platform" in its name. If stream teams have to open a ticket to get a namespace, you've built a bottleneck, not a platform.
+
+Teams interact in different **modes**:
+
+- **X-as-a-Service**, for a mature platform: teams just use it.
+- **Collaboration**, while an API is still being worked out together.
+- **Facilitating**, for enabling teams coaching others.
 
 ```text
 stream  --X-as-a-Service-->  platform (golden paths)
@@ -31,16 +46,28 @@ stream  --collaboration-->   complicated-subsystem (early)
 enabling --facilitating-->   stream (for a quarter, then leave)
 ```
 
-Reverse Conway: split services along the team boundaries you want, don't share a database across two stream teams "for efficiency."
+**Reverse Conway:** split your services along the team boundaries you *want*. Don't share one database between two stream teams "for efficiency".
 
 ## Anti-patterns the book names
 
-A frontend team / backend team split that requires a project manager to ship a checkbox. A platform that is a collection of specialists with no product manager. Enabling teams that become permanent owners. Matrix org with dotted lines that recreate silos.
+- A frontend team and a backend team, split so that shipping a checkbox needs a project manager.
+- A platform made of specialists, with no product manager.
+- Enabling teams that quietly become permanent owners.
+- A matrix organization whose dotted lines recreate the old silos.
 
-Team size: small enough for trust, large enough to ship. Dunbar-ish limits apply; the book prefers the "two-pizza" heuristic without pretending it is physics.
+**Team size:** small enough for trust, large enough to ship. Roughly Dunbar-style limits apply. The book prefers the "two-pizza team" rule of thumb, without pretending it's physics.
 
-## How to use this without a reorg theater
+## How to use this without reorganization theatre
 
-Map value streams. Name the cognitive load (too many tools, too many services). Pick one platform surface to productize (CI, observability, or a developer portal, not all three in a month). Time-box an enabling engagement. If after six months every change still needs a CAB and three teams, you have a topology of **coordination**, not streams.
+1. Map your value streams.
+2. Name where cognitive load is too high: too many tools, too many services.
+3. Pick **one** platform area to turn into a product: CI, observability or a developer portal. Not all three in one month.
+4. Time-box any enabling engagement.
 
-Read Team Topologies' team types and interaction modes chapters. Then look at your last quarter's dependencies. Each arrow that is "wait for the other team" is a candidate for a platform API or a team merge. The vocabulary is useful only if it changes who waits on whom.
+If, six months later, every change still needs a change advisory board and three teams, you have a topology of **coordination**, not streams.
+
+## Getting started
+
+Read the chapters on team types and interaction modes in *Team Topologies*. Then look at last quarter's dependencies between teams.
+
+Every arrow that means "waiting for the other team" is a candidate for a platform API, or for merging two teams. The vocabulary is only useful if it changes who waits on whom.

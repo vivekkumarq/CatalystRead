@@ -12,11 +12,13 @@ tags:
   - Engineering Practices
 ---
 
-Most engineering docs die the same way: written once at high effort, read twice, then silently wrong for the next two years while still ranking first in search. The problem usually isn't writing quality. It's that the doc was never designed to be found, trusted, or maintained, three properties that have nothing to do with prose style.
+Most engineering docs die the same way. They're written once, with a lot of effort, read twice, and then stay quietly wrong for the next two years, while still coming top in search.
 
-## Write for the Question, Not the Topic
+The problem usually isn't the writing. It's that the doc was never designed to be **found**, **trusted** or **maintained**. Those three things have nothing to do with prose style.
 
-Docs organized around "here is everything about X" force every reader to find their specific question inside a wall of context they didn't ask for. Docs organized around the actual questions people bring get read and get reused, because a reader can scan headers and land directly on their answer.
+## Write for the question, not the topic
+
+Docs organized as "here's everything about X" force every reader to dig through context they didn't ask for to find their one question. Docs organized around the questions people actually bring get read and reused, because readers can scan the headings and land right on their answer.
 
 ```text
 Bad heading:    "Authentication"
@@ -25,34 +27,52 @@ Better heading: "How do I get a token for local development?"
                 "How do I rotate a service account's credentials?"
 ```
 
-This isn't just a formatting preference: it changes what gets written. "Authentication" invites a comprehensive architecture explainer; "how do I get a token for local development" forces the answer to actually be a procedure, which is what most readers of that doc need at that moment.
+This isn't just formatting. It changes *what gets written*.
 
-## State Freshness Explicitly
+- "Authentication" invites a sweeping architecture essay.
+- "How do I get a token for local development?" forces the answer to be a set of steps, which is what most readers need at that moment.
 
-The single most damaging thing a doc can do silently is go stale without saying so. A reader has no way to distinguish "current and correct" from "accurate as of a system that no longer exists" unless the doc tells them. Two cheap habits fix most of this:
+## Say clearly how fresh it is
 
-- A visible "last verified" date, separate from "last edited": someone fixing a typo shouldn't reset the trust signal for content they didn't actually re-check.
-- An explicit scope statement at the top: what this doc covers and, just as usefully, what it doesn't, "this covers the staging deploy process; production deploys are in [doc]" saves a reader from applying staging instructions to production and finding out the hard way.
+The most damaging thing a doc can do is go out of date *silently*. A reader can't tell "current and correct" from "accurate for a system that no longer exists", unless the doc says so.
 
-## Owned Docs Survive; Orphaned Docs Rot
+Two cheap habits fix most of this:
 
-A doc with no named owner degrades the moment the system it describes changes, because updating it isn't anyone's job. It's everyone's, which in practice means no one's. Docs that stay accurate over years tend to share one mechanism: an owner attached at creation, a team rather than always an individual since individuals leave, and that ownership is discoverable from the doc itself, not buried in a wiki permissions page nobody checks.
+- **A visible "last verified" date**, separate from "last edited". Someone fixing a typo shouldn't reset the trust signal for content they didn't actually re-check.
+- **A scope statement at the top**: what this doc covers, and just as usefully, what it doesn't. For example: "This covers the staging deploy process. Production deploys are in [doc]." That stops a reader applying staging steps to production and finding out the hard way.
 
-## Delete Aggressively
+## Owned docs survive. Orphaned docs rot.
 
-Doc quality is a subtraction problem as much as an addition problem. A wrong doc that ranks well in search is worse than no doc at all. It actively costs readers time and can lead them into wrong actions with more confidence than "I couldn't find anything" would. Treat doc deletion as a normal, low-ceremony action: when a system is deprecated, its docs get deleted or explicitly marked deprecated in the same change, not left to be discovered wrong by the next confused reader.
+A doc with no named owner starts decaying the moment the system it describes changes. Updating it isn't anyone's job. It's everyone's, which in practice means no one's.
 
-## Optimize for Skimming First
+Docs that stay accurate for years tend to share one thing: an **owner** assigned when they're created. Make it a team rather than one person, because people leave. And make the ownership visible in the doc itself, not hidden in a wiki permissions page nobody checks.
 
-Most doc reads are not cover-to-cover: they're a scan for one fact, under time pressure, often during an incident. Front-load the answer, then the reasoning: a reader who needs the command should find it in the first few lines, not after three paragraphs of architectural context they can come back for if they want it. The doc that respects a skimming reader gets trusted enough to become someone's next bookmark; the one that doesn't gets replaced by a Slack DM to whoever remembers the answer, which is where undocumented tribal knowledge comes from in the first place.
+## Delete aggressively
 
-## A worked failure mode
+Doc quality is about removing as much as adding.
 
-A wiki page of 40 screenshots from last year; the commands 404. The doc starts with history. Readers need the command and the rollback. The failure is docs as archives. Put the task first, date it, and test the commands in CI if you can.
+A wrong doc that ranks well in search is worse than no doc at all. It wastes readers' time, and can lead them into the wrong action with more confidence than "I couldn't find anything" would.
 
-## When this is the wrong tool
+Make deleting docs a normal, low-ceremony thing. When a system is deprecated, delete its docs, or clearly mark them deprecated, *in the same change*. Don't leave them for the next confused reader to discover.
 
-A long guide is the wrong tool for a self-explanatory flag. Docs will not fix an unpublished API. Do not document a lie. Write when the next on-call will need the path.
+## Write for skimming first
 
-A second, quieter failure is operational: the idea is copied from a talk into a path that has no rollback, no owner, and no metric that would show the invariant breaking. For "Writing Engineering Docs People Actually Read", that usually means a Friday deploy with production as the first realistic test. Write down the user-visible symptom, the invariant, and the revert before you scale the pattern. If revert is a data rewrite, you do not have a revert. You have a project. Practice the failure in staging with production-sized data at least once, or you will practice it on customers.
-If a dry-run in staging with production-like volume does not reproduce the benefit, do not scale the idea on a hope and a dashboard. Ship the smaller version that you can revert in one deploy.
+Most people don't read a doc from start to finish. They scan for one fact, under time pressure, often during an incident.
+
+**Put the answer first, then the reasoning.** A reader who needs a command should find it in the first few lines, not after three paragraphs of architecture they can come back to later.
+
+The doc that respects a skimming reader earns enough trust to become someone's bookmark. The one that doesn't gets replaced by a Slack message to whoever remembers the answer. That's exactly where undocumented tribal knowledge comes from.
+
+## A real way this goes wrong
+
+A wiki page is made of 40 screenshots from last year, and its commands now return 404s. It starts with the history of the system, when readers need the command and how to roll it back.
+
+The root mistake is treating docs as archives. Put the task first, date it, and if you can, test the commands in CI.
+
+## When a long doc is the wrong tool
+
+- A self-explanatory flag doesn't need a long guide.
+- Docs won't fix an API that was never published.
+- Never document something that isn't true.
+
+Write the doc when the next on-call engineer will need the path. If it describes a risky change, include the symptom users would see and how to undo it.

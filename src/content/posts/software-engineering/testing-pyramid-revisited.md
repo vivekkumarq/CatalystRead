@@ -12,9 +12,11 @@ tags:
   - DevOps
 ---
 
-The testing pyramid (many unit tests, fewer integration tests, few end-to-end tests) is old enough to be taught as received wisdom rather than argued for, which is how it ends up misapplied. The shape was never the point; it was a proxy for a cost trade-off that's worth stating directly.
+The **testing pyramid** says: many unit tests, fewer integration tests, and only a few end-to-end tests. It's old enough that it's taught as received wisdom rather than argued for, and that's how it ends up misapplied.
 
-## The Trade-off the Shape Is Standing In For
+The shape was never the point. It was a stand-in for a cost trade-off, and it's worth stating that trade-off directly.
+
+## The trade-off behind the shape
 
 Each layer trades speed and isolation for realism:
 
@@ -24,11 +26,15 @@ Each layer trades speed and isolation for realism:
 | Integration | Seconds | Components wired together (real DB, no network) | Points at a boundary, not a line |
 | End-to-end | Minutes | The full system as a user experiences it | Points at "something's wrong," rarely where |
 
-More unit tests than integration tests, more integration than end-to-end, isn't a rule. It's what falls out of wanting fast feedback and precise failure signals as the default, reserving the slow, imprecise, but highly realistic layer for the things only it can catch: actual network behavior, real browser rendering, cross-service contracts under real infrastructure.
+"More unit tests than integration tests, and more integration than end-to-end" isn't a rule. It's what naturally happens when you want fast feedback and precise failure messages by default, and keep the slow, vague but very realistic layer for what only it can catch: real network behaviour, real browser rendering, and contracts between services on real infrastructure.
 
-## Where the Pyramid Gets Misapplied
+## Where the pyramid gets misapplied
 
-The failure mode isn't having "too few" of some layer against an arbitrary ratio. It's applying the pyramid's shape to code where the trade-off doesn't hold. A thin controller that does nothing but call three well-tested services and glue their outputs together gets very little from ten unit tests mocking each service. The real risk in that class is the *wiring*, and mocking away every collaborator specifically hides wiring bugs. That code wants an integration test, even though "more unit tests" is what the pyramid shape would suggest by default.
+The real failure isn't having "too few" of one layer against some ratio. It's applying the pyramid's shape to code where the trade-off doesn't hold.
+
+Take a thin controller that does nothing except call three well-tested services and glue their results together. Ten unit tests that mock each service give you very little. The real risk in that class is the **wiring**, and mocking away every collaborator specifically hides wiring bugs.
+
+That code needs an integration test, even though the pyramid's shape would push you towards "more unit tests".
 
 ```java
 // Heavily mocked unit test: passes even if the wiring is wrong
@@ -43,34 +49,52 @@ void checkout_callsServicesInOrder() {
 }
 ```
 
-## The Testing Trophy, and Why It Doesn't Replace the Pyramid Either
+## The testing trophy, and why it doesn't replace the pyramid either
 
-A newer framing, the "testing trophy," argues integration tests should be the largest layer for typical web applications, since modern component and API-level test tools make integration-style tests nearly as fast as unit tests while catching real wiring bugs unit tests miss. This is a reasonable adjustment for applications that are mostly orchestration and thin logic. A lot of CRUD-shaped web backends. It's a poor fit for a codebase with genuinely complex, branch-heavy business logic (a pricing engine, a scheduling algorithm) where the fast, precise failure signal of a unit test is worth more than the trophy shape suggests, because that logic has combinatorially many cases that only unit-level speed makes practical to cover.
+A newer idea, the **testing trophy**, argues that integration tests should be the *largest* layer for typical web apps. Modern component and API-level testing tools make integration-style tests nearly as fast as unit tests, and they catch real wiring bugs that unit tests miss.
 
-## The Actual Rule
+That's a sensible adjustment for apps that are mostly orchestration and thin logic, which describes a lot of CRUD-style web backends.
 
-Neither shape is the rule: the rule is underneath both: put the fastest, most precise test at the layer that actually carries the risk for *this* piece of code, and don't let a diagram substitute for that judgment. A codebase can and often should have areas that lean pyramid and areas that lean trophy simultaneously, based on where the logic actually lives: dense in a function, or dense in the wiring between simple functions.
+It's a poor fit for code with genuinely complex, branch-heavy business logic, like a pricing engine or a scheduling algorithm. There, the fast, precise failure signal of a unit test is worth more than the trophy suggests. That logic has a huge number of cases, and only unit-test speed makes covering them practical.
 
-## A worked example
+## The actual rule
 
-Many unit tests for tax math. Fewer contract tests against a recorded HTTP. A handful of Playwright journeys for checkout. The pyramid is about cost and specificity, not a sacred ratio. You delete a 3-minute e2e that duplicates a unit test.
+Neither shape is the rule. The rule sits underneath both:
 
-Contract tests catch a field rename; e2e catches the button missing.
+**Put the fastest, most precise test at the layer that actually carries the risk for *this* piece of code.** Don't let a diagram replace that judgment.
 
-## Failure modes
+A codebase can, and often should, have some areas that lean pyramid and others that lean trophy at the same time. It depends on where the logic lives: packed into a function, or packed into the wiring between simple functions.
 
-Ice cream cone: all e2e. No unit tests because "we mock everything" in e2e. Flaky e2e as the only gate. 90% coverage of getters. Testing the mock. Pyramid as an excuse to skip integration tests for SQL.
+## An example
 
-Duplicating the same assertion at three layers.
+- Lots of unit tests for the tax maths.
+- Fewer contract tests, run against recorded HTTP responses.
+- A handful of Playwright journeys for checkout.
+- You delete a 3-minute end-to-end test that only duplicated a unit test.
 
-## When this is the wrong tool
+Contract tests catch a renamed field. End-to-end tests catch a missing button.
 
-The pyramid is the wrong argument for not testing a migration. Hardware/firmware may invert the costs. Visual products need more UI tests. If the units are trivial and the product is wiring, integration-heavy is honest. Do not use the pyramid to ban QA. Snapshot-only "pyramids" are a different failure.
+## Common mistakes
 
-## A worked failure mode
+- **The "ice cream cone"**: almost all end-to-end tests, and few unit tests.
+- **Skipping unit tests** because "we mock everything" in end-to-end.
+- **Flaky end-to-end tests as the only gate.** People learn to ignore CI.
+- **90% coverage that's all getters.**
+- **Testing the mock**: unit tests that mock the database so thoroughly they only test the mocks.
+- **Using the pyramid as an excuse** to skip integration tests for SQL.
+- **The same assertion at three layers.**
 
-The pyramid is inverted: slow UI tests are the only coverage; they flake and people ignore CI. Unit tests mock the database so thoroughly they test the mocks. The failure is a diagram without a bottleneck. Fast tests for logic, a few contract tests against real deps, sparse UI for journeys.
+The root mistake is following a diagram instead of finding the bottleneck. Use fast tests for logic, a few contract tests against real dependencies, and sparse UI tests for key user journeys.
 
-A pyramid is the wrong religion if a contract test would catch the bug. Do not delete UI tests of checkout to look modern. Shape tests to the risk.
+## When the pyramid is the wrong argument
 
-Treat the counterexample as part of the spec. Someone will apply "The Testing Pyramid, Revisited" to a problem that only looks similar at the noun level: same words, different constraints. Require a one-page fit check: scale, consistency, failure domains, and who is on call. If two of those are guesses, run a spike, not a rewrite. The expensive bugs are not the ones in the happy-path tutorial; they are the ones where the tutorial's silent assumptions were load-bearing.
+- It's never a reason not to test a migration.
+- For hardware and firmware, the costs may be reversed.
+- Highly visual products need more UI tests.
+- If your units are trivial and the product is mostly wiring, being integration-heavy is honest.
+- Don't use the pyramid to argue QA away.
+- "Pyramids" made only of snapshots are a different failure.
+- If a contract test would catch the bug, don't argue about pyramid shape.
+- Don't delete checkout UI tests just to look modern.
+
+Shape your tests to your risks. And check the real constraints before borrowing someone else's answer: if they're guesses, run a small spike first.

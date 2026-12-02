@@ -12,19 +12,29 @@ tags:
   - Engineering Culture
 ---
 
-Ask an engineer how long a task will take and you'll get a number. Track that number against reality across enough tasks and a pattern emerges that has nothing to do with the individual engineer's skill: estimates are wrong, and they're wrong in the same direction, almost every time. Understanding why that bias is structural, not personal, is the first step toward estimating in a way that's actually useful for planning.
+Ask an engineer how long a task will take, and you'll get a number. Compare those numbers with reality across enough tasks, and a pattern appears that has nothing to do with the engineer's skill: estimates are wrong, and they're wrong in the *same direction*, almost every time.
 
-## The estimate is a best case wearing a single number's clothing
+Understanding that this bias is built into the situation, not personal, is the first step towards estimates that are actually useful for planning.
 
-When someone estimates a task, they're almost always picturing the path where nothing unexpected happens. The API behaves as documented, the test suite doesn't reveal an edge case that needs its own design discussion, the dependency doesn't have an undocumented quirk. That mental picture is a legitimate estimate of the best case. The problem is that it gets reported and recorded as *the* estimate, with no accounting for the fact that real work has a long tail of ways to go over that best case and almost no ways to go meaningfully under it.
+## An estimate is a best case dressed up as one number
 
-This asymmetry is the core reason average estimation accuracy skews optimistic across virtually every study of software estimation ever done, independent of team, methodology, or how experienced the estimators are. It's not a discipline problem that better estimators solve. It's a structural feature of estimating any process with more ways to be slow than to be fast.
+When someone estimates a task, they're almost always picturing the path where nothing unexpected happens:
 
-## Point estimates hide the information that matters
+- the API behaves the way the docs say,
+- the tests don't reveal an edge case that needs its own design discussion,
+- the dependency has no undocumented quirks.
 
-A single number, "three days", communicates false precision and discards the most useful information the estimator actually has: how confident they are. "Three days, but it could be a week if the migration script needs rework" carries far more planning value than "three days" alone, because it tells the listener where the risk actually lives.
+That picture is a fair estimate of the **best case**. The problem is that it gets reported and recorded as *the* estimate. Real work has a long tail of ways to take longer than the best case, and almost no ways to come in much faster.
 
-Range or probabilistic estimation makes this explicit instead of burying it in the estimator's head. A three-point estimate (optimistic, likely, pessimistic) forces the estimator to articulate the pessimistic case explicitly rather than silently assuming it away, and gives whoever is planning around the estimate a sense of the actual uncertainty rather than false confidence in a single figure.
+That imbalance is the core reason estimates skew optimistic in nearly every study of software estimation, whatever the team, method or experience level. Better estimators don't fix it. It's a feature of estimating any process that has many more ways to be slow than fast.
+
+## A single number hides what matters
+
+A single number like "three days" sounds more precise than it is, and throws away the most useful thing the estimator knows: **how confident they are**.
+
+"Three days, but it could be a week if the migration script needs rework" is far more useful for planning than "three days", because it tells the listener where the risk lives.
+
+A **three-point estimate** makes this explicit. The estimator has to spell out the pessimistic case instead of quietly assuming it away, and whoever is planning gets a real sense of the uncertainty:
 
 ```
 Task: Migrate user search to new indexing service
@@ -33,22 +43,43 @@ Likely:       6 days  (some data cleanup needed)
 Pessimistic: 12 days  (schema mismatch requires a migration tool)
 ```
 
-## What actually improves estimation over time
+## What actually makes estimates better
 
-Breaking work into smaller pieces improves accuracy more reliably than any amount of estimating skill, because uncertainty compounds nonlinearly with scope. A single unknown buried in a two-week task can swing the whole estimate by a week, while the same unknown in a half-day task caps its own damage. Decomposition doesn't eliminate the unknown, but it isolates it to a small piece instead of letting it inflate the uncertainty of everything around it.
+**Break work into smaller pieces.** This improves accuracy more reliably than any estimating skill, because uncertainty grows faster than the size of the work.
 
-Calibrating against your own team's actual historical throughput (velocity, cycle time, whatever you track) is a far better predictor of future delivery than re-deriving effort from scratch on every task. A team that reliably completes about eight points of estimated work per sprint will keep completing about eight, almost regardless of how carefully any individual task within that eight was sized, because estimation errors on individual items tend to average out at the portfolio level even when they don't cancel out on any single item.
+One unknown hidden in a two-week task can swing the whole estimate by a week. The same unknown in a half-day task can only do half a day's damage. Splitting the work doesn't remove the unknown, but it confines it to one small piece, instead of letting it inflate everything around it.
 
-## Reframing what estimates are actually for
+**Use your team's real history.** Your team's actual past throughput (velocity, cycle time, whatever you track) predicts future delivery far better than working out effort from scratch for every task.
 
-The organizational habit that causes the most damage is treating an estimate as a commitment rather than a forecast, and then punishing the team when reality (which was always going to include some unknowns) diverges from the number given under incomplete information weeks or months earlier. Estimates are useful for sequencing, prioritization, and rough capacity planning. They stop being useful, and start being actively harmful, the moment they're treated as a promise that gets held against the team that made an honest guess.
+A team that reliably finishes about eight points of work per sprint will keep finishing about eight, almost however carefully each task was sized. Errors on individual tasks tend to average out across many tasks, even when they don't cancel out on any single one.
 
-## A worked failure mode
+## What estimates are really for
 
-Story points are multiplied into a date that sales sold. Unknowns are estimated as if they were known. A buffer is consumed by scope, not risk. The failure is a number without a cone of uncertainty. Give ranges, spike unknowns, cut scope, and re-estimate after learning.
+The habit that does the most damage is treating an estimate as a **commitment** instead of a **forecast**, and then punishing the team when reality differs from a number they gave weeks or months earlier, with incomplete information. Reality was always going to include some unknowns.
 
-## When this is the wrong tool
+Estimates are useful for:
 
-Detailed estimates are the wrong tool for a research spike. Do not estimate to three decimals. Dates that are commitments need buffers and cuts, not tighter Fibonacci. Use forecasts when you have historical throughput; use dates as decisions, not as wishes.
+- deciding what order to do things in,
+- prioritizing,
+- rough capacity planning.
 
-Treat the counterexample as part of the spec. Someone will apply "Estimation: Why It Fails and What Works Better" to a problem that only looks similar at the noun level, same words, different constraints. Require a one-page fit check: scale, consistency, failure domains, and who is on call. If two of those are guesses, run a spike, not a rewrite. The expensive bugs are not the ones in the happy-path tutorial; they are the ones where the tutorial's silent assumptions were load-bearing.
+They stop being useful, and start doing harm, the moment they're treated as a promise held against the team that made an honest guess.
+
+## A real way this goes wrong
+
+Story points get multiplied into a date that sales has already promised to a customer. Unknowns are estimated as if they were known. The buffer gets eaten by extra scope, not by risk.
+
+The root mistake is giving a number without a range of uncertainty. Instead:
+
+- give ranges,
+- run a short spike to explore the unknowns,
+- cut scope when needed,
+- re-estimate once you've learned more.
+
+## When detailed estimates are the wrong tool
+
+- Don't estimate a research spike in detail.
+- Don't estimate to three decimal places.
+- If a date really is a commitment, it needs buffers and scope cuts, not tighter Fibonacci numbers.
+
+Use forecasts when you have historical throughput. Treat dates as decisions you make, not wishes. And if the situation only *sounds* like the textbook case, check the real constraints first: run a spike before committing to a rewrite.

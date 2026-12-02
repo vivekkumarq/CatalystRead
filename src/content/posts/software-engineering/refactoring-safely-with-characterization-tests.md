@@ -12,11 +12,15 @@ tags:
   - Code Quality
 ---
 
-The standard advice (write tests, then refactor) assumes you know what the code is supposed to do. Legacy code frequently fails that assumption: the original author is gone, the ticket that requested the behavior is five reorgs old, and the only accurate specification left is the running code itself. Characterization tests solve exactly this problem: they capture what the code *actually does*, correct or not, so a refactor can be verified against reality instead of against a spec nobody can produce.
+The standard advice is "write tests, then refactor". That assumes you know what the code is *supposed* to do.
 
-## Capture Behavior, Not Intent
+Legacy code often breaks that assumption. The original author has left, the ticket that asked for the behaviour is five reorganizations old, and the only accurate specification left is the running code itself.
 
-A characterization test doesn't assert what *should* happen. It asserts what *does* happen, recorded directly from the current implementation:
+**Characterization tests** solve exactly this problem. They record what the code *actually does*, right or wrong, so you can check a refactor against reality instead of against a spec nobody can produce.
+
+## Record behaviour, not intent
+
+A characterization test doesn't assert what *should* happen. It asserts what *does* happen today, taken straight from the current code:
 
 ```python
 def test_characterize_calculate_discount():
@@ -30,11 +34,21 @@ def test_characterize_calculate_discount():
     assert calculate_discount(order_total=-50, coupon="SAVE10") == -45.0
 ```
 
-That last assertion is the point of the technique. Fixing the bug and refactoring the code in the same change means a test failure can't tell you which one broke. Pin current behavior first, bugs included, refactor with the pin as a safety net, then fix the bug as a separate, deliberate, reviewable change with its own test asserting the *corrected* behavior.
+That last assertion is the whole point of the technique.
 
-## Building the Test Suite From the Outside In
+If you fix a bug and refactor in the same change, a failing test can't tell you which one broke things. So:
 
-For code with no tests and unclear internals, work from the boundary inward: identify every observable input (arguments, environment, external calls) and every observable output (return value, side effects, calls to other systems), then exercise the widest range of realistic inputs you can generate (production log samples, edge cases from bug reports, boundary values) recording what comes out.
+1. **Pin** the current behaviour first, bugs included.
+2. **Refactor**, with that pin as your safety net.
+3. **Fix the bug** as a separate, deliberate, reviewable change, with its own test asserting the *corrected* behaviour.
+
+## Build the tests from the outside in
+
+For code with no tests and murky internals, start at the edges and work inwards:
+
+- Identify every observable **input**: arguments, environment, external calls.
+- Identify every observable **output**: the return value, side effects, calls to other systems.
+- Run the widest range of realistic inputs you can find (samples from production logs, edge cases from bug reports, boundary values), and record what comes out.
 
 ```text
 1. Find the seams: what goes in, what comes out, what gets called
@@ -43,38 +57,56 @@ For code with no tests and unclear internals, work from the boundary inward: ide
 4. Run against untouched code first; every test should pass by construction
 ```
 
-Tools that snapshot output automatically (approval testing frameworks, or just asserting against a saved fixture) reduce the tedium of step 3 for code with large or complex outputs. You review and approve the recorded output once, then the suite fails on any deviation from it going forward.
+For code with large or complex output, tools that snapshot it automatically make step 3 much less tedious. That could be an approval-testing framework, or just comparing against a saved fixture file. You review and approve the recorded output once, and from then on the suite fails on any difference.
 
-## Refactor Under the Net
+## Refactor under the safety net
 
-With characterization tests green, the refactor itself follows ordinary rules: small steps, run tests after each one, never combine "restructure" and "change behavior" in the same commit. The tests exist to answer one question after every step (did I change what this does, even accidentally) and they answer it without requiring anyone to have first understood the whole system well enough to write a real specification.
+With the characterization tests green, the refactor follows ordinary rules:
 
-## Retire Them Deliberately
+- take small steps,
+- run the tests after each one,
+- never mix "restructure" and "change behaviour" in the same commit.
 
-Characterization tests are scaffolding, not a permanent test suite: once the refactor lands and the code has a real specification (design doc, well-understood contract, proper unit tests asserting intended behavior), the characterization tests that pinned known bugs should be replaced, not left forever asserting that a bug is a feature. Leaving them in place indefinitely quietly turns "this is what currently happens" into "this is intentional," which is precisely the confusion they were meant to avoid.
+After every step, the tests answer one question: did I change what this does, even by accident? And they answer it without anyone first having to understand the whole system well enough to write a real specification.
 
-## A worked example
+## Retire them on purpose
 
-Legacy tax function, no tests. You record outputs for 50 production-like inputs (golden files). Refactor internals. Tests still pass. Then you add a few intent-revealing tests. Approval tests for HTML/PDF.
+Characterization tests are **scaffolding**, not a permanent test suite.
 
-A characterization suite runs in CI on the module you are touching.
+Once the refactor has landed, and the code has a real specification (a design doc, a well-understood contract, proper unit tests of the *intended* behaviour), replace the characterization tests that pinned known bugs. Don't leave them forever, asserting that a bug is a feature.
 
-## Failure modes
+Left in place, they quietly turn "this is what currently happens" into "this is intentional". That's exactly the confusion they were meant to avoid.
 
-Goldens that include timestamps. Tests so brittle any format change fails. Refactoring and changing behavior in one PR. No coverage of error paths. Generating goldens from a buggy run and locking the bug in.
+## An example
 
-Throwing away goldens because they are "ugly."
+- A legacy tax function has no tests.
+- You record its outputs for 50 production-like inputs, as "golden" files.
+- You refactor the internals, and the tests still pass.
+- Then you add a few tests that state the *intended* behaviour.
+- Approval tests work well for HTML or PDF output.
+- The characterization suite runs in CI for the module you're changing.
 
-## When this is the wrong tool
+## Common mistakes
 
-New code should have intent tests first. Characterization will not tell you the spec is wrong. Do not use it to freeze a UI you want to redesign. If you can extract a pure function and specify it, do that. Snapshot tests of entire pages are a cousin: use with care. Skip if the code is 20 lines and you can read it.
+- Golden files that include timestamps, so they never match.
+- Tests so brittle that any formatting change fails them.
+- Refactoring and changing behaviour in one PR.
+- No coverage of error paths.
+- Generating golden files from a buggy run, and locking the bug in for good.
+- Throwing golden files away because they're "ugly".
+- Calling it a success when the refactor faithfully preserved a bug.
+- Covering trivial getters, but not the code path that handles money.
 
-## A worked failure mode
+The root mistake is characterizing, then never tightening. Pin the behaviour, refactor, then replace the pins with real specifications as you learn.
 
-Characterization tests snapshot a bug; the refactor preserves the bug and is called success. Coverage is of getters, not of the money path. The failure is characterizing without later tightening. Pin behavior, refactor, then replace pins with real specs as you learn.
+## When not to use them
 
-Characterization tests are the wrong tool for greenfield. Do not freeze garbage forever. Use them to get a foothold on untested legacy, then improve the spec.
+- New code should get tests of its *intended* behaviour from the start.
+- Characterization won't tell you the specification is wrong.
+- Don't use them to freeze a UI you're planning to redesign.
+- If you can extract a pure function and specify it properly, do that instead.
+- Snapshot tests of whole pages are a close cousin. Use them with care.
+- If the code is 20 lines and you can simply read it, skip this.
+- Don't freeze garbage forever.
 
-The wrong-tool test is easier with a concrete customer. If a user can lose money, lose access, or see someone else's data when "Refactoring Safely With Characterization Tests" is slightly misapplied, do not let the pattern ride on defaults. Tighten the API, add an assertion in CI, and refuse silent fallbacks that look like success. Most production failures here are not exotic; they are a missing bound, a missing key, or a missing check that the original paper assumed a careful operator would have.
-
-Copy-paste from an internal success is still a failure mode. The last team had different traffic, a different datastore, and six months of scars. "Refactoring Safely With Characterization Tests" should be adopted with the scars attached: the dashboard they wished they had, the migration they feared, the incident that made the rule. If those artifacts are missing, you are adopting a slide. Spend a day interviewing the last on-call before you spend a quarter implementing their diagram.
+Use characterization tests to get a foothold in untested legacy code, then improve the specification. Where a mistake could cost a user money or access, add explicit checks in CI, and don't accept silent fallbacks that only look like success.

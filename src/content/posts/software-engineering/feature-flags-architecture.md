@@ -12,11 +12,17 @@ tags:
   - Engineering Practices
 ---
 
-A feature flag that's just an `if (flagEnabled) { ... }` scattered through a codebase works for a demo and becomes a liability within a quarter: stale flags nobody removes, flag checks that diverge in behavior between services, and no record of who's actually being served which variant. Flag systems that stay healthy at scale treat flags as a first-class piece of infrastructure with its own lifecycle, not a boolean sprinkled into `if` statements.
+A feature flag that's just an `if (flagEnabled) { ... }` scattered through a codebase works for a demo. Within a quarter, it becomes a liability:
 
-## Flags Are Not One Thing
+- old flags that nobody removes,
+- flag checks that behave differently in different services,
+- no record of which users are getting which version.
 
-Different flag types have genuinely different requirements, and conflating them is the root of most flag sprawl:
+Flag systems that stay healthy at scale treat flags as real infrastructure, with their own lifecycle, not as booleans sprinkled into `if` statements.
+
+## Flags aren't all the same
+
+Different kinds of flags have very different needs. Treating them all alike is the root of most flag sprawl:
 
 | Type | Lifetime | Example | Cleanup expectation |
 | ---- | -------- | -------- | -------------------- |
@@ -25,11 +31,13 @@ Different flag types have genuinely different requirements, and conflating them 
 | Ops flag | Indefinite | Circuit breaker, kill switch | Kept. This is its job |
 | Permission flag | Indefinite | Entitlement, plan tier | Kept. This is config, not a temporary flag |
 
-Treating a release flag like an ops flag, never scheduling its removal, is how a codebase ends up with three-year-old conditionals nobody remembers the purpose of, still being evaluated on every request.
+Treat a release flag like an ops flag, and never schedule its removal, and you end up with three-year-old conditionals that nobody remembers the reason for, still evaluated on every request.
 
-## Evaluation Has to Be Fast and Local
+## Evaluate flags quickly and locally
 
-The naive implementation calls a flag service over the network on every check: untenable at request-hot-path scale. Production flag systems instead push rule sets to each service (via SDK, polling, or streaming updates) and evaluate locally, in-process, against the cached rule set:
+The naive version calls a flag service over the network on every check. On a busy request path, that's impossible.
+
+Real flag systems push the rules down to each service (through an SDK, by polling, or by streaming updates), and evaluate them **locally, in memory**, against a cached copy of the rules:
 
 ```python
 # Evaluation is a local, in-memory decision — no network call per check
@@ -38,11 +46,13 @@ def is_enabled(flag_key: str, context: EvaluationContext) -> bool:
     return rules.evaluate(context)  # context: user id, plan, region, etc.
 ```
 
-The service periodically refreshes the local cache in the background, so a flag change propagates within seconds to minutes, not instantly. A deliberate trade of a small propagation delay for zero added latency on the request path.
+The service refreshes its local cache in the background. So a flag change reaches every service within seconds to minutes, not instantly. That's a deliberate trade: a small delay in spreading changes, in return for zero extra latency on each request.
 
-## Targeting Rules Need Consistent Hashing, Not Random Sampling
+## Percentage rollouts need consistent hashing, not random picks
 
-A percentage rollout ("10% of users") has to assign the *same* user to the same bucket on every evaluation. A user flickering between enabled and disabled across requests is worse than the flag not existing. The standard mechanism hashes a stable identifier (user ID) plus the flag key into a bucket:
+A rollout like "10% of users" must put the *same* user in the same group every time. A user flickering between enabled and disabled from one request to the next is worse than having no flag at all.
+
+The standard approach hashes a stable ID (the user ID) together with the flag key, and turns that into a bucket number:
 
 ```python
 def in_rollout(user_id: str, flag_key: str, percentage: int) -> bool:
@@ -50,32 +60,52 @@ def in_rollout(user_id: str, flag_key: str, percentage: int) -> bool:
     return bucket < percentage
 ```
 
-Hashing in the flag key alongside the user ID matters. It means a user's bucket for one flag is independent of their bucket for another, so rollouts don't correlate in ways that skew experiment results.
+Including the flag key in the hash matters. It makes a user's bucket for one flag independent of their bucket for another. Otherwise the same 10% of users would land in every rollout, which skews experiment results.
 
-## The Part Everyone Skips: Removal
+## The part everyone skips: removal
 
-A flag system's real long-term cost isn't evaluation latency. It's the combinatorial explosion of code paths from flags nobody has removed. The fix has to be procedural, not just technical: every release flag gets an owner and an expected removal date at creation time, and dashboards surface flags past their expected lifetime for cleanup, the same way stale branches or unused dependencies get flagged. A flag system without an enforced removal process will always trend toward permanent flag debt, regardless of how clean the evaluation code is.
+A flag system's real long-term cost isn't evaluation speed. It's the explosion of code paths from flags nobody removed.
 
-## A worked example
+The fix has to be a process, not just code:
 
-Flags in a service with targeting (user, %, env). Code: `if (flags.isOn("new-checkout", ctx))`. Cleanup ticket when the flag hits 100%. Server-evaluated for security-sensitive flags. Defaults fail closed for risky features. A dashboard with who changed what.
+- Every release flag gets an **owner** and an **expected removal date** when it's created.
+- Dashboards highlight flags that have outlived their expected lifetime, the same way you'd flag stale branches or unused dependencies.
 
-Kill switch for a dependency outage, separate from experiments.
+Without an enforced removal process, any flag system drifts towards permanent flag debt, however clean the evaluation code is.
 
-## Failure modes
+## A good setup
 
-Flags forever. Combinatorial explosions (5 flags = 32 worlds). Client-side flags that reveal unpaid features without server checks. Config in git that needs a deploy. No targeting, only global. Flags that change mid-request inconsistently.
+- Flags live in a service that supports targeting by user, percentage and environment.
+- In code: `if (flags.isOn("new-checkout", ctx))`.
+- A cleanup ticket is created automatically when a flag reaches 100%.
+- Security-sensitive flags are evaluated on the server.
+- Risky features default to **off** if the flag can't be read ("fail closed").
+- A dashboard shows who changed what, and when.
+- A kill switch for a dependency outage is kept separate from experiments.
 
-Testing only the default path.
+## Common mistakes
 
-## When this is the wrong tool
+- Flags that live forever.
+- Combinatorial explosion: 5 flags means 32 possible versions of your app.
+- Client-side flags that reveal paid features without a server-side check.
+- Flag config stored in git, so changing one needs a deploy.
+- No targeting, only global on/off.
+- Flags that change partway through a request, giving inconsistent results.
+- Only ever testing the default path.
+- A flag reused later for a different meaning.
+- A default of `true` in code, so when the flag service goes down, everyone suddenly gets the feature.
 
-A one-time migration that can be a deploy. Flags are not permissions (use authz). Do not flag every CSS color. If you cannot operate a flag service, env vars for a weekend may be enough. Experiments need statistics, not just flags. Trunk-based development without flags is possible with branch-by-abstraction for some changes.
+The root mistake is flags without a lifecycle. Give every flag a name, an owner, an expiry date and a safe default, and delete it when it's done.
 
-## A worked failure mode
+## When a flag is the wrong tool
 
-Flags accumulate; a boolean soup means no one can reason about prod. A flag is reused for a different meaning. The default in code is true and the flag service is down, flipping everyone on. The failure is flags without lifecycle. Name, owner, expiry, default-safe, and delete.
+- A one-off migration that can simply be a deploy.
+- Flags aren't permissions. Use a proper authorization system.
+- Don't put every CSS colour behind a flag.
+- If you can't run a flag service, environment variables may be enough for a weekend.
+- Experiments need statistics, not just flags.
+- Some changes can be released on trunk without flags, using "branch by abstraction".
+- Configuration that isn't temporary isn't a flag.
+- Never hide incomplete security behind a flag.
 
-Flags are the wrong tool for configuration that is not temporary. They are the wrong way to hide incomplete security. Do not wrap every line. Use flags for staged rollout and kill switches you will remove.
-
-The wrong-tool test is easier with a concrete customer. If a user can lose money, lose access, or see someone else's data when "Feature Flags Architecture: Beyond the Boolean Toggle" is slightly misapplied, do not let the pattern ride on defaults. Tighten the API, add an assertion in CI, and refuse silent fallbacks that look like success. Most production failures here are not exotic; they are a missing bound, a missing key, or a missing check that the original paper assumed a careful operator would have.
+Use flags for staged rollouts and kill switches you'll eventually remove. If a mistake could cost a user money or access, don't rely on defaults: add checks in CI, and refuse silent fallbacks that only look like success.
