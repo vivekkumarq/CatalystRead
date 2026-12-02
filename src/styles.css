@@ -1106,3 +1106,10 @@ body,
 .hljs-strong {
   font-weight: 700;
 }
+
+/* Sharp text on Windows desktops.
+   The moving aurora, backdrop blur and will-change push text into GPU layers,
+   and Chrome on Windows then drops ClearType, so text looks fuzzy at 125% or
+   150% display scaling. Keep the look, but static and without blur. */
+.cr-aurora span { animation: none; }
+*, *::before, *::after { will-change: auto !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
