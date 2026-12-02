@@ -19,34 +19,97 @@ sources:
     url: "https://blog.x.com/engineering"
 ---
 
-Twitter's real-time infrastructure needed to process continuous streams of events (tweets, engagement signals, ad metrics) with results available in seconds, not after a batch job ran. Apache Storm, which Twitter acquired through BackType and open sourced in 2011, became the standard way to write these streaming jobs, expressed as topologies of spouts and bolts. As Storm usage spread across more teams and topologies at Twitter, though, its architecture started showing structural limits that no amount of tuning could fully fix.
+Twitter's real-time infrastructure had to process **continuous streams** of events, with results available in **seconds**, not after a batch job:
+
+- **tweets**,
+- **engagement signals**,
+- **ad metrics**.
+
+**Apache Storm**, which Twitter acquired through **BackType** and open-sourced in **2011**, became the standard way to write these jobs.
+
+They were expressed as **topologies** of:
+
+- **spouts** (sources of data),
+- **bolts** (processing steps).
+
+But as Storm spread across more teams and topologies, its architecture showed **structural limits** that **no amount of tuning** could fully fix.
 
 ## Where Storm's model broke down
 
-Storm packed multiple independent tasks into shared worker JVM processes, which meant a resource-hungry or crashing task could degrade or take down unrelated tasks sharing its process. Debugging was painful for the same reason: logs from many logically separate tasks interleaved inside one process, making it hard to isolate what a single misbehaving piece of a topology was actually doing. Storm also had no real backpressure mechanism: if a downstream bolt fell behind, queues upstream could overflow, causing topologies to drop data or fail outright rather than degrade gracefully.
+**Shared processes.** Storm packed **many independent tasks** into **shared worker JVM processes**. So a **resource-hungry or crashing** task could degrade or **take down unrelated tasks** in the same process.
+
+**Painful debugging.** For the same reason, **debugging was painful**. Logs from many logically separate tasks **interleaved** inside one process, making it hard to isolate what **one misbehaving piece** was doing.
+
+**No backpressure.** Storm had **no real backpressure**. If a downstream bolt **fell behind**, upstream queues could **overflow**. Topologies would **drop data** or **fail outright**, instead of degrading gracefully.
 
 ## Heron: same API, different internals
 
-Twitter built Heron as a replacement that kept full compatibility with Storm's topology API, so existing topologies could move over largely unchanged, while re-architecting almost everything underneath. Each task ran as its own operating-system process instead of sharing a JVM with unrelated tasks, giving real resource isolation and making it possible to profile or inspect a single task without noise from the rest of the topology. A Topology Master coordinated each running topology, and Stream Managers handled data flow between containers while implementing backpressure directly, so a slow consumer would naturally throttle its producers instead of letting queues grow unbounded. This work was described in the SIGMOD 2015 paper "Twitter Heron: Stream Processing at Scale."
+Twitter built **Heron** as a replacement.
+
+- It kept **full compatibility** with Storm's **topology API**, so existing topologies could move over **largely unchanged**.
+- It **re-architected almost everything underneath**.
+
+**What changed:**
+
+- **One process per task.** Each task runs as **its own operating-system process**, not sharing a JVM with unrelated tasks. That gives **real resource isolation**, and you can **profile or inspect one task** without noise from the rest.
+- **A Topology Master** coordinates each running topology.
+- **Stream Managers** handle data flow between containers, and implement **backpressure** directly. A **slow consumer naturally throttles its producers**, instead of letting queues grow unbounded.
+
+This work was described in the **SIGMOD 2015** paper "**Twitter Heron: Stream Processing at Scale**".
 
 ## Running on shared infrastructure
 
-Rather than building its own cluster manager the way Storm had, Heron ran as a set of scheduled containers on Twitter's existing Mesos/Aurora infrastructure, the same shared scheduling layer used for long-running services and batch jobs elsewhere at the company. That let stream-processing workloads share hardware with everything else instead of requiring dedicated Storm clusters, and it meant Heron inherited Aurora's operational tooling (health checks, rolling restarts, resource quotas) instead of reimplementing equivalents inside the stream processor itself.
+Storm had **its own cluster manager**. Heron instead runs as **scheduled containers** on Twitter's existing **Mesos/Aurora** infrastructure: the **same shared scheduling layer** used for long-running services and batch jobs.
 
-## Operational payoff
+That meant:
 
-The practical effect showed up most in incident response. A single runaway task could be resource-capped or killed without threatening the rest of its topology. On-call engineers could attach a profiler to one process and get a clean signal instead of parsing interleaved logs from dozens of tasks. And backpressure removed a whole category of cascading failure where one slow bolt would eventually take an entire topology down. Heron became Twitter's standard real-time processing engine and was later released as open source.
+- stream processing **shares hardware** with everything else, instead of needing **dedicated Storm clusters**,
+- Heron **inherits Aurora's operational tooling** (health checks, rolling restarts, resource quotas), instead of reimplementing it inside the stream processor.
 
-## A concrete failure mode for stream processors
+## The operational payoff
 
-Storm, then Heron, processed the tweet stream with at-least-once or tuples-ack semantics that still surprise teams. The failure mode is a bolt that is not idempotent, an ack that is lost, and a duplicate trending topic or a double notification. Mid-size steal: Kafka Streams or Flink with a written delivery contract, and side effects behind an idempotency store.
+The biggest effect showed up in **incident response**.
 
-Operational gotcha: backpressure that looks like "the topology is slow" when a downstream DB is the limiter; extra parallelism makes it worse. Another is packing too much in one topology so a deploy of a spam feature risks the timeline counters. Split. Heron/Storm-style clusters have a master and workers; losing the scheduler mid-deploy is an incident class you must rehearse. Late data after a partition stall will move windows; decide processing-time vs event-time. Twitter could rewrite Storm into Heron for efficiency. You should not. If you are still on a homegrown Storm, plan an exit to a maintained engine. Metrics per bolt, not only topology-level, or you will not find the slow stage. The steal is treating streaming as an operations product with backpressure, not a directed graph you drew once on a whiteboard. Schema changes in the middle of a topology are a quiet outage: a new field that one bolt serializes and the next still treats as optional will parse until a null hits a counter. Version the tuple contract. Capacity that is "fine" on a quiet Tuesday will not survive an awards-show spike; have a shed path that drops low-value streams first so the paths that page still drain.
+- **Contained runaways.** A single **runaway task** could be **resource-capped or killed** without threatening the rest of its topology.
+- **Clean profiling.** On-call engineers could **attach a profiler to one process** and get a **clean signal**, instead of parsing interleaved logs from dozens of tasks.
+- **No more cascades.** **Backpressure** removed a whole category of **cascading failure**, where one slow bolt would eventually take an entire topology down.
 
-## What you can borrow
+Heron became Twitter's **standard real-time processing engine**, and was later released as **open source**.
 
-- Give logically independent units of work their own process or container instead of packing many into one, even if it costs more overhead.
-- Treat backpressure as a required design element in any streaming system, not something to add after the first outage.
-- When replacing core infrastructure, preserve the existing API so callers don't have to rewrite against the new system.
-- Make debuggability (clean logs, isolated profiling) a stated design requirement, not an incidental property.
-- Run specialized workloads (like stream processing) on the same shared scheduler as everything else rather than standing up bespoke cluster management.
+## How stream processors go wrong
+
+Storm, then Heron, processed the tweet stream with **at-least-once** (tuple-ack) semantics that **still surprise teams**.
+
+**Duplicate side effects.** A **bolt that isn't idempotent**, plus a **lost ack**, gives you a **duplicate trending topic**, or a **double notification**.
+
+A mid-size version: **Kafka Streams** or **Flink**, with a **written delivery contract**, and **side effects behind an idempotency store**.
+
+**Adding parallelism to a database bottleneck.** **Backpressure** that looks like "**the topology is slow**", when a **downstream database** is the real limit. **Adding parallelism makes it worse.**
+
+**One giant topology.** **Packing too much into one topology**, so deploying a **spam feature** risks the **timeline counters**. **Split them.**
+
+**Losing the scheduler.** Heron/Storm-style clusters have a **master and workers**. **Losing the scheduler mid-deploy** is an incident class you must **rehearse**.
+
+**Late data.** **Late data** after a partition stall **moves windows**. Decide: **processing time** or **event time**?
+
+**Rewriting the engine yourself.** Twitter could **rewrite Storm into Heron** for efficiency. **You shouldn't.** If you're still on a homegrown Storm, **plan an exit** to a maintained engine.
+
+**Topology-level metrics only.** **Metrics per bolt**, not just per topology, or you **won't find the slow stage**.
+
+The lesson worth borrowing: treat streaming as an **operations product with backpressure**, not a graph you **drew once on a whiteboard**.
+
+**Schema changes mid-topology.** **Schema changes in the middle of a topology** are a **quiet outage**.
+
+A new field that **one bolt** serializes, and the **next** still treats as optional, will parse fine **until a null hits a counter**. **Version the tuple contract.**
+
+**Spikes.** Capacity that's "fine" on a **quiet Tuesday** won't survive an **awards-show spike**.
+
+Have a **shed path** that drops **low-value streams first**, so the paths that **page someone** still drain.
+
+## What to take away
+
+- Give logically independent units of work their own process or container, instead of packing many into one, even if it costs more overhead.
+- Treat backpressure as a required part of any streaming system's design, not something to add after the first outage.
+- When replacing core infrastructure, keep the existing API, so callers don't have to rewrite against the new system.
+- Make debuggability (clean logs, isolated profiling) a stated design requirement, not an accidental property.
+- Run specialized workloads (like stream processing) on the same shared scheduler as everything else, instead of standing up bespoke cluster management.
