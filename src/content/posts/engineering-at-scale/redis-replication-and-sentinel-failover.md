@@ -19,29 +19,105 @@ sources:
     url: "https://redis.io/docs/latest/operate/oss_and_stack/management/replication/"
 ---
 
-Redis replication is asynchronous by default: the primary ships a stream of commands (or a backlog of deltas) to replicas. That is why a failover can lose the last handful of writes, and why Sentinel exists. A distributed set of watchers that vote a replica up when the primary is gone. Redis Cluster is a different packaging of slots plus its own failover. Teams still run Sentinel in front of a classic primary-replica trio because it is what they set up in 2016. The engineering lesson is the same: failover is a consensus problem bolted onto a data structure server that is not Raft for your keys.
+**Redis replication is asynchronous by default.**
 
-## Async means a window
+The **primary** ships a stream of commands (or a backlog of deltas) to its **replicas**.
 
-A replica can be seconds behind if the network or the replica's event loop is busy. `WAIT` and acknowledgements exist if you want to pay latency for durability to N replicas. Most cache users do not. Most session-store users should have thought about it. After failover, clients must discover the new primary. Sentinel publishes that; Cluster nodes gossip it. Client libraries that cache a TCP connection to the old primary will write into a node that is now a replica (or is still a zombie primary). Replica-protection configs (`replica-read-only`, Cluster epoch) try to stop the zombie. They are not automatic in every historical setup.
+That's why a **failover can lose the last handful of writes**. And it's why **Sentinel** exists: a **distributed set of watchers** that **vote** a replica up to primary when the primary is gone.
 
-Full resync vs partial resync (`PSYNC` backlog) is the difference between a brief replica lag and a multi-minute cache miss storm when the backlog was too small.
+**Redis Cluster** is a different packaging: hash **slots**, plus its **own** failover.
 
-## Sentinel quorum is not a data quorum
+Many teams still run Sentinel in front of a classic primary-plus-two-replicas trio, because that's what they set up in 2016.
 
-Sentinel needs a quorum of Sentinels to agree the primary is down, then to pick a replica (priority, offset). If Sentinels are all in one AZ, you will failover for a blip or fail to failover for a real outage. Split brain: two primaries accepting writes, both replicating to different clients. Redis data does not merge. You choose a survivor and delete the other history. That is why fencing the old primary (STONITH, updating configs, `CLIENT PAUSE`, killing the process) is part of the runbook, not an afterthought.
+The engineering lesson is the same either way: **failover is a consensus problem**, bolted onto a data-structure server that **isn't Raft for your keys**.
 
-Cluster mode reduces some operational load and adds hash-slot migration pain. It still has epochs and failover elections. It does not make Redis a CP database for arbitrary multi-key transactions across slots.
+## Asynchronous means a window of loss
 
-## Failure modes of Redis HA
+**Replicas can lag by seconds.** A replica can be **seconds behind**, if the network, or the replica's event loop, is busy.
 
-The concrete failure is a primary that paused long enough for Sentinel to failover, then resumed and accepted writes from a client that did not reconnect. Mid-size steal: min-replicas-to-write, Cluster or Sentinel-tested client libraries, and a network policy that prevents the old primary from receiving app traffic after demotion.
+**`WAIT`** and acknowledgements exist if you want to **pay latency** for **durability** across N replicas.
 
-Operational gotcha: replica priority 0 on the only node with RAM, so failover picks a tiny box that OOMs. Another is monitoring that pings Redis while the event loop is blocked on a huge command: Sentinel thinks it is down, failovers, the "down" node was just busy. Tune down-after-milliseconds against your worst legitimate command, or ban those commands. Diskless sync and replica backlog sizing belong in capacity planning. If Redis is a cache, maybe you should fail over faster and accept empty: rebuild from source. If Redis is a lock or a stream, you cannot. Name which one you are. Test failover on a schedule, including the client side. A Sentinel that works in staging with three apps is not a Sentinel that works with 200 microservices and DNS TTLs. Document the data-loss window in the SLO.
+- Most **cache** users don't.
+- Most **session-store** users **should have thought about it**.
 
-## What you can borrow
+**Clients must find the new primary.** After a failover, clients must **discover the new primary**.
 
-- Treat async replication's lag as data-loss budget; use `WAIT` or a different store if the budget is zero.
-- Fence old primaries; do not rely on clients to notice.
-- Place Sentinels (or Cluster nodes) across failure domains with a real quorum.
-- Rehearse failover including client reconnection, not only `INFO replication`.
+- **Sentinel** publishes it.
+- **Cluster** nodes **gossip** it.
+
+Client libraries that **cache a TCP connection** to the **old** primary will write into a node that's now a **replica**, or still a **zombie primary**.
+
+Replica-protection settings (`replica-read-only`, Cluster **epochs**) try to stop the zombie. They **aren't automatic** in every historical setup.
+
+**Full versus partial resync.** **Full resync** versus **partial resync** (`PSYNC`, using the backlog) is the difference between **brief replica lag**, and a **multi-minute cache-miss storm**, when the backlog was too small.
+
+## Sentinel's quorum isn't a data quorum
+
+Sentinel needs a **quorum of Sentinels** to:
+
+1. **agree** the primary is down,
+2. **pick** a replica, by priority and replication offset.
+
+**Sentinel placement.** **If all the Sentinels are in one availability zone**, you'll either:
+
+- **fail over** for a brief blip, or
+- **fail to fail over** during a real outage.
+
+**Split brain.** **Split brain**: **two primaries** accepting writes, each replicating to different clients.
+
+**Redis data doesn't merge.** You **choose a survivor**, and **delete** the other history.
+
+That's why **fencing the old primary** is part of the runbook, not an afterthought:
+
+- STONITH,
+- **updating configs**,
+- `CLIENT PAUSE`,
+- **killing the process**.
+
+**Cluster mode's trade-off.** **Cluster mode** reduces some operational load, and adds **hash-slot migration** pain.
+
+It still has **epochs** and **failover elections**. It **doesn't** make Redis a CP database for arbitrary **multi-key transactions across slots**.
+
+## How Redis high availability goes wrong
+
+**A zombie primary.**
+
+1. A primary **pauses** long enough for Sentinel to **fail over**.
+2. Then it **resumes**, and accepts writes from a client that **didn't reconnect**.
+
+The fix:
+
+- `min-replicas-to-write`,
+- client libraries **tested** against Cluster or Sentinel,
+- a **network policy** that stops the **old primary** receiving app traffic after demotion.
+
+**The wrong replica wins.** **Replica priority** set to 0 on the **only node with enough RAM**, so failover picks a **tiny box**, which promptly runs out of memory.
+
+**Busy mistaken for dead.** **Monitoring pings Redis** while its event loop is **blocked on a huge command**.
+
+- Sentinel thinks it's **down**, and **fails over**.
+- The "down" node was just **busy**.
+
+**Tune `down-after-milliseconds`** against your **worst legitimate** command, or **ban** those commands.
+
+**Capacity planning.** **Diskless sync**, and **replica backlog sizing**, belong in **capacity planning**.
+
+**Name what Redis is for.**
+
+- **If Redis is a cache**, maybe you should **fail over faster**, and accept an **empty** cache: rebuild from the source.
+- **If Redis is a lock, or a stream**, you **can't**.
+
+**Name which one you are.**
+
+**Test failover on a schedule**, **including the client side**.
+
+A Sentinel that works in staging with **three apps** isn't a Sentinel that works with **200 microservices** and **DNS TTLs**.
+
+**Document the data-loss window** in your service-level objective.
+
+## What to take away
+
+- Treat asynchronous replication lag as your data-loss budget. Use `WAIT`, or a different store, if that budget is zero.
+- Fence old primaries. Don't rely on clients to notice.
+- Place Sentinels (or Cluster nodes) across failure domains, with a real quorum.
+- Rehearse failover including client reconnection, not just `INFO replication`.
