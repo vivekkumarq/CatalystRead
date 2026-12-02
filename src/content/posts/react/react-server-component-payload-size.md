@@ -18,27 +18,49 @@ sources:
     url: "https://github.com/reactjs/rfcs/blob/main/text/0188-server-components.md"
 ---
 
-Server Components render on the server and stream a **Flight** payload to the client: a compact encoding of the component tree, placeholders for Client Components, and **serialized props** that those client leaves need. People optimize JS bundles and ignore that the RSC response can be megabytes of duplicated JSON if you pass a whole ORM row into a client island.
+Server Components render on the server, then stream a **Flight** payload to the browser. Flight is a compact encoding of the component tree. It contains placeholders for Client Components, plus the **serialized props** those client components need.
+
+People work hard to shrink their JavaScript bundles, and then ignore the fact that this RSC response can be megabytes of repeated JSON, if you pass a whole database row into a client component.
 
 ## Props are the payload
 
-A Client Component boundary (`'use client'`) is a serialization boundary. Everything you pass from a Server Component to it must be cloneable and is typically sent down. Pass `user` with 40 unused fields, nested author objects, and a 200 KB markdown string "in case the client needs it". The stream includes them. Pass `userId` and let the client fetch, or pass the three fields the widget needs.
+A Client Component boundary (`'use client'`) is a **serialization boundary**. Everything you pass from a Server Component into it must be convertible to data, and it usually gets sent to the browser.
+
+So if you pass a `user` object with 40 unused fields, nested author objects and a 200 KB markdown string "in case the client needs it", all of it goes into the stream.
+
+Better options:
+
+- pass just `userId` and let the client fetch what it needs, or
+- pass only the three fields the widget actually uses.
 
 ```jsx
 // expensive: <Chart data={entireTimeseries} />
 // cheaper:  <Chart src={`/api/series/${id}`} /> or a trimmed DTO
 ```
 
-Children as JSX from the server can stay on the server if they are Server Components. The mistake is wrapping a huge server tree in a client provider that takes `value={big}`. Context from the client still needs a client parent.
+JSX children that are themselves Server Components can stay on the server. The common mistake is wrapping a huge server tree in a client provider that takes `value={big}`. Remember too that context provided from the client still needs a client component as its parent.
 
-## Streaming is not smallness
+## Streaming isn't the same as small
 
-Streaming TTFB helps. It does not shrink total bytes. Compression (gzip/br) helps repeated keys; it will not save you from unique base64 blobs in props. Next.js App Router: look at the RSC payload in the network panel (`text/x-component` or similar), not only the document. Repeated layouts should not resend the world; when they do, you closed the client boundary too high.
+Streaming gets the first bytes to the browser sooner (better time to first byte). It doesn't shrink the total.
 
-Lists: sending 1000 rows to a client table "because RSC is free" is the new N+1. Paginate on the server. Don't send dates as strings in three formats.
+Compression (gzip or Brotli) helps with repeated keys. It won't save you from unique blobs, like base64 images, in your props.
+
+In the Next.js App Router, look at the RSC payload in the browser's Network panel. It has a type like `text/x-component`. Don't only look at the HTML document.
+
+Shared layouts shouldn't resend everything on each navigation. If they do, your client boundary is too high in the tree.
+
+Two more traps:
+
+- **Lists.** Sending 1,000 rows to a client table "because RSC is free" is the new N+1 problem. Paginate on the server.
+- **Dates.** Don't send each date as a string in three different formats.
 
 ## Secrets
 
-Server-only modules must not be imported into client files. A leaked secret in the Flight stream is a security bug, not a perf bug. Treat the payload as visible to the user.
+Never import server-only modules into client files. A secret that leaks into the Flight stream is a security bug, not a performance bug. Treat the whole payload as something the user can read.
 
-Read the RSC RFC's serialization constraints, then weigh one page's Flight size in the network tab. If it dwarfs the JS bundle, your island props are the bundle now. Cut DTOs like you would cut REST JSON, because that is what you shipped, with extra parentheses.
+## Getting started
+
+Read the serialization rules in the React Server Components RFC. Then measure one page's Flight payload in the Network tab.
+
+If it's bigger than your JavaScript bundle, your component props *are* your bundle now. Trim your data objects the way you'd trim a REST JSON response, because that's exactly what you're shipping, just with extra brackets.

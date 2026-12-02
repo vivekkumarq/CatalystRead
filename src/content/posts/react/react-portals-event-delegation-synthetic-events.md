@@ -12,11 +12,15 @@ tags:
   - Frontend Engineering
 ---
 
-Portals are one of the few places where React's DOM output and its component tree genuinely diverge, and that divergence trips people up specifically around events. A portal renders its children into a different DOM node, usually attached directly under `<body>` — but React events on those children still bubble through the *React* tree, not the DOM tree they physically live in. Understanding why requires understanding how React handles events in the first place.
+Portals are one of the few places where React's component tree and the real DOM tree really differ, and that difference catches people out, especially with events.
+
+A **portal** renders its children into a different DOM node, usually one attached directly under `<body>`. But React events from those children still bubble up through the *React* component tree, not through the DOM tree they physically sit in. To see why, you need to know how React handles events in the first place.
 
 ## Why portals exist
 
-CSS properties like `overflow: hidden` or a low `z-index` context on an ancestor make it genuinely impossible to visually escape a container from inside the normal DOM hierarchy. A tooltip inside a card with `overflow: hidden` gets clipped no matter what z-index you throw at it. Portals sidestep the problem by rendering into a different DOM location entirely, typically a dedicated node appended to `<body>`.
+Some CSS makes it impossible to visually escape a container from inside it. If an ancestor has `overflow: hidden`, or creates a low `z-index` stacking context, a tooltip inside it gets clipped, whatever `z-index` you give the tooltip.
+
+Portals avoid this by rendering somewhere else in the DOM entirely, usually a dedicated node appended to `<body>`:
 
 ```jsx
 import { createPortal } from 'react-dom';
@@ -31,11 +35,13 @@ function Tooltip({ children, targetRect }) {
 }
 ```
 
-`Tooltip` can be rendered anywhere in a component tree (deeply nested inside a clipped card) and its output still escapes to `#tooltip-root` in the actual DOM.
+You can render `Tooltip` anywhere, even deep inside a clipped card, and its output still escapes to `#tooltip-root` in the real DOM.
 
 ## Events still follow the React tree
 
-React doesn't attach a listener to every individual DOM node. Since React 17, it attaches one delegated listener per event type to the root container the app was rendered into, and figures out which component's handler to call by walking its own virtual tree, not the raw DOM. That's why a click inside a portal still bubbles up to an `onClick` handler on a React ancestor, even though the portal's actual DOM node lives somewhere else entirely:
+React doesn't add a listener to every DOM element. Since React 17, it adds **one** listener per event type to the root container your app was rendered into. When an event fires, React works out which handlers to call by walking its *own* component tree, not the raw DOM. This is called **event delegation**.
+
+That's why a click inside a portal still bubbles up to an `onClick` on a React ancestor, even though the portal's DOM node lives somewhere else:
 
 ```jsx
 function Modal() {
@@ -58,28 +64,47 @@ function App() {
 }
 ```
 
-This is usually exactly what you want: a portal-rendered dropdown menu still respects an outer `onClick`-based "close on outside click" handler defined in React terms. But it also means `event.stopPropagation()` inside the portal stops the event from reaching React ancestors, even though, if you inspected the raw DOM event with dev tools, it would appear to have bubbled to `<body>` first, since that's its actual physical parent.
+Usually that's exactly what you want. A dropdown rendered in a portal still respects a "close when clicking outside" handler written in React.
+
+But it also means `event.stopPropagation()` inside the portal stops the event reaching *React* ancestors. If you looked at the raw DOM event in DevTools, though, it would still appear to have bubbled up to `<body>`, because that's its real parent in the DOM.
 
 ## The synthetic event wrapper
 
-React wraps native events in a `SyntheticEvent` object with a consistent, cross-browser API, pooled for performance in older versions (pooling was removed in React 17+, so it's safe to reference the event object asynchronously now). Access the underlying native event via `event.nativeEvent` when you need something React doesn't normalize, like exact pointer coordinates from a niche API.
+React wraps native browser events in a **`SyntheticEvent`** object, which gives you one consistent API across browsers.
 
-## Practical implication: outside-click detection
+Older React versions reused ("pooled") these objects for performance, so you couldn't use them asynchronously. Pooling was removed in React 17, so it's now safe to use the event object later, for example after an `await`.
 
-Because delegated events follow React's tree, a naive `document.addEventListener('click', ...)` outside-click handler needs to check against the actual rendered DOM node — `ref.current.contains(event.target)` — rather than relying on React bubbling semantics, since that listener was registered directly on the DOM, bypassing React's delegation system entirely. Mixing native listeners with React's synthetic system works, but only if you're clear about which bubbling model you're reasoning with at any given point.
+When you need something React doesn't normalize, like exact pointer coordinates from a niche API, use `event.nativeEvent` to reach the underlying browser event.
 
-## A worked example
+## In practice: detecting clicks outside
 
-A modal renders through `createPortal(..., document.body)` so `overflow: hidden` on a parent does not clip it. Click-outside uses a listener that checks `event.target` against the portal node. React 17+ delegates to the root, not `document`; a portal still participates in React's tree for context. A `stopPropagation` on an inner button does not stop a native listener on `document` that you added yourself: know which system you are in.
+A simple "click outside" handler made with `document.addEventListener('click', ...)` is a *native* listener. It bypasses React's delegation system completely.
 
-Tooltip portals need `aria-describedby` still pointing at the trigger.
+So it must check against the real rendered DOM node, with `ref.current.contains(event.target)`, rather than relying on React's bubbling rules.
 
-## Failure modes
+Mixing native listeners and React's synthetic events works fine. You just have to be clear about which bubbling model you're thinking in at each point.
 
-Assuming parent `onClick` on a div does not fire for portal children, in React it does bubble through the React tree. Z-index wars with multiple portals. Focus trap forgotten. SSR: `document.body` missing. Portaling a controlled input and losing focus on parent rerender.
+## An example
 
-Native `addEventListener` on document vs React's root delegation double-firing.
+- A modal renders through `createPortal(..., document.body)`, so `overflow: hidden` on a parent doesn't clip it.
+- "Click outside to close" uses a native listener that checks `event.target` against the portal's DOM node.
+- Since React 17, events are delegated to the root container, not `document`. A portal still belongs to React's tree, so it still receives context.
+- `stopPropagation` on an inner button won't stop a native listener you added to `document` yourself. Know which system you're in.
+- A tooltip in a portal still needs `aria-describedby` on the trigger, pointing at it.
 
-## When this is the wrong tool
+## Common mistakes
 
-Do not portal a row of a table just to change stacking: fix CSS. Portals are the wrong tool for "render this later"; use state. If you need a true top-layer, native `popover` / `<dialog>` may be enough. Avoid portals for SSR-critical SEO content that should stay in the article flow. Event delegation confusion is not a reason to copy React source: prefer the docs' bubbling model.
+- Assuming a parent `onClick` won't fire for portal children. In React, it does, because bubbling follows the React tree.
+- `z-index` battles between several portals.
+- Forgetting to trap focus inside a modal.
+- Server rendering, where `document.body` doesn't exist yet.
+- Portaling a controlled input, and losing focus when the parent re-renders.
+- A native listener on `document` and React's root listener both handling the same click.
+
+## When not to use a portal
+
+- Don't portal a table row just to change its stacking order. Fix the CSS.
+- Portals aren't for "render this later". Use state for that.
+- If you need a true top layer, native `popover` or `<dialog>` may be enough.
+- Avoid portals for content that must stay in the article flow for SEO and server rendering.
+- If event delegation confuses you, follow the bubbling model in the React docs. Don't copy React's source code.

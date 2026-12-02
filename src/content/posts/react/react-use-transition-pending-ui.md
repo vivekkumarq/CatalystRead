@@ -18,11 +18,19 @@ sources:
     url: "https://react.dev/reference/react/startTransition"
 ---
 
-`useTransition` returns `[isPending, startTransition]`. You wrap a `setState` (or a router navigation) in `startTransition` so React treats it as **interruptible**. `isPending` is true until that transition commits. The point is **pending UI**: a dimmed list, a progress bar, a "Updating…" live region, while the text field that fired the update stays responsive on the urgent lane.
+`useTransition` returns two things: `[isPending, startTransition]`.
 
-## Split urgent and non-urgent state
+- Wrap a `setState` (or a router navigation) in **`startTransition`**, and React treats that update as **interruptible**: it can be paused if something more urgent comes up.
+- **`isPending`** stays `true` until that transition has finished rendering and been committed.
 
-Keep the input's `value` on urgent state. Keep the **filtered results** on state updated inside `startTransition`. If both live in one `setQuery` that immediately filters 20k rows during render, you did not use the API. You nested the heavy work in the wrong setter.
+The point is **pending UI**: a dimmed list, a progress bar or an "Updating…" message, while the text field that triggered the update stays responsive, because its own update is urgent.
+
+## Split urgent state from non-urgent state
+
+- Keep the input's `value` in **urgent** state.
+- Keep the **filtered results** in state that's updated inside `startTransition`.
+
+If both live in one `setQuery`, and that immediately filters 20,000 rows during render, you haven't really used the API. You've put the heavy work in the wrong setter.
 
 ```jsx
 const [text, setText] = useState('');
@@ -36,16 +44,29 @@ function onChange(e) {
 }
 ```
 
-`isPending` should not replace the input with a spinner. It should mark the **results** (`aria-busy` on the list, opacity). A spinner on the whole page is how pending UI becomes worse than jank.
+`isPending` shouldn't replace the input with a spinner. It should mark the **results** as updating, for example with `aria-busy` on the list and lower opacity. A spinner over the whole page is how pending UI ends up worse than the jank it was meant to fix.
 
 ## Navigations and Suspense
 
-React Router / Next.js navigations can be transitions. `isPending` then means the next screen's data is not committed. Pair with `Suspense` fallbacks for first load, and pending for **subsequent** navigations so you do not unmount the whole layout. `useDeferredValue` is the cousin when you already have a single urgent value and want a lagged copy for the heavy child.
+React Router and Next.js navigations can be transitions. Then `isPending` means "the next screen's data isn't ready yet".
 
-Do not start a transition around a `fetch` without also handling the promise (`use` in 19, or a query library). `startTransition` is about **rendering** priority, not about network. You can set a promise into state inside a transition; the network still takes wall time.
+- Use **`Suspense` fallbacks** for the first load.
+- Use **`isPending`** for *later* navigations, so you don't tear down the whole layout each time.
 
-## Failure modes
+`useDeferredValue` is a close cousin. Use it when you already have one urgent value and just want a lagging copy for the heavy child component.
 
-Nested transitions, `isPending` that never clears because an error boundary ate the render, and libraries that call `flushSync` and undo the point. Test with CPU throttle. If the input still drops characters, the filter still runs on the urgent path (or you blocked in an effect).
+Don't wrap a `fetch` in a transition without also handling the promise, either with `use` in React 19 or with a query library. `startTransition` is about **rendering** priority, not the network. You can put a promise into state inside a transition, but the request still takes real time.
 
-Read the `useTransition` reference's examples, then add `aria-busy` and a visually quiet pending state. Pending UI is accessibility plus scheduling. A CSS spinner on `<body>` is neither.
+## Common mistakes
+
+- **Nested transitions.**
+- **`isPending` that never clears**, because an error boundary swallowed the render.
+- **Libraries that call `flushSync`**, which undoes the whole point.
+
+Test with CPU throttling turned on in DevTools. If the input still drops characters, the filtering is still running on the urgent path, or something is blocking inside an effect.
+
+## Getting started
+
+Read the examples in the `useTransition` reference docs. Then add `aria-busy` and a quiet, visual pending state to your results.
+
+Good pending UI is part accessibility, part scheduling. A CSS spinner on `<body>` is neither.

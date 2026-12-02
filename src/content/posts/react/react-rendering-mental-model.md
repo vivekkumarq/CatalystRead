@@ -12,16 +12,22 @@ tags:
   - Frontend Engineering
 ---
 
-Half of React performance folklore comes from conflating two different things: *rendering* (calling your component function) and *committing* (touching the DOM). Once you separate them, most of the mystery dissolves.
+Half of the folklore about React performance comes from mixing up two different things:
 
-## What Triggers a Render
+- **Rendering**: React calling your component function.
+- **Committing**: React actually changing the DOM.
 
-A component re-renders in exactly two situations:
+Once you separate them, most of the mystery goes away.
 
-1. Its own state changed (`useState`, `useReducer`).
-2. Its parent re-rendered.
+## What makes a component render
 
-That's the whole list. Props "changing" is not a trigger: props are just arguments the parent passes during *its* render. This is why a state change at the top of the tree cascades: every descendant renders by default, changed props or not.
+A component re-renders when:
+
+1. **its own state changes** (`useState` or `useReducer`),
+2. **its parent re-renders**, or
+3. **a context it reads changes.**
+
+"Props changing" isn't a separate trigger. Props are just arguments the parent passes in during *its own* render. That's why a state change near the top of the tree cascades: by default, every component below it renders too, whether its props changed or not.
 
 ```jsx
 function Dashboard() {
@@ -41,17 +47,19 @@ function Dashboard() {
 }
 ```
 
-## Reconciliation: Renders Are Cheap, Commits Are Not
+## Renders are cheap, commits are not
 
-When a component renders, React gets a new element tree and *diffs* it against the previous one. Only actual differences reach the DOM. So `ExpensiveReport` above re-renders every second, but if its output is identical, the DOM is untouched.
+When a component renders, React gets a new tree of elements and compares it with the previous one. Only real differences reach the DOM.
 
-Rendering, however, is not free. It is JavaScript executing. For most components it is microseconds and irrelevant. It becomes relevant when the render itself does heavy work: large lists, expensive calculations, deep trees.
+So `ExpensiveReport` above re-renders every second, but if its output hasn't changed, the DOM isn't touched.
 
-## The Three Tools, In Order
+Rendering still isn't free, though. It's JavaScript running. For most components it takes microseconds and doesn't matter. It starts to matter when the render itself does heavy work: big lists, expensive calculations or deep trees.
 
-When a render cascade is genuinely expensive, reach for these in order:
+## Three fixes, in order
 
-**1. Move state down.** The cheapest fix is structural, state that lives lower cascades less:
+When a cascade of renders really is expensive, try these in this order.
+
+**1. Move state down.** The cheapest fix is a change of structure. State that lives lower in the tree causes smaller cascades:
 
 ```jsx
 function Dashboard() {
@@ -64,7 +72,7 @@ function Dashboard() {
 }
 ```
 
-**2. Lift content up as `children`.** A component's `children` prop is created by whoever renders the JSX, if the parent didn't re-render, the children element is referentially identical and React can skip it:
+**2. Pass content in as `children`.** The `children` elements are created by whoever writes the JSX. If *that* component didn't re-render, the `children` are exactly the same objects as last time, so React can skip them:
 
 ```jsx
 function TickingBorder({ children }) {
@@ -74,41 +82,50 @@ function TickingBorder({ children }) {
 }
 ```
 
-**3. `React.memo` and friends.** Only after structure can't solve it. `memo` makes the props comparison explicit, and then `useMemo`/`useCallback` exist to keep those props referentially stable. Memoization is a contract. One unstable prop (a fresh object literal, an inline lambda) silently voids it.
+**3. `React.memo` and friends.** Only reach for these when structure can't solve it. `memo` makes React compare props before rendering. `useMemo` and `useCallback` then keep those props as the same objects between renders.
 
-## The Compiler Changes the Default
+Think of memoization as a contract. A single unstable prop, like a fresh object literal or an inline arrow function, quietly breaks it.
 
-The React Compiler automates the third tool: it memoizes components and values automatically where it can prove safety. What it does not change is the *model*: state still triggers renders, renders still cascade, reconciliation still separates render from commit. Structural fixes (state placement, composition) remain better than memoization because they delete work instead of caching it.
+## The compiler changes the default
 
-## Takeaways
+The React Compiler automates fix number 3. It memoizes components and values automatically wherever it can prove that's safe.
 
-- Renders are function calls; commits are DOM mutations. Measure before assuming either is your problem.
-- Only state changes start a cascade; parents drag children along by default.
+What it doesn't change is the *model*. State still triggers renders, renders still cascade, and rendering is still separate from committing. Structural fixes (where state lives, how components are composed) are still better than memoization, because they remove work instead of caching it.
+
+## Key takeaways
+
+- Renders are function calls. Commits are DOM changes. Measure before assuming either one is your problem.
+- Only state changes (and context changes) start a cascade. Parents drag their children along by default.
 - Prefer restructuring (state down, content up) over memoizing.
-- Memoization works only while every prop stays referentially stable: treat it as an invariant, not a sprinkle.
+- Memoization only works while every prop stays the same object. Treat that as a rule to protect, not something to sprinkle around.
 
-React's performance story is mostly about *where state lives*. Get that right, and the rest is usually noise.
+React performance is mostly about **where your state lives**. Get that right, and the rest is usually noise.
 
-## A worked example
+## More details
 
-Parent state changes. React re-renders the parent function. Children re-render unless they are memoized and props are referentially equal, or the compiler proved they can skip. Context change re-renders all consumers. A `setState` with the same primitive bails out. You log renders with a cheap `useEffect` in dev or the profiler.
+- A `setState` with the same primitive value as before is skipped.
+- A context change re-renders every component that reads that context.
+- To see renders, log them with a simple `useEffect` in development, or use the Profiler.
+- If a memoized child only needs an ID, pass `user.id` instead of `user`. Then a new `user` object with the same ID won't break the memo.
 
-You pass `user.id` instead of `user` to a memo child so a new user object with the same id does not bust the memo if the child only needs the id.
+## Common mistakes
 
-## Failure modes
+- Blaming React for slowness that's really caused by CSS.
+- Passing new objects or functions as props, which breaks memo.
+- A single context holding everything, so any change re-renders the whole tree.
+- Keeping state high up just because it's convenient.
+- Treating Strict Mode's double call in development as a real double fetch in production.
+- Thinking `useMemo` skips the component function. It doesn't, and it certainly doesn't skip the parent.
+- Mutating state in place, so React thinks nothing changed and the UI goes stale.
+- Adding a dozen memos that still fail, because every prop is a new object on each render.
 
-Blaming React for CSS. New object/function props breaking memo. Context that holds everything. State stored high for convenience. Strict Mode double invoke treated as a production double fetch (it is dev). Thinking `useMemo` skips the component function. It does not skip the parent.
+The fix: keep prop identities stable, split up large contexts, and use the Profiler to see *why* a child rendered.
 
-Mutating state in place so React bails out and the UI is stale.
+## When this model isn't enough
 
-## When this is the wrong tool
-
-The mental model will not replace measurement. Do not memo everything. Lifting state is the wrong tool if it rerenders a huge tree: colocate. Concurrent rendering adds "may render without committing"; if you only think in class-component willReceiveProps, update the model. Server Components do not re-render on the client the same way. For non-React islands, this model does not apply.
-
-## A worked failure mode
-
-A parent setState rerenders a heavy child that was memoized with a new object prop from render. Context updates blast the tree. The developer blames React being "slow" and adds 12 memos that still fail because props are new each time. The failure is identity of props and context. Stabilize, split context, and read the profiler why the child rendered.
-
-A mental-model deep dive is the wrong first step if you have no profiler evidence. Do not memo everything. Understand renders when the profiler says they are the cost.
-
-When this pattern is stretched past its assumptions, the first outage looks like a mysterious performance cliff instead of a design limit. "How React Decides to Re-render" fails that way when traffic mix, data shape, or team skill does not match the blog that sold the approach. Keep a kill switch: feature flag, smaller blast radius, or an older path that still works. Measure the thing the idea claims to improve, not a vanity graph. If you cannot name a workload where you would refuse to use it, you have not finished the design.
+- A mental model doesn't replace measuring. Start with Profiler evidence.
+- Don't memo everything.
+- Lifting state up is the wrong move if it makes a huge tree re-render. Keep state close to where it's used.
+- Concurrent rendering adds "React may render without committing". If you still think in old class-component terms like `componentWillReceiveProps`, update your model.
+- Server Components don't re-render on the client in the same way.
+- For parts of the page not built with React, this model doesn't apply.

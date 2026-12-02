@@ -12,11 +12,15 @@ tags:
   - Frontend Engineering
 ---
 
-Before concurrent rendering, React's render process was atomic and uninterruptible: once it started rendering an update, it ran to completion, blocking the main thread the entire time. A large update (filtering a list of ten thousand rows, say) would freeze typing in a search box for the duration, because React couldn't pause the expensive render to handle the more urgent keystroke. Concurrent rendering changes that: React can now start rendering, pause partway through, handle something more urgent, and either resume or discard the paused work.
+Before concurrent rendering, React rendered in one go. Once it started rendering an update, it ran to the end, blocking the main thread the whole time.
 
-## Urgent vs Non-Urgent Is a Distinction You Make
+So a big update, like filtering a list of ten thousand rows, would freeze typing in a search box until it finished. React couldn't pause the expensive render to handle the more urgent keystroke.
 
-React can't infer priority on its own: it needs you to mark which updates are allowed to be interrupted. That's what `startTransition` does:
+**Concurrent rendering** changes that. React can now start rendering, pause partway through, deal with something more urgent, and then either continue or throw away the paused work.
+
+## You decide what's urgent
+
+React can't guess priorities on its own. You have to mark which updates are allowed to be interrupted. That's what `startTransition` does:
 
 ```jsx
 import { useState, startTransition } from 'react';
@@ -43,11 +47,14 @@ function SearchPage() {
 }
 ```
 
-`setQuery` updates outside the transition and renders with normal, high priority. The input reflects every keystroke immediately. `setResults` is wrapped in `startTransition`, telling React this update can be paused, superseded by a newer transition, or delayed if something urgent comes in during rendering. Type quickly and React will happily throw away a stale, half-finished `results` render in favor of the newest one, rather than working through a queue of outdated renders.
+- **`setQuery`** is outside the transition, so it renders at normal, high priority. The input shows every keystroke immediately.
+- **`setResults`** is inside `startTransition`. That tells React this update can be paused, replaced by a newer transition, or delayed if something urgent comes up.
 
-## isPending Gives You a Built-In Loading Signal
+If you type quickly, React happily throws away a stale, half-finished results render in favour of the newest one, instead of working through a queue of outdated renders.
 
-`useTransition` pairs the trigger with a pending flag, so you can show that a non-urgent update is still in flight without any manual state:
+## isPending gives you a loading signal for free
+
+`useTransition` gives you the trigger plus a pending flag, so you can show that a non-urgent update is still running without any extra state:
 
 ```jsx
 function SearchPage() {
@@ -73,11 +80,11 @@ function SearchPage() {
 }
 ```
 
-That dimmed-opacity pattern is deliberately subtle rather than a spinner. The point of a transition is that the *old* content stays visible and interactive while the new content renders in the background, not that it gets replaced by a loading state the way a `Suspense` fallback would.
+Dimming the results is deliberately subtle, rather than showing a spinner. The point of a transition is that the *old* content stays visible and usable while the new content renders in the background. It isn't replaced by a loading state the way a `Suspense` fallback would be.
 
-## useDeferredValue: The Same Idea, Applied to a Value
+## useDeferredValue: the same idea, for a value
 
-`useTransition` wraps the update that produces a value; `useDeferredValue` wraps the value itself, useful when you don't control where the state update originates (a value coming from props or a store):
+`useTransition` wraps the *update* that produces a value. `useDeferredValue` wraps the *value itself*. That's useful when you don't control where the update comes from, for example when the value arrives as a prop or from a store:
 
 ```jsx
 function ResultsList({ query }) {
@@ -87,24 +94,35 @@ function ResultsList({ query }) {
 }
 ```
 
-`deferredQuery` lags behind `query` under load and catches up once React has spare rendering capacity: functionally similar to debouncing, but scheduled by React's own priority system rather than a fixed timer, so it adapts to actual device performance instead of a guessed delay.
+Under load, `deferredQuery` lags behind `query`, then catches up once React has spare time. It's similar to debouncing, but scheduled by React's own priority system instead of a fixed timer. So it adapts to how fast the device really is, instead of a guessed delay.
 
-## What Transitions Don't Do
+## What transitions don't do
 
-Transitions don't make the underlying computation faster — `filterLargeDataset` still takes exactly as long to run. What changes is whether that computation can block more urgent work while it runs. If a render is expensive enough to matter, the actual fix is still reducing the work (virtualizing a long list, moving computation off the main thread, memoizing): transitions just stop that work from starving the interactions users notice most, like typing and clicking. Reach for `startTransition` when you've identified a specific state update that's expensive and non-urgent, not as a blanket wrapper around `setState` calls.
+Transitions don't make the work itself faster. `filterLargeDataset` still takes exactly as long. What changes is whether that work can block more urgent things while it runs.
 
-## A worked example
+If a render is expensive enough to matter, the real fix is still to do less work: virtualize the long list, move the computation off the main thread, or memoize. Transitions just stop that work from starving the interactions people notice most, like typing and clicking.
 
-A list filter: `startTransition(() => setQuery(e.target.value))` keeps the input in an urgent update and the heavy list as a transition. Typing stays responsive; the list may lag a frame. `useDeferredValue(query)` is the alternative when you do not control the setter. Profiler shows the list render marked as transition.
+Use `startTransition` for a specific state update you've identified as expensive and non-urgent. Don't wrap every `setState` call in it.
 
-A tab switch wrapped in `startTransition` so the old tab stays visible until the new tab is ready (`isPending`).
+## More examples
 
-## Failure modes
+- **A list filter:** keep `setQuery` for the input as a normal, urgent update, and put the heavy list update inside `startTransition`. Typing stays responsive, and the list may lag by a frame. If you don't control the setter, `useDeferredValue(query)` is the alternative. The Profiler will show the list render marked as a transition.
+- **Switching tabs:** wrap the tab switch in `startTransition`, so the old tab stays visible until the new one is ready, using `isPending` to show it's loading.
 
-Wrapping the input itself in a transition so keystrokes lag. Nested transitions that never paint. Assuming concurrent features work the same in React 17. Using transitions to hide a 2s network call. You still need Suspense or a pending UI. Priority inversion: a transition that updates a store the urgent input also reads.
+## Common mistakes
 
-`flushSync` inside a transition fighting the scheduler.
+- Wrapping the *input's own* update in a transition, so keystrokes lag.
+- Nested transitions that never get to paint.
+- Assuming concurrent features work the same way in React 17. They don't.
+- Using transitions to hide a 2-second network call. You still need Suspense or a pending state.
+- Priority inversion: a transition updates a store that the urgent input also reads.
+- Calling `flushSync` inside a transition, which fights the scheduler.
 
-## When this is the wrong tool
+## When transitions are the wrong tool
 
-Transitions will not virtualize 50k rows. They are the wrong tool for debouncing network requests (debounce or abort). Do not wrap layout-critical CSS changes that must be atomic. For tiny components, transitions add noise. `useDeferredValue` is enough without `startTransition` in many filter UIs. Server Components are a different axis than concurrent client rendering.
+- They won't help you render 50,000 rows. Virtualize the list.
+- They don't debounce network requests. Debounce, or abort old requests.
+- Don't wrap layout-critical CSS changes that must happen all at once.
+- For tiny components, transitions just add noise.
+- In many filter UIs, `useDeferredValue` alone is enough, without `startTransition`.
+- Server Components are a separate topic from concurrent rendering on the client.

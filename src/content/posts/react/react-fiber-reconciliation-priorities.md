@@ -19,11 +19,25 @@ sources:
     url: "https://github.com/reactwg/react-18"
 ---
 
-React's old reconciler was recursive and hard to interrupt. **Fiber** (Andrew Clark's notes, then the 16+ rewrite) is a linked-tree of units of work: each component instance is a fiber with child/sibling/return pointers, pending props, and an **update queue**. The renderer can **pause** after a slice of work, yield to the browser, then resume. That is what makes concurrent rendering possible. It is not a new diff algorithm in the textbook sense; it is a scheduling rewrite of the same "compare element trees" idea.
+React's old reconciler (the part that works out what changed) was recursive. Once it started, it was hard to interrupt.
 
-## Lanes, not a single FIFO
+**Fiber** is the rewrite that arrived in React 16, based on notes by Andrew Clark. It turns rendering into small units of work. Each component instance becomes a **fiber**: a node in a linked tree, with pointers to its child, its next sibling and its parent ("return"), plus its pending props and a queue of updates.
 
-Updates get **lanes** (priority bands): discrete user input higher than default transitions, which sit above idle work. `startTransition` marks updates as non-urgent so a keystroke can render before a heavy list filter. The scheduler may **render** a tree speculatively and throw it away if a higher lane arrives: hence "tearing" rules and why some reads need `useDeferredValue`.
+Because the work is split into pieces, React can **pause** after a slice of work, let the browser handle other things, then pick up where it left off. That's what makes concurrent rendering possible.
+
+Fiber isn't a new diffing algorithm in the textbook sense. It's a rewrite of *how the work is scheduled*, using the same "compare the old and new element trees" idea.
+
+## Lanes, not one queue
+
+Updates are given **lanes**, which are priority bands:
+
+- discrete user input, like a keystroke or click, is highest,
+- then default updates and transitions,
+- then idle work at the bottom.
+
+`startTransition` marks an update as non-urgent, so a keystroke can render before a heavy list filter.
+
+The scheduler may render a tree speculatively, then throw that work away if a higher-priority update arrives. That's why there are rules about "tearing" (different parts of the UI showing different versions of the same data), and why some values need `useDeferredValue`.
 
 ```text
 fiber A (App)
@@ -31,14 +45,28 @@ fiber A (App)
   sibling → fiber C (List) lane: transition
 ```
 
-You do not assign lanes in app code except through APIs (`startTransition`, `useDeferredValue`, `Suspense`). If you block the main thread in render (large JSON parse), Fiber cannot yield inside your function. Yield happens **between** fibers.
+You don't assign lanes directly in your app. You influence them through APIs: `startTransition`, `useDeferredValue` and `Suspense`.
 
-## Reconciliation still uses keys
+One important limit: if *your* code blocks the main thread during render (say, parsing a large JSON file), Fiber can't pause inside your function. It can only pause **between** fibers.
 
-Fiber did not retire `key`. Identity of list children still drives reuse. A paused render must not apply half a mutation to the DOM; React keeps a work-in-progress tree and **commits** in a phase that is more synchronous. Effects run after commit. If you measure DOM in render, you were always wrong; concurrent mode makes it blow up more often.
+## Keys still matter
 
-## What to do with this knowledge
+Fiber didn't make `key` unnecessary. The identity of list children still decides which components get reused.
 
-Profile with the React DevTools priority lanes view when a typeahead janks. Move expensive updates into transitions. Split components so work units are small. Do not clone the Fiber data structures in your head for a todo app; do use them when a huge dashboard fights the input box.
+A paused render must never apply half a change to the DOM. So React builds a separate **work-in-progress** tree, then **commits** it to the DOM in a phase that runs more synchronously. Effects run after the commit.
 
-Read Clark's Fiber architecture notes and the React 18 WG concurrent explanations. Then wrap a heavy setState in `startTransition` and feel the input. The architecture exists so that interaction can win. If everything is urgent, you rebuilt the old stack with extra trees.
+If you measure the DOM during render, you were always doing it wrong. Concurrent rendering just makes it break more often.
+
+## What to do with this
+
+- When a typeahead stutters, profile it with the priority view in React DevTools.
+- Move expensive updates into transitions.
+- Split components so each unit of work is small.
+
+You don't need Fiber's data structures in your head to build a to-do app. You do need them when a huge dashboard keeps fighting the input box.
+
+## Getting started
+
+Read Andrew Clark's Fiber architecture notes and the React 18 working group's explanations of concurrent rendering. Then wrap one heavy `setState` in `startTransition` and feel how the input responds.
+
+The whole architecture exists so that user interaction can win. If you mark everything as urgent, you've rebuilt the old system with extra trees.

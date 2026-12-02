@@ -12,11 +12,13 @@ tags:
   - Progressive Enhancement
 ---
 
-A form built with an `onSubmit` handler and `preventDefault()` is entirely dependent on JavaScript having loaded and executed before the user tries to submit it. On a slow connection, or if a script fails to load, that form is just dead HTML. Server actions flip the default: a `<form action={serverFunction}>` works as a real HTML form submission first, with client-side enhancement layered on top rather than required as a prerequisite.
+A form built with an `onSubmit` handler and `preventDefault()` only works once JavaScript has loaded and run. On a slow connection, or if a script fails to load, that form is just dead HTML.
 
-## The baseline: a form that works without JS
+**Server actions** flip the default. A `<form action={serverFunction}>` works as a real HTML form first. Client-side JavaScript then improves it, instead of being required for it to work at all. This approach is called **progressive enhancement**.
 
-A server action is a function marked `'use server'` that a form's `action` prop can reference directly. The browser can submit this as a genuine navigation-triggering POST if JavaScript hasn't hydrated yet.
+## The baseline: a form that works without JavaScript
+
+A server action is a function marked `'use server'`. A form's `action` prop can point straight at it. If JavaScript hasn't loaded yet, the browser submits the form as a normal POST.
 
 ```jsx
 // actions.js
@@ -45,11 +47,15 @@ function CommentForm() {
 }
 ```
 
-Without any client JavaScript at all, this is a working form. The browser submits it, the server processes it, and the page reflects the result on the response. That's the progressive enhancement floor, and it's worth confirming by literally disabling JavaScript in dev tools and testing the flow.
+With no client JavaScript at all, this form works. The browser submits it, the server handles it, and the response page shows the result.
 
-## Layering pending state with useFormStatus
+That's your floor. Check it by actually turning off JavaScript in DevTools and trying the flow.
 
-Once JavaScript is available, `useFormStatus` gives a submit button access to the enclosing form's pending state without prop drilling it down manually, but it must be called from a component nested inside the `<form>`, not the component that renders the form itself:
+## Adding a pending state with useFormStatus
+
+Once JavaScript is available, `useFormStatus` lets a submit button know whether its form is submitting, without passing props down by hand.
+
+One catch: it must be called from a component *inside* the `<form>`, not from the component that renders the form:
 
 ```jsx
 import { useFormStatus } from 'react-dom';
@@ -73,9 +79,9 @@ function CommentForm() {
 }
 ```
 
-## Surfacing server-side validation errors
+## Showing validation errors from the server
 
-`useActionState` wraps the action and threads its return value back as render-time state, which is how the `{ error: '...' }` response from `createComment` gets displayed:
+`useActionState` wraps the action and feeds its return value back to you as state. That's how the `{ error: '...' }` returned by `createComment` gets shown on screen:
 
 ```jsx
 import { useActionState } from 'react';
@@ -93,30 +99,41 @@ function CommentForm() {
 }
 ```
 
-## Client-side validation as an enhancement, not a requirement
+## Client validation is a bonus, not the guard
 
-Add `required`, `pattern`, and `minLength` as native HTML attributes so validation works even without JavaScript, and treat any JS-driven validation as a faster feedback loop layered on top, never the only line of defense, since server actions must re-validate anyway. A malicious or buggy client can always submit a raw POST bypassing whatever a JS validator would have blocked, so the server-side check inside the action itself isn't optional polish; it's the actual security boundary, with everything else purely for UX.
+Add native HTML attributes like `required`, `pattern` and `minLength`, so validation works even without JavaScript. Treat any JavaScript validation as a faster feedback loop on top, never the only line of defence.
 
-## A worked example
+A malicious or buggy client can always send a raw POST that skips your JavaScript checks. So the check **inside the server action** isn't optional polish. It's the actual security boundary. Everything else is just for a nicer experience.
 
-A `<form action={updateEmail}>` works without JS: POST, server validates, redirects with a cookie flash. With JS, the same action runs without a full reload; `useFormStatus` pending. Hidden `_intent` fields distinguish "save" vs "delete". Idempotency key in a hidden field for retries.
+## An example
 
-You test with JS disabled in Playwright and with JS on.
+- A `<form action={updateEmail}>` works without JavaScript: it POSTs, the server validates, then redirects with a one-time "flash" message in a cookie.
+- With JavaScript, the same action runs without a full page reload, and `useFormStatus` shows it's pending.
+- A hidden `_intent` field tells "save" apart from "delete".
+- A hidden idempotency key lets retries happen safely, without creating duplicates.
 
-## Failure modes
+Test with Playwright twice: once with JavaScript turned off, and once with it on.
 
-Actions that only work with client `fetch` and empty native action. CSRF if you mix cookies and a wide CORS. Returning huge payloads from actions. Not revalidating tags so the page shows old data. Double submit. File uploads without size limits.
+## Common mistakes
 
-Using GET forms for mutations because it "worked in demo."
+- Actions that only work through a client `fetch`, with an empty native `action`. If JavaScript fails, the change can't happen.
+- Trusting hidden fields the user can edit, like a price.
+- CSRF risk, if you mix cookie auth with loose CORS settings.
+- Returning huge payloads from actions.
+- Not revalidating, so the page keeps showing old data.
+- Double submits.
+- File uploads with no size limit.
+- Using GET forms for changes, because "it worked in the demo".
 
-## When this is the wrong tool
+The root mistake is treating enhancement as optional and security as client-side. Validate on the server, use real forms for critical paths, and revalidate after changes.
 
-A rich SPA canvas editor is not a form action. Search-as-you-type should not be a server action per key. If the backend is a public JSON API for mobile too, keep a shared handler, not only a Next-style action. Progressive enhancement is the wrong hill if the product is a WebGL game. Do not replace a well-tested REST mutation layer overnight for a single form.
+## When server actions are the wrong tool
 
-## A worked failure mode
+- A rich canvas editor isn't a form.
+- Search-as-you-type shouldn't call a server action on every key.
+- A high-frequency slider isn't a good fit.
+- If mobile apps or third parties also use your backend, keep a shared API with a clear contract, not only framework actions.
+- Progressive enhancement isn't worth fighting for in a WebGL game.
+- Don't replace a well-tested REST layer overnight for one form.
 
-A Server Action is called from a client without a form; JS fails and the mutation cannot run. The action trusts hidden fields the client can edit (price). No revalidate, so the list stays stale. The failure is enhancement as optional security. Validate on the server, use real forms for the critical path, and revalidate.
-
-Server Actions are the wrong tool for a high-frequency slider. They are not a substitute for an API with a contract for third parties. Use them for first-party mutations with a no-JS story where it matters.
-
-When this pattern is stretched past its assumptions, the first outage looks like a mysterious performance cliff instead of a design limit. "Form Handling with Server Actions and Progressive Enhancement" fails that way when traffic mix, data shape, or team skill does not match the blog that sold the approach. Keep a kill switch: feature flag, smaller blast radius, or an older path that still works. Measure the thing the idea claims to improve, not a vanity graph. If you cannot name a workload where you would refuse to use it, you have not finished the design.
+Use server actions for your own app's data changes, especially where a no-JavaScript fallback matters.
