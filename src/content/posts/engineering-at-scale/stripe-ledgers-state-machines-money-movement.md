@@ -12,29 +12,98 @@ tags:
   - Reliability
 ---
 
-Most distributed systems can tolerate an occasional inconsistency that gets quietly corrected later. A stale cache entry, a duplicated notification. A payments system can't: money that appears to move twice, or a charge whose final state is ambiguous after a network failure, is a direct financial and trust problem, not a cosmetic bug. Stripe's engineering writing has described the core primitives it relies on to make money movement correct even when individual requests fail, retry, or arrive out of order: an immutable ledger as the source of truth, and explicit state machines governing how a payment's status can change.
+Most distributed systems can tolerate an occasional inconsistency that gets **quietly corrected later**: a stale cache entry, a duplicated notification.
+
+**A payments system can't.**
+
+- Money that appears to **move twice**,
+- or a charge whose **final state is ambiguous** after a network failure,
+
+is a **direct financial and trust problem**, not a cosmetic bug.
+
+Stripe's engineering writing describes the core building blocks it relies on to keep money movement correct, even when requests **fail, retry, or arrive out of order**:
+
+- an **immutable ledger** as the source of truth,
+- **explicit state machines** governing how a payment's status can change.
 
 ## Why an immutable, append-only ledger
 
-Rather than storing a balance as a single mutable number that gets incremented or decremented, Stripe's underlying accounting model is built around ledger entries: an append-only, immutable record of every individual movement of money, where a balance is a derived value computed by summing the relevant entries rather than a field that's directly overwritten. This borrows directly from centuries-old double-entry bookkeeping principles for a good reason. An immutable history means any balance can be reconstructed and audited from first principles at any point in time, and a bug that computes a balance incorrectly can be diagnosed and corrected by reprocessing the underlying entries, rather than leaving no trace of how a corrupted number was reached.
+**No mutable balance.** Stripe **doesn't** store a balance as a **single number** that gets incremented and decremented.
+
+Its accounting model is built around **ledger entries**:
+
+- an **append-only, immutable** record of **every individual movement** of money,
+- a **balance** is a **derived** value, computed by **summing** the relevant entries, not a field that's overwritten.
+
+**This is double-entry bookkeeping.** That borrows directly from **centuries-old double-entry bookkeeping**, for good reason.
+
+- **Any balance can be reconstructed** and **audited** from first principles, at any point in time.
+- A bug that computes a balance wrongly can be **diagnosed and corrected** by **reprocessing the entries**, instead of leaving **no trace** of how a corrupted number came about.
 
 ## State machines make invalid transitions impossible
 
-A payment's lifecycle (created, requires action, processing, succeeded, failed) is modeled explicitly as a state machine, where each state has a well-defined set of states it's allowed to transition to next, and every other transition is rejected by construction. This matters enormously for a system that has to handle retries and network failures gracefully: if a client's request to capture a payment times out and it retries, the state machine ensures that retry either safely no-ops (because the payment already moved to the target state) or is rejected outright (because the payment moved to a state where that transition no longer makes sense), rather than the retry accidentally reprocessing the same payment twice.
+A payment's lifecycle is modelled explicitly as a **state machine**:
 
-## Idempotency as the connective tissue
+- **created**,
+- **requires action**,
+- **processing**,
+- **succeeded**,
+- **failed**.
 
-None of this works without idempotency at the API layer: Stripe's well-known idempotency key mechanism ensures that a retried request with the same key returns the same result as the original attempt rather than executing again, which is what actually makes it safe for client libraries to retry aggressively on network failures. Combined with an immutable ledger and explicit state machines, idempotency is the layer that connects "the network is unreliable so clients must retry" with "retries must never cause a financial effect to happen more than once", each piece alone is necessary but not sufficient; together they produce the exactly-once effect a payments system needs despite running on fundamentally at-least-once network semantics underneath.
+Each state has a **well-defined set** of states it may move to next. **Every other transition is rejected by construction.**
 
-## What a mid-size team can steal from ledgers
+**This makes retries safe.** Say a client's request to **capture** a payment **times out**, and it **retries**. The state machine makes sure the retry either:
 
-Stripe models money as state machines and ledgers, not as a mutable `balance` column. Mid-size steal: append-only entries, explicit transitions (authorized → captured → refunded), and a nightly recon that compares the ledger to processor reports. Updating a single integer is how you lose a dollar you cannot explain.
+- **safely does nothing**, because the payment **already moved** to the target state, or
+- is **rejected outright**, because the payment moved to a state where that transition **no longer makes sense**.
 
-The concrete failure mode is a refund path that writes the processor first and the ledger second, then crashes; now the world and your DB disagree. Pick an order and a recovery job. Operational gotcha: currencies, rounding, and partial captures. If you store floats, you will invent money. Use integer minor units. Another is a state machine in code that does not match the states in the table, so a support tool "fixes" a row into a state no transition allows. The tool is now a second ledger. Freeze support tools to the same transitions. Idempotency on each transition is mandatory. Ledgers also need immutability for audits; an UPDATE of history is a different product, called fraud. If you are not Stripe, still keep a double-entry-ish record for customer balance versus cash. The first time finance asks "why doesn't this foot," you will wish you had. Start on day one of the first paid feature, not after the Series B.
+What it **can't** do is accidentally **process the same payment twice**.
 
-## What you can borrow
+## Idempotency ties it together
 
-- Model financial or otherwise sensitive state changes as an append-only log of events rather than a mutable current-value field. You get auditability and reconstructability essentially for free, at the cost of computing derived values instead of reading them directly.
-- Explicit state machines with a defined set of legal transitions turn a class of "how did this get into an impossible state" bugs into transitions the system simply refuses to make.
-- Idempotency keys are what make retries safe in a system with real-world financial or otherwise irreversible effects, without them, "just retry on failure" is a liability, not a safety net.
-- These three primitives (immutable ledger, explicit state machine, idempotent operations) reinforce each other; adopting only one of them still leaves gaps the others are specifically designed to close.
+None of this works **without idempotency** at the API layer.
+
+Stripe's **idempotency key** mechanism makes sure a retried request with the same key **returns the same result** as the original, instead of **executing again**.
+
+That's what makes it safe for client libraries to **retry aggressively** on network failures.
+
+**How the three pieces fit:**
+
+- The network is **unreliable**, so clients **must retry**.
+- Retries must **never** cause a financial effect **more than once**.
+- **Idempotency** connects those two facts.
+
+Each piece on its own is **necessary but not sufficient**. Together they give the **exactly-once effect** a payments system needs, on top of network delivery that's fundamentally **at-least-once**.
+
+## How money ledgers go wrong
+
+Stripe models money as **state machines and ledgers**, not a mutable `balance` column.
+
+A mid-size version:
+
+- **append-only** entries,
+- **explicit transitions** (authorized → captured → refunded),
+- a **nightly reconciliation** comparing the ledger with processor reports.
+
+**Updating a single integer is how you lose a dollar you can't explain.**
+
+**Half-finished refunds.** A **refund path** that writes to the **processor first** and the **ledger second**, then **crashes**. Now the world and your database **disagree**. **Pick an order**, and write a **recovery job**.
+
+**Floats for money.** **Currencies, rounding and partial captures.** If you store **floats**, you'll **invent money**. Use **integer minor units** (cents, paise).
+
+**Support tools that bypass the rules.** A **state machine in code** that doesn't match the **states in the table**. Then a **support tool** "fixes" a row into a state **no transition allows**. The tool has become **a second ledger**. **Restrict support tools to the same transitions.**
+
+**Unprotected transitions.** **Idempotency on every transition** is mandatory.
+
+**Editing history.** Ledgers need **immutability for audits**. An **UPDATE of history** is a different product, called **fraud**.
+
+**Starting too late.** If you're not Stripe, **still** keep a **double-entry-style** record for **customer balance versus cash**.
+
+The first time finance asks "**why doesn't this add up?**", you'll wish you had. Start on **day one of the first paid feature**, not after the Series B.
+
+## What to take away
+
+- Model financial (or otherwise sensitive) state changes as an append-only log of events, not a mutable current-value field. You get auditability and reconstruction almost for free, at the cost of computing derived values instead of reading them directly.
+- Explicit state machines, with a defined set of legal transitions, turn a whole class of "how did this get into an impossible state?" bugs into transitions the system simply refuses to make.
+- Idempotency keys are what make retries safe in a system with real-world, irreversible effects. Without them, "just retry on failure" is a liability, not a safety net.
+- These three building blocks (immutable ledger, explicit state machine, idempotent operations) reinforce each other. Adopting only one still leaves gaps the others exist to close.

@@ -12,15 +12,13 @@ tags:
   - Migrations
 ---
 
-A payments company can't take the database offline for a schema migration. A maintenance window means declined charges and broken checkouts for however long it lasts. Stripe has written about the general pattern its teams use to move data between schemas, tables, or even entirely different database systems while staying fully live and consistent throughout, without ever pausing writes. The pattern isn't exotic on its own; the discipline is in doing every phase in order and verifying each one before moving to the next.
+A payments company **can't take the database offline** for a schema migration.
 
-## Phase one and two: write to both, then backfill
+A maintenance window means **declined charges** and **broken checkouts**, for as long as it lasts.
 
-The migration starts by making application code dual-write: every write that would go to the old location also gets written to the new one, so from that point forward, no new data is ever missing from the destination. Only once dual-writing is live does the backfill begin: copying historical data that existed before dual-writes started from the old location into the new one. Doing this in the wrong order is the classic mistake: backfilling first and turning on dual-writes afterward leaves a window where data written during the backfill can be missed by both processes, silently dropping records that need to exist in the new system.
+Stripe has written about the general pattern its teams use to move data between **schemas**, **tables**, or even **entirely different database systems**, while staying **fully live and consistent**, **without ever pausing writes**.
 
-## Phase three: verify before you trust it
-
-Before any read traffic moves to the new location, Stripe's pattern calls for verification: comparing data in the old and new locations against each other, either continuously or via a batch process, to catch discrepancies caused by bugs in the dual-write logic, edge cases in the backfill, or race conditions between concurrent writes. This phase is often the longest and least glamorous part of the migration, but it's what turns "we believe the new system is correct" into "we've measured that the new system is correct," which matters enormously when the data in question represents money.
+The pattern isn't exotic. **The discipline** is in doing **every phase in order**, and **verifying each one** before moving on.
 
 ```
 1. Dual-write: every write goes to old and new
@@ -29,19 +27,79 @@ Before any read traffic moves to the new location, Stripe's pattern calls for ve
 4. Cut over reads, then stop writing to the old system
 ```
 
-## Phase four: cut over reads, then retire the old writes
+## Phases one and two: write to both, then backfill
 
-Only after verification shows the new location is trustworthy does read traffic move over, typically incrementally (a percentage of reads at a time, or one internal consumer at a time) so a discrepancy that verification missed shows up as a small, contained problem rather than an outage. Writes to the old system are the last thing to stop, kept around as a safety net until confidence in the new system is high enough that maintaining two write paths is no longer worth the cost. Each of the four phases is independently reversible: if a problem turns up, the previous phase's state is still the source of truth and the migration can pause or roll back without needing an emergency fix under pressure.
+**Phase one: dual-write.** Application code starts **dual-writing**. Every write that would go to the **old** location **also** goes to the **new** one.
 
-## What a mid-size team can steal from dual-writing
+From that point on, **no new data** is ever missing from the destination.
 
-Stripe's online migrations (dual-write, backfill, dual-read, cutover) exist because money cannot go read-only for a weekend. Mid-size steal the state machine even for a single Postgres: add the new column or table, write both, backfill in chunks with throttling, compare, then switch reads. Skip none of the compare step.
+**Phase two: backfill.** **Only once dual-writing is live** does the **backfill** begin: copying **historical** data (from before dual-writes started) from old to new.
 
-The concrete failure mode is dual-write that is not in the same transaction as the old write, so a crash leaves one side updated. If you cannot transactionally write both, use an outbox. Operational gotcha: backfill that races live writes and "wins" with older data because it used a stale snapshot. Key by updated-at or version. Another is dual-read that randomly disagrees and you log it but still serve the new path; that is an incident in slow motion. Serve old until the mismatch rate is below a written threshold. Stripe can staff migration tooling. You can staff a checklist and a feature flag. Never mix a data migration with a product behavior change in the same flag. Index builds on large tables need the same care as code deploys; they are production traffic. If you are tempted to stop writes, ask whether a customer is submitting a payment at that moment. Someone is.
+**The classic mistake is the wrong order.**
 
-## What you can borrow
+- If you **backfill first**, and turn on dual-writes **afterwards**,
+- there's a **window** where data written **during the backfill** can be missed by **both** processes.
 
-- Order matters: start dual-writes before backfilling, not after, or you create a window where in-flight data is missed by both processes.
-- Treat verification as a distinct, first-class phase with its own budget of time and effort: skipping it just moves the risk of undiscovered discrepancies from the migration into production.
-- Move reads over incrementally rather than all at once, so a bug surfaces as a small, contained issue rather than a full outage.
-- Keep the old write path alive until you're confident in the new system, and only retire it last. It's your rollback plan for the entire migration.
+That **silently drops records** that need to exist in the new system.
+
+## Phase three: verify before you trust it
+
+Before **any** read traffic moves to the new location, Stripe's pattern calls for **verification**.
+
+Data in the old and new locations is **compared**, either **continuously** or in a **batch process**, to catch discrepancies caused by:
+
+- bugs in the **dual-write logic**,
+- edge cases in the **backfill**,
+- **race conditions** between concurrent writes.
+
+This phase is often the **longest** and **least glamorous**. But it turns "we **believe** the new system is correct" into "we've **measured** that it's correct".
+
+That matters enormously when the data **represents money**.
+
+## Phase four: move reads, then retire the old writes
+
+**Move reads gradually.** Only after verification shows the new location is trustworthy does **read traffic move over**, usually **gradually**:
+
+- a **percentage** of reads at a time, or
+- **one internal consumer** at a time.
+
+So a discrepancy verification missed shows up as a **small, contained problem**, not an outage.
+
+**Stop old writes last.** **Writes to the old system stop last.** They're kept as a **safety net**, until confidence is high enough that two write paths aren't worth the cost.
+
+**Every phase can be undone.** If a problem turns up, the **previous phase's state** is still the source of truth. The migration can **pause or roll back**, without an emergency fix under pressure.
+
+## How online migrations go wrong
+
+Stripe's online migrations (dual-write, backfill, dual-read, cutover) exist because **money can't go read-only for a weekend**.
+
+A mid-size version, even for a **single Postgres**:
+
+1. **Add** the new column or table.
+2. **Write both.**
+3. **Backfill in chunks**, with **throttling**.
+4. **Compare.**
+5. **Switch reads.**
+
+**Don't skip the compare step.**
+
+**Dual writes outside one transaction.** **A dual-write that isn't in the same transaction** as the old write. A crash leaves **one side updated**. If you can't write both transactionally, use an **outbox**.
+
+**Backfill overwriting newer data.** A **backfill that races live writes**, and "wins" with **older data** because it used a **stale snapshot**. **Key by updated-at, or a version number.**
+
+**Logging mismatches but serving anyway.** A **dual-read that randomly disagrees**, which you **log**, but still **serve the new path**. That's an **incident in slow motion**. **Serve the old path** until the mismatch rate is below a **written threshold**.
+
+**What you can staff.** Stripe can staff migration tooling. You can staff **a checklist and a feature flag**.
+
+**Mixing migrations with behaviour changes.** **Never mix** a data migration with a **product behaviour change** in the **same flag**.
+
+**Index builds are production traffic.** **Index builds** on large tables need the same care as **code deploys**. They are production traffic.
+
+**Pausing writes.** If you're tempted to **stop writes**, ask whether a customer is **submitting a payment at that moment**. **Someone is.**
+
+## What to take away
+
+- Order matters. Start dual-writes before backfilling, not after, or you create a window where in-flight data is missed by both processes.
+- Treat verification as its own first-class phase, with its own budget of time and effort. Skipping it just moves the risk of undiscovered discrepancies from the migration into production.
+- Move reads over gradually, rather than all at once, so a bug surfaces as a small, contained issue instead of a full outage.
+- Keep the old write path alive until you're confident in the new system, and retire it last. It's your rollback plan for the entire migration.
