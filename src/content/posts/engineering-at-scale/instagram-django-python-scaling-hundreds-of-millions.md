@@ -18,38 +18,108 @@ sources:
     url: "https://instagram-engineering.com"
 ---
 
-When Instagram launched in October 2010, it ran on a single Amazon EC2 instance with a Django application server, a PostgreSQL database, and a handful of Python processes gluing the pieces together. Eighteen months later the service had grown to tens of millions of users, and within a few years it would cross the hundreds-of-millions mark, all while the core application remained what it had always been: a Python and Django monolith. The engineering story isn't about replacing Django with something more exotic; it's about how far disciplined operational engineering can stretch a conventional web stack before you need to reach for anything else.
+When Instagram launched in October 2010, it ran on a **single Amazon EC2 instance**, with:
 
-## Staying synchronous, staying simple
+- a **Django** application server,
+- a **PostgreSQL** database,
+- a handful of **Python** processes gluing the pieces together.
 
-Instagram's founding engineers made a deliberate bet: keep the request path simple and synchronous, and spend engineering effort on the infrastructure underneath rather than rewriting the application layer. Django's straightforward, batteries-included design meant new features shipped fast, and Python's readability meant a tiny team could reason about the whole codebase at once. Rather than decomposing into services early, Instagram scaled the monolith horizontally. Many identical Django/Nginx/Gunicorn stacks behind load balancers, all sharing a common data tier.
+Eighteen months later, it had **tens of millions** of users. Within a few years, it crossed **hundreds of millions**.
 
-The tradeoff was CPU efficiency: Python's interpreter overhead is real, and a synchronous WSGI stack burns more machine resources per request than an async or compiled alternative. Instagram's answer was to treat that as a solvable operations problem instead of a rewrite trigger: profiling hot code paths, caching aggressively, and optimizing the interpreter itself for the handful of places where overhead genuinely mattered, rather than pulling the whole stack into a different language.
+All while the core application stayed what it had always been: a **Python and Django monolith**.
+
+The engineering story isn't about replacing Django with something more exotic. It's about **how far disciplined operational engineering can stretch a conventional web stack**, before you need to reach for anything else.
+
+## Stay synchronous, stay simple
+
+Instagram's founding engineers made a deliberate bet:
+
+- keep the **request path simple and synchronous**,
+- spend engineering effort on the **infrastructure underneath**, not rewriting the application layer.
+
+**Django's** straightforward, batteries-included design meant new features shipped fast. **Python's** readability meant a tiny team could reason about the whole codebase at once.
+
+Instead of splitting into services early, Instagram scaled the **monolith horizontally**: many identical Django/Nginx/Gunicorn stacks behind load balancers, all sharing a common data tier.
+
+**The trade-off was CPU efficiency.**
+
+- Python's interpreter overhead is real.
+- A synchronous WSGI stack burns more machine resources per request than an async or compiled alternative.
+
+Instagram treated that as an **operations problem to solve**, not a reason to rewrite:
+
+- **profiling** hot code paths,
+- **caching** aggressively,
+- **optimizing the interpreter** itself in the few places where overhead genuinely mattered,
+
+instead of moving the whole stack to a different language.
 
 ## Pushing state out of the app tier
 
-Keeping the Django tier stateless and horizontally scalable meant pushing everything else (sessions, counters, feeds, media metadata) into specialized backing stores: PostgreSQL for durable relational data, Memcached for read-through caching, and Redis for structures like sorted sets that needed to support high-throughput operations the Django ORM wasn't built for. This separation let the team scale each layer independently: adding more web workers when CPU was the bottleneck, adding more database shards when I/O was the bottleneck, and adding more cache capacity when read amplification was the bottleneck.
+To keep the Django tier **stateless** and horizontally scalable, everything else moved into specialized backing stores:
+
+- **PostgreSQL** for durable relational data,
+- **Memcached** for read-through caching,
+- **Redis** for structures (like sorted sets) that needed high-throughput operations the Django ORM wasn't built for.
+
+That let the team **scale each layer independently**:
+
+- more **web workers** when CPU was the bottleneck,
+- more **database shards** when I/O was the bottleneck,
+- more **cache** when read amplification was the bottleneck.
 
 ## Operational discipline over rewrites
 
-A small team couldn't afford to rebuild the stack every time growth strained it, so the emphasis fell on observability and automation: consistent deployment tooling, careful capacity planning, and monitoring dashboards that made it obvious which layer was closest to falling over. That discipline is why Instagram could grow its user base by orders of magnitude without a "big rewrite" story. The architecture changed incrementally, one bottleneck at a time, while the core application code stayed recognizably the same Django project engineers had started with.
+A small team couldn't afford to rebuild the stack every time growth strained it. So the emphasis fell on **observability and automation**:
 
-## What broke when they scaled
+- consistent deployment tooling,
+- careful capacity planning,
+- dashboards that made it obvious which layer was closest to falling over.
 
-Instagram's early engineering talks (Mike Krieger and later Instagram engineering posts) are blunt: they kept Django, synchronous Python, and a relatively simple stack by pushing complexity into Postgres, memcached, Redis, and later Cassandra-style stores for the feed. What broke at hundreds of millions was not "we need to rewrite in Go" first. It was the database and cache: connection counts, cache stampede, and the infamous feed fan-out vs fan-in tradeoff. GIL-bound CPU showed up on photo processing and certain endpoints; they moved those off the web processes rather than abandoning Django for the request path.
+That discipline is why Instagram could grow by orders of magnitude **without a "big rewrite" story**.
 
-Staying synchronous means a slow memcache or a locked row blocks a worker. The scaling discipline is aggressive timeouts, lots of cheap web workers, and not doing work in the request that can be queued. Instagram's culture of "boring technology" only works if the data tier is aggressively tuned and sharded. A Django monolith that also runs heavy analytics in-process will not repeat their result.
+The architecture changed **incrementally, one bottleneck at a time**, while the core application stayed recognizably the same Django project the engineers started with.
 
-Python 3 migration, uWSGI/gunicorn worker math, and pre-fork memory were operational themes as the fleet grew.
+## What broke as they scaled
 
-## A smaller-team version of the same idea
+Instagram's early engineering talks (Mike Krieger's, and later Instagram engineering posts) are blunt:
 
-Django + Postgres + Redis will take you further than a microservice diagram. Cache the feed. Queue image processing. Add read replicas. Shard when a single primary is the incident. Rewrite an endpoint in another language only after you have proven the web workers are CPU-bound on that path. Keep the app synchronous and short.
+- They kept Django, synchronous Python, and a relatively simple stack.
+- They pushed complexity into Postgres, memcached, Redis, and later Cassandra-style stores for the feed.
 
-## What you can borrow
+**At hundreds of millions of users**, the first thing to break wasn't "we need to rewrite in Go". It was the **database and cache**:
+
+- connection counts,
+- **cache stampedes**,
+- the infamous **feed fan-out versus fan-in** trade-off.
+
+**CPU bound by Python's GIL** showed up in photo processing and certain endpoints. They moved that work **off the web processes**, instead of abandoning Django for the request path.
+
+**Staying synchronous has a cost.** A slow memcache, or a locked row, blocks a worker. The scaling discipline is:
+
+- **aggressive timeouts**,
+- **lots of cheap web workers**,
+- **not doing work in the request** that can be queued.
+
+Instagram's culture of "boring technology" only works if the data tier is aggressively tuned and sharded. A Django monolith that also runs heavy analytics in-process won't repeat their result.
+
+**Operations kept evolving.** As the fleet grew, the operational themes were the Python 3 migration, uWSGI/Gunicorn worker maths, and memory use from pre-forking.
+
+## The same idea for a smaller team
+
+- **Django + Postgres + Redis** will take you further than a microservice diagram.
+- **Cache** the feed.
+- **Queue** image processing.
+- Add **read replicas**.
+- **Shard** when a single primary is the cause of incidents.
+- Rewrite an endpoint in another language **only after proving** the web workers are CPU-bound on that path.
+
+Keep the app synchronous, and keep requests short.
+
+## What to take away
 
 - Don't assume a popular, "boring" framework can't scale. Most early scaling limits are in the data tier, not the request handler.
-- Keep application servers stateless so you can scale them horizontally without coordination.
-- Profile before you rewrite: a handful of hot functions in a slow language often matters more than the language choice itself.
+- Keep application servers stateless, so you can scale them horizontally without coordination.
+- Profile before rewriting. A handful of hot functions in a slow language often matter more than the language itself.
 - Invest in deployment and monitoring tooling early. It lets a small team support a system many times its size.
-- Solve one bottleneck layer at a time rather than reaching for a full architectural rewrite.
+- Solve one bottleneck layer at a time, instead of reaching for a full architectural rewrite.
