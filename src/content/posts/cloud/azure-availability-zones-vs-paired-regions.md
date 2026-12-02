@@ -18,11 +18,19 @@ sources:
     url: "https://learn.microsoft.com/en-us/azure/reliability/cross-region-replication-azure"
 ---
 
-Azure **availability zones** are physically separate datacenters in a region with independent power, cooling, and networking. **Paired regions** are two regions hundreds of miles apart that Microsoft uses for sequenced platform updates and some native replication (geo-redundant storage). Putting three VMs in one region without zones is not HA. Putting everything in three zones and assuming a region-wide flood is covered is also not HA.
+Azure has two different ideas that people often confuse:
 
-## Zone-redundant versus zonal
+- **Availability zones** are physically separate datacenters within one region. Each has its own power, cooling and networking.
+- **Paired regions** are two regions hundreds of miles apart. Microsoft uses the pair to roll out platform updates one region at a time, and some services replicate between them natively, such as geo-redundant storage.
 
-A **zonal** resource pins to zone 1. If that building goes dark, the resource is gone. A **zone-redundant** resource (ZRS storage, zone-redundant VMSS, zone-redundant public IP, some database SKUs) replicates across zones. You pay latency and cost; you buy a datacenter failure. Check each SKU: "available in zones" ≠ "redundant across zones." A VM in zone 2 with a disk that is zonal in zone 2 is one fate.
+Putting three VMs in one region without using zones isn't high availability. But spreading everything across three zones and assuming you're protected from a region-wide flood isn't high availability either.
+
+## Zonal versus zone-redundant
+
+- A **zonal** resource is pinned to one zone, say zone 1. If that building goes dark, the resource is gone.
+- A **zone-redundant** resource is copied across zones. Examples include ZRS storage, zone-redundant virtual machine scale sets, zone-redundant public IPs and some database tiers. You pay in latency and cost, and in return you survive losing a whole datacenter.
+
+Check each service tier carefully. "Available in zones" does not mean "redundant across zones". A VM in zone 2 with a disk that is also zonal in zone 2 lives and dies with that one zone.
 
 ```text
 Region West Europe
@@ -30,16 +38,32 @@ Region West Europe
 Paired: West Europe ↔ North Europe   ← hundreds of miles, GRS/GRS-style
 ```
 
-Load balancers need a zonal or zone-redundant frontend. A standard LB with zonal mistakes can black-hole after a zone loss. Kubernetes on AKS has zonal node pools; etcd and control plane SKUs have their own redundancy story: read the AKS SLA page, not a blog.
+Load balancers need a zonal or zone-redundant frontend. A standard load balancer set up wrongly can silently drop traffic after a zone fails.
 
-## Paired regions are DR, not a third zone
+On AKS (Azure Kubernetes Service), node pools can be spread across zones, but etcd and the control plane have their own redundancy rules. Read the AKS SLA page, not a blog post.
 
-Region pairs help with **Microsoft-initiated** recovery sequencing and with GRS storage replication to a specific mate. They do not replicate your AKS cluster by magic. You still design: async DB replica, DNS failover, stateless compute in both regions, RPO/RTO that match async replication. Some services offer native geo (Cosmos DB, SQL geo-replication); some do not.
+## Paired regions are for disaster recovery, not a fourth zone
 
-Paired-region platform updates are staggered. That is not a reason to skip zones inside the primary. Most "Azure was down" customer incidents are still a single zone or a single-stamp misconfiguration.
+Region pairs help with recovery that Microsoft runs, and with GRS storage replicating to a specific partner region. They **don't** magically copy your AKS cluster. You still have to design:
+
+- an asynchronous database replica,
+- DNS failover,
+- stateless compute running in both regions,
+- RPO and RTO targets that match asynchronous replication. (RPO is how much recent data you can afford to lose. RTO is how long you can afford to be down.)
+
+Some services offer built-in geo-replication, like Cosmos DB and SQL geo-replication. Others don't.
+
+Platform updates are rolled out to paired regions at different times. That's no reason to skip zones in your main region. Most customer incidents blamed on "Azure being down" are really one zone failing, or one misconfigured deployment.
 
 ## How to choose
 
-User latency: stay in one region with three zones if the SLO is "survive a building." Regulatory and disaster: second region, with an RPO you can say aloud. Cost: ZRS and dual-run compute are the line items. Test failover; unpaired "we have a pair" is a wiki.
+- **For user latency:** stay in one region and use three zones, if your goal is "survive losing a building".
+- **For regulations and disasters:** add a second region, with an RPO you're willing to say out loud.
+- **For cost:** ZRS storage and running compute in two places are the big line items.
+- **Test failover.** "We have a paired region" that has never been tested is just a wiki page.
 
-Read Microsoft's availability zone and cross-region replication pages for the SKUs you actually buy. Then draw one diagram with a zone fire and one with a region loss. If both diagrams end on the same box, you did not design two budgets. You designed a slogan.
+## Getting started
+
+Read Microsoft's pages on availability zones and cross-region replication for the exact service tiers you buy. Then draw two diagrams: one where a zone catches fire, and one where you lose the whole region.
+
+If both diagrams end at the same box, you haven't designed for two different failures. You've designed a slogan.

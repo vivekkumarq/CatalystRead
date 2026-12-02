@@ -12,11 +12,20 @@ tags:
   - Infrastructure
 ---
 
-"Managed Kubernetes" is a phrase that quietly does a lot of work in a sales conversation, because it implies a much larger scope of managed responsibility than what EKS, GKE, or AKS actually take off your team's plate. The control plane genuinely is managed. Almost everything else (node management, upgrades, add-ons, and every workload running on top) is still your responsibility, just with better tooling than running Kubernetes from scratch.
+"Managed Kubernetes" sounds like the provider runs everything for you. In a sales call, the phrase does a lot of quiet work. In reality, EKS, GKE and AKS take much less off your plate than it suggests.
 
-## What "control plane managed" actually covers
+The **control plane** (the brain of the cluster) really is managed. Almost everything else is still your job: managing nodes, upgrades, add-ons and every workload running on top. You just get better tools than you would running Kubernetes from scratch.
 
-The provider runs and patches the API server, etcd, the scheduler, and the controller manager, and guarantees their availability per the service SLA. That's a genuinely meaningful operational burden removed: etcd backup and restore, API server high availability, and control plane version patching are non-trivial to run well, and getting them for a flat hourly fee (or free, on some providers) is real value.
+## What "managed control plane" covers
+
+The provider runs and patches the main control plane parts:
+
+- the **API server**, which every command goes through,
+- **etcd**, the database that stores the cluster's state,
+- the **scheduler**, which decides where pods run,
+- the **controller manager**, which keeps things in their desired state.
+
+It also guarantees their availability under the service SLA. That's a real burden removed. Backing up and restoring etcd, keeping the API server highly available, and patching control plane versions are hard to do well. Getting them for a flat hourly fee (or free, with some providers) is real value.
 
 ```bash
 # You don't manage this, the provider does
@@ -24,11 +33,16 @@ aws eks describe-cluster --name prod-cluster --query 'cluster.status'
 # "ACTIVE" — control plane health is the provider's problem
 ```
 
-What it does not cover: anything running on the worker nodes, which is still fundamentally your cluster to operate.
+What it doesn't cover: anything running on the worker nodes. That's still your cluster to run.
 
-## Node management is still mostly on you
+## Node management is still mostly yours
 
-Even with managed node groups, you're responsible for choosing instance types, sizing node pools, handling node-level OS patching cadence (unless using a fully managed node offering like EKS Auto Mode or GKE Autopilot), and configuring autoscaling correctly:
+Even with managed node groups, you still:
+
+- choose instance types,
+- size node pools,
+- decide how often node operating systems get patched (unless you use a fully managed option like EKS Auto Mode or GKE Autopilot),
+- set up autoscaling correctly.
 
 ```yaml
 # EKS managed node group — provider handles node provisioning lifecycle,
@@ -45,11 +59,17 @@ managedNodeGroups:
       maxUnavailablePercentage: 25
 ```
 
-Autopilot-style fully-managed node offerings (GKE Autopilot, EKS Auto Mode) go further and manage node provisioning, sizing, and patching automatically based on workload requests, at a real cost premium and with some constraints on what pod specs are allowed (privileged containers and hostPath volumes are commonly restricted). That's a genuinely different, higher level of "managed" than a standard managed node group, and worth evaluating on its own terms rather than assuming all managed Kubernetes offerings sit at the same point on this spectrum.
+**Fully managed node options** (GKE Autopilot, EKS Auto Mode) go further. They create, size and patch nodes for you, based on what your workloads request. But they cost noticeably more, and restrict which pod settings you can use. Privileged containers and hostPath volumes are commonly blocked.
 
-## Upgrades require your active participation
+That's a different, higher level of "managed" than a standard node group. Judge it on its own terms. Don't assume every managed Kubernetes offering sits at the same point on this scale.
 
-Control plane version upgrades are typically provider-initiated or provider-scheduled, but node group upgrades, in-cluster add-on version compatibility, and, critically, your own workloads' compatibility with the new Kubernetes version are entirely your responsibility to verify:
+## Upgrades need you
+
+The provider usually starts or schedules control plane upgrades. But these are all your responsibility:
+
+- upgrading node groups,
+- making sure in-cluster add-ons work with the new version,
+- and most importantly, making sure **your own workloads** work with the new Kubernetes version.
 
 ```bash
 # You still need to check this before every control plane upgrade
@@ -57,17 +77,41 @@ kubectl get apiservices | grep -v Local
 kubectl deprecations  # via kubent or similar, checking for removed APIs
 ```
 
-A control plane upgrade to a version that removes a deprecated API your Helm charts still use will break deployments the moment it lands, regardless of how smoothly the provider's own upgrade process ran. Testing upgrades against a staging cluster first, and running deprecation scanners like `kubent` or `pluto` ahead of any planned upgrade, is not optional busywork. It's the part of "managed" Kubernetes that the provider explicitly doesn't do for you.
+If an upgrade removes a deprecated API that your Helm charts still use, your deployments break the moment it lands, however smoothly the provider's own upgrade went.
 
-## What you should actually budget engineering time for
+So before any planned upgrade:
 
-Realistically, running managed Kubernetes well still requires ongoing investment in: RBAC and network policy configuration, workload resource requests and limits, cluster autoscaler or Karpenter tuning, add-on lifecycle management (ingress controllers, cert-manager, service mesh), and security patching cadence for anything running inside the cluster. The provider removes a substantial, genuinely hard operational burden, but "managed" here means "the control plane is managed," not "your Kubernetes operations team can be smaller than zero." Plan staffing and on-call accordingly, especially for the first year after adoption when most of these gaps get discovered the hard way.
+1. Test it on a staging cluster first.
+2. Run a deprecation scanner like `kubent` or `pluto`.
 
-## A worked failure mode
+This isn't busywork. It's the part of "managed" Kubernetes the provider explicitly leaves to you.
 
-A team chooses a managed control plane and assumes patching, backups of etcd, and node CVEs are "handled." Nodes run an ancient AMI because the node group was pinned. When the provider rotates the control plane, a deprecated API the app still uses breaks at 2am. The failure is confusing "they run etcd" with "they run your cluster." You still own node images, add-ons, PDB, and API versions. Read the shared-responsibility page and put node upgrades on a calendar with a staging cluster.
+## What to budget engineering time for
 
-## When this is the wrong tool
+Running managed Kubernetes well still needs ongoing work on:
 
-Managed Kubernetes is the wrong tool if you need a single VM and a process; it is also the wrong tool if your team cannot staff upgrades. Do not buy a cluster to run one cron. A PaaS or serverless may be cheaper. Self-managing Kubernetes is the wrong default for most product teams. Use a managed control plane when you actually need Kubernetes primitives and will pay the remaining operational tax.
-If a dry-run in staging with production-like volume does not reproduce the benefit, do not scale the idea on a hope and a dashboard. Ship the smaller version that you can revert in one deploy.
+- RBAC (who can do what) and network policies,
+- resource requests and limits for workloads,
+- tuning the cluster autoscaler or Karpenter,
+- keeping add-ons up to date: ingress controllers, cert-manager, a service mesh,
+- security patching for everything running inside the cluster.
+
+The provider removes a big, genuinely hard burden. But "managed" means "the control plane is managed", not "you need less than zero people on Kubernetes operations". Plan staffing and on-call with that in mind, especially in the first year, when most of these gaps get discovered the hard way.
+
+## A real way this goes wrong
+
+A team picks a managed control plane and assumes patching, etcd backups and node security fixes are all "handled". Their nodes run an ancient machine image, because the node group was pinned to an old version.
+
+When the provider upgrades the control plane, a deprecated API the app still uses breaks at 2 a.m.
+
+The mistake was confusing "they run etcd" with "they run your cluster". You still own node images, add-ons, PodDisruptionBudgets and API versions. Read your provider's shared-responsibility page, and put node upgrades on a calendar, with a staging cluster to test them on.
+
+## When Kubernetes isn't the answer
+
+- If you need one VM running one process, Kubernetes is too much.
+- If your team can't staff upgrades, don't adopt it.
+- Don't buy a cluster to run one scheduled job.
+- A PaaS or serverless platform may be cheaper.
+- Running Kubernetes entirely yourself is the wrong default for most product teams.
+
+Use a managed control plane when you really need Kubernetes features and are ready to pay the remaining operational cost. Try changes in staging with realistic load first, and keep each step small enough to undo in one deploy.

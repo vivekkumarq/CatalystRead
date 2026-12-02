@@ -18,27 +18,51 @@ sources:
     url: "https://aws.amazon.com/ec2/nitro/"
 ---
 
-A Nitro Enclave is a **locked-down VM** carved from a parent EC2 instance: no persistent storage, no interactive SSH, no operator console, connectivity primarily over **vsock**. The parent cannot dump the enclave's memory with ordinary tools. You use it when the threat model includes **the instance role's humans**, a compromised parent OS, or a need to prove to KMS that only a measured enclave image can unwrap a key.
+A **Nitro Enclave** is a locked-down virtual machine carved out of a normal EC2 instance (the "parent"). It has:
 
-## Attestation is the product
+- no permanent storage,
+- no SSH login,
+- no operator console,
+- and it mostly talks to the outside world through **vsock**, a simple local socket to its parent.
 
-At boot, Nitro produces an **attestation document** with PCRs (hashes of the enclave image, IAM role, and related measurements). KMS can require those PCRs in a key policy (`kms:RecipientAttestation:ImageSha384` and friends) so `Decrypt` only works **from inside** an enclave whose image matches. The parent can broker bytes over vsock; it should never see plaintext keys.
+Even the parent can't dump the enclave's memory with ordinary tools.
+
+You use an enclave when your threat model includes the people who can access the instance, a parent operating system that might be compromised, or when you need to prove to AWS KMS (the key management service) that only one specific, measured enclave image can unlock a key.
+
+## Attestation is the whole point
+
+When an enclave starts, Nitro produces an **attestation document**. Think of it as a signed fingerprint of exactly what is running. It contains PCRs (platform configuration registers): hashes of the enclave image, its IAM role and related measurements.
+
+A KMS key policy can require those PCR values, using conditions like `kms:RecipientAttestation:ImageSha384`. Then `Decrypt` only works **from inside** an enclave whose image matches. The parent can pass bytes back and forth over vsock, but it should never see the plaintext keys.
 
 ```text
 parent  --vsock--> enclave (unwrap DEK via KMS + attestation)
 enclave processes payload, returns ciphertext or a token
 ```
 
-If you skip attestation-bound KMS and just "run the code in an enclave," you have isolation from the parent but not a cryptographic proof. Anyone who can start a different enclave image on a similar instance may still call KMS if the policy is slack.
+If you skip the attestation-bound KMS policy and just "run the code in an enclave", you're isolated from the parent, but you have no cryptographic proof. If the key policy is loose, anyone who can start a *different* enclave image on a similar instance may still be able to call KMS.
 
-## What you will fight operationally
+## What makes it hard to run
 
-Images are built with `nitro-cli`. Debugging is log-over-vsock, not `ssh`. Memory and vCPU are reserved from the parent; oversize the enclave and the parent starves. No easy outbound networking: you proxy through the parent, which means the parent is still in the availability path and can DoS or tamper with **ciphertext** (integrity of the channel is your protocol). Clock and entropy come from Nitro; still design protocols that do not need the parent to be honest about time.
+- **Building:** images are built with `nitro-cli`.
+- **Debugging:** you read logs sent over vsock. There's no `ssh`.
+- **Sizing:** the enclave's memory and CPUs are taken from the parent. Make the enclave too big and the parent starves.
+- **Networking:** there's no easy outbound network. You proxy through the parent, which means the parent is still in the path. It can block traffic or tamper with the encrypted data, so protecting the channel's integrity is your protocol's job.
+- **Time and randomness:** these come from Nitro, but still design your protocol so it doesn't rely on the parent being honest about the time.
 
-Enclaves are a poor fit for a general application server. They are a fit for: pinning a TLS private key, processing PCI tokens, or a small policy engine. Latency includes enclave boot if you start per job; long-lived enclaves are more common.
+Enclaves are a poor fit for a general application server. They're a good fit for:
+
+- keeping a TLS private key safe,
+- processing payment card (PCI) tokens,
+- a small policy engine.
+
+If you start a new enclave for every job, its boot time adds latency. Long-running enclaves are more common.
 
 ## Honest limits
 
-Nitro Enclaves are not a substitute for IAM hygiene. A parent that can replace the enclave image in an auto-scaling group without PCR pinning in KMS undoes the story. Side channels exist in the confidential computing literature; AWS's isolation is strong against casual operator dump, not a mathematical end of all leakage.
+- Nitro Enclaves don't replace good IAM hygiene. If the parent can swap the enclave image in an auto-scaling group, and the KMS policy doesn't pin the PCRs, the whole protection falls apart.
+- Research on confidential computing describes side-channel attacks. AWS's isolation is strong against an operator casually dumping memory. It isn't a mathematical guarantee against every possible leak.
 
-Read the user guide's attestation and KMS integration chapters. Then write a key policy that names PCRs before you write the vsock protocol. The enclave is a vault. The policy is the lock.
+## Getting started
+
+Read the chapters on attestation and KMS integration in the AWS user guide. Then write a key policy that names the PCRs *before* you write the vsock protocol. The enclave is the vault. The key policy is the lock.

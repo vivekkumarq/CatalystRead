@@ -12,11 +12,13 @@ tags:
   - Infrastructure
 ---
 
-Object storage looks deceptively simple from the outside (put a blob, get it back by key) but the design decisions made early, especially around key naming and access patterns, determine whether the system scales gracefully or hits throttling limits under real load. Most of the painful lessons here show up only once traffic grows past what worked fine in testing.
+From the outside, object storage looks simple: put a file (a "blob") in, and get it back by its key. But early decisions, especially about how you name keys and how the data is accessed, decide whether it scales smoothly or starts getting throttled under real load.
 
-## Key naming and the sequential-prefix trap
+Most of the painful lessons only show up once traffic grows past what worked fine in testing.
 
-S3 partitions request throughput internally based on key prefixes, and while modern S3 auto-scales partitions far better than it used to, sequential or time-based prefixes at the start of a key can still concentrate requests onto a narrow range during bursty write patterns:
+## Key names and the sequential-prefix trap
+
+S3 splits its request capacity internally by **key prefix** (the start of the key). Modern S3 scales these splits much better than it used to. Even so, keys that start with a time or a sequence number can still pile requests onto a narrow range during bursts of writes:
 
 ```
 # Prone to hot-partitioning under high write throughput
@@ -28,11 +30,13 @@ logs/8f3a/2026-01-15T12-00-00-event-001.json
 logs/2c91/2026-01-15T12-00-01-event-002.json
 ```
 
-Prepending a hash prefix (a few hex characters derived from a hash of the object ID) spreads writes across the keyspace rather than clustering them, which matters most for workloads doing thousands of writes per second into a single bucket, like log ingestion or IoT event capture.
+Putting a short hash at the front (a few hex characters taken from a hash of the object ID) spreads writes across the whole key space instead of bunching them up. This matters most for workloads writing thousands of objects per second into one bucket, like log collection or IoT events.
 
-## Lifecycle policies instead of manual cleanup
+## Lifecycle rules instead of manual cleanup
 
-Object storage costs accumulate quietly because nothing forces you to delete old data. It just sits there accruing storage charges indefinitely unless a policy says otherwise. Lifecycle rules automate the transition to cheaper storage classes and eventual expiration:
+Object storage costs grow quietly, because nothing forces you to delete old data. It just sits there being charged for, forever, unless a rule says otherwise.
+
+**Lifecycle rules** automatically move data to cheaper storage classes, and eventually delete it:
 
 ```yaml
 # S3 bucket lifecycle configuration
@@ -50,11 +54,20 @@ Rules:
       Days: 365
 ```
 
-The transition to Infrequent Access after 30 days and Glacier after 90 reflects a common access pattern for logs: heavily read in the first month, occasionally referenced for a quarter after, then kept only for compliance until the annual expiration. Setting this up once at bucket creation avoids a much harder retroactive cleanup project once the bucket has grown to terabytes.
+This matches a common pattern for logs:
 
-## Presigned URLs for direct client access
+- read a lot in the first month,
+- looked at now and then for the next quarter (so move to Infrequent Access after 30 days),
+- kept only for compliance after that (Glacier after 90 days),
+- deleted after a year.
 
-Routing every file upload or download through your application server wastes bandwidth and adds latency for no benefit when the object storage service can handle the transfer directly. Presigned URLs grant time-limited, scoped access to a specific object without exposing broader credentials:
+Set this up when you create the bucket. Cleaning up afterwards, once the bucket holds terabytes, is a much harder project.
+
+## Presigned URLs for direct uploads and downloads
+
+Sending every upload and download through your own application server wastes bandwidth and adds latency, when the storage service can handle the transfer directly.
+
+A **presigned URL** gives time-limited access to one specific object, without exposing any wider credentials:
 
 ```javascript
 const command = new PutObjectCommand({
@@ -66,11 +79,14 @@ const url = await getSignedUrl(s3Client, command, { expiresIn: 300 });
 // client uploads directly to `url`, bypassing your application server
 ```
 
-This pattern shifts bandwidth cost and latency off your application tier entirely, at the cost of needing to validate the resulting object server-side after upload (checking size, content type, and scanning for malware) since the client controlled the actual upload.
+This takes the bandwidth cost and latency off your app servers completely. The trade-off: the client controlled the upload, so your server must check the result afterwards. Check its size and content type, and scan it for malware.
 
-## Versioning as a safety net, not a backup strategy
+## Versioning is a safety net, not a backup
 
-Enabling bucket versioning protects against accidental overwrites and deletions by keeping prior versions of an object retrievable, but it's frequently mistaken for a full backup strategy. Versioning alone doesn't protect against a compromised account deleting the bucket entirely, or against a lifecycle misconfiguration that expires old versions faster than intended.
+Turning on **bucket versioning** keeps earlier versions of each object, which protects against accidental overwrites and deletes. But people often mistake it for a full backup. Versioning alone does *not* protect you if:
+
+- a compromised account deletes the whole bucket, or
+- a lifecycle rule expires old versions faster than you meant it to.
 
 ```yaml
 Rules:
@@ -80,28 +96,42 @@ Rules:
       NoncurrentDays: 30
 ```
 
-Pair versioning with MFA delete for genuinely critical buckets, and treat cross-region replication as the actual disaster-recovery mechanism: versioning handles "someone overwrote the wrong key," replication handles "the primary region is gone."
+For truly critical buckets, add **MFA delete**, and use **cross-region replication** as your real disaster recovery:
 
-## A worked example
+- Versioning handles "someone overwrote the wrong key."
+- Replication handles "the main region is gone."
 
-Keys: `tenant/id/yyyy/mm/uuid`. Multipart upload over a size threshold. Presigned PUT from the client with content-type and length limits. Server-side encryption. Lifecycle to IA after 30 days. Listing is not a query API. You keep an index in a DB.
+## A good setup
 
-A virus scan on a workflow after PUT, not in the hot path of the presign.
+- Keys shaped like `tenant/id/yyyy/mm/uuid`.
+- Multipart upload for files above a size threshold.
+- Presigned PUT URLs from the client, with limits on content type and size.
+- Server-side encryption.
+- A lifecycle rule moving data to Infrequent Access after 30 days.
+- A separate index in a database, because listing objects isn't a query API.
+- Virus scanning in a workflow after the upload, not in the presign step that users wait on.
 
-## Failure modes
+## Common mistakes
 
-Unbounded `ListObjects` as a database. Public buckets. Guessable keys. Presign with `*` content type. Small files as millions of objects without partitioning. Cross-region replication lag assumed zero. Eventual listing after PUT.
+- Using `ListObjects` with no limit as if it were a database.
+- Public buckets.
+- Guessable keys, like `invoices/123.pdf`, especially with listing left on.
+- Presigning with any content type allowed.
+- Millions of tiny files with no partitioning.
+- Assuming cross-region replication happens instantly.
+- Expecting a new object to show up in listings immediately.
+- Using object storage as a queue.
+- Proxying every byte through your API server, which runs out of memory on a 5 GB video and pays for the data transfer twice.
+- Never cleaning up abandoned multipart uploads, so storage fills up with orphaned parts. Add a lifecycle rule for those too.
 
-Using object storage for a queue.
+If others will download uploaded files, add malware scanning as a workflow step.
 
-## When this is the wrong tool
+## When object storage is the wrong tool
 
-POSIX workloads that need append and rename atomicity. Low-latency tiny KV: use Redis/Dynamo. Databases of record that need transactions. If you need SQL over objects, you will build a warehouse. Block storage for databases; object storage for blobs. Do not store the only copy of a legal record without immutability/compliance settings you understand.
-
-## A worked failure mode
-
-Uploads go to a public bucket with guessable keys (`invoices/123.pdf`). A listing is left enabled. Another pattern: the app proxies every byte through the API server, OOMs on a 5GB video, and pays double egress. Multipart uploads are aborted never; storage fills with parts. The failure is skipping presigned URLs, private buckets, unguessable keys, lifecycle rules, and lifecycle for incomplete MPU. Add malware scanning in a step function if the file will be re-downloaded by others.
-
-Object storage patterns are the wrong tool for a lock service or a 100-byte config you change twenty times a second. Do not store the only copy of a database backup in a bucket without versioning and replication if that backup is the company. Use the patterns when the blob is the product's data, not when you needed Redis.
-
-Treat the counterexample as part of the spec. Someone will apply "S3 and Object Storage Design Patterns That Scale" to a problem that only looks similar at the noun level: same words, different constraints. Require a one-page fit check: scale, consistency, failure domains, and who is on call. If two of those are guesses, run a spike, not a rewrite. The expensive bugs are not the ones in the happy-path tutorial; they are the ones where the tutorial's silent assumptions were load-bearing.
+- Workloads that need file-system behaviour, like appending to a file or atomic renames.
+- Tiny, low-latency key-value lookups. Use Redis or DynamoDB.
+- A lock service, or a 100-byte config value that changes twenty times a second.
+- A system of record that needs transactions.
+- If you need SQL over your objects, you're really building a data warehouse.
+- Databases belong on block storage. Object storage is for blobs.
+- Don't keep the only copy of a legal record, or the backup your company depends on, in a bucket without versioning, replication and immutability settings you understand.
