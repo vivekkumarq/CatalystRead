@@ -16,31 +16,101 @@ sources:
     url: "https://www.uber.com/blog/engineering/"
 ---
 
-Every service Uber runs emits metrics (request latency, error rates, queue depths, business metrics like trip counts by city) and as the number of services and hosts grew into the thousands, the volume of distinct time series being written and queried grew right along with it. Uber's engineers found that existing open source time-series databases weren't built for that combination of write volume, cardinality, and long-term retention at once, and rather than keep patching around those limits, they built M3: a metrics platform designed from the start for very large scale.
+Every service Uber runs **emits metrics**:
 
-## M3DB, M3 Aggregator, and M3 Query
+- **request latency**,
+- **error rates**,
+- **queue depths**,
+- **business metrics**, like trip counts by city.
 
-M3 isn't a single binary, it's a set of purpose-built components that split the metrics pipeline into separate concerns. M3DB is the distributed time-series database itself, built to store metrics with efficient compression and to serve both recent and long-retention historical data without needing a completely separate system for each. An aggregation layer sits in front of it, downsampling and rolling up raw metrics before they hit long-term storage, since keeping every raw data point at full resolution forever is neither necessary nor affordable at Uber's volume. Most queries care about trends and percentiles over a window, not every individual sample. M3 Query provides the query layer applications and dashboards actually talk to, translating queries into the right reads across the underlying storage.
+As services and hosts grew into the **thousands**, the number of **distinct time series** being written and queried grew right along with them.
 
-Splitting the pipeline this way (ingestion and aggregation separate from long-term storage, separate again from querying) let each component be scaled and optimized independently, instead of one monolithic time-series database trying to be simultaneously excellent at high-throughput writes, efficient long-term compression, and fast interactive queries.
+Uber's engineers found that existing open-source **time-series databases** weren't built for this **combination**, all at once:
+
+- **high write volume**,
+- **high cardinality** (many unique label combinations),
+- **long-term retention**.
+
+Instead of patching around those limits, they built **M3**: a metrics platform designed from the start for **very large scale**.
+
+## M3DB, M3 Aggregator and M3 Query
+
+M3 **isn't a single binary**. It's a set of **purpose-built components**, each handling **one part** of the metrics pipeline.
+
+**M3DB** is the **distributed time-series database** itself.
+
+- It stores metrics with **efficient compression**.
+- It serves both **recent** and **long-retention historical** data, without a separate system for each.
+
+**The aggregation layer** sits in front of it.
+
+- It **downsamples and rolls up** raw metrics before they reach long-term storage.
+- Keeping **every raw data point at full resolution forever** is neither necessary nor affordable at Uber's volume.
+- **Most queries** care about **trends and percentiles over a window**, not every individual sample.
+
+**M3 Query** is what applications and dashboards **actually talk to**. It translates queries into the right reads across the underlying storage.
+
+**Why split it up?** Splitting the pipeline this way (**ingestion and aggregation**, **long-term storage**, and **querying**, all separate) lets each component **scale and be optimized independently**.
+
+The alternative is **one monolithic** time-series database trying to be excellent at **high-throughput writes**, **long-term compression** and **fast interactive queries**, all at once.
 
 ## Compatible with what people already use
 
-Rather than requiring every team to adopt a new query language or a new instrumentation approach, Uber built M3 to be compatible with Prometheus, supporting Prometheus's remote read and remote write APIs so that teams already using Prometheus-style instrumentation and PromQL-style querying could point at M3 as a scalable backend instead of needing to run and scale Prometheus's own storage themselves. That compatibility mattered enormously for adoption. It meant M3 could slot underneath existing monitoring practices rather than forcing a rip-and-replace of every team's dashboards and alerting rules.
+Uber **didn't** make every team adopt a new query language or a new way of instrumenting code.
 
-## Open sourcing it
+M3 is **compatible with Prometheus**:
 
-Uber open sourced M3 in 2018, framing it explicitly as infrastructure built to solve a scale problem the existing open source ecosystem didn't yet address well: very high cardinality metrics (many unique combinations of labels, which is common when you tag metrics by things like host, service, and endpoint), long retention windows, and multi-tenant usage across an organization with hundreds of independent teams all emitting metrics into the same shared platform. That combination (massive scale plus multi-tenancy plus compatibility with existing tooling) is a fairly specific niche, and M3 became one of the reference options for organizations that outgrew simpler single-node time-series setups.
+- it supports Prometheus's **remote read** and **remote write** APIs,
+- teams already using **Prometheus-style instrumentation** and **PromQL-style queries** can point at M3 as a **scalable backend**,
+- they **don't** have to run and scale **Prometheus's own storage** themselves.
 
-## Operational gotchas of a high-cardinality metrics stack
+**That compatibility mattered enormously for adoption.** M3 could slot **underneath** existing monitoring practices, instead of forcing a **rip-and-replace** of every team's dashboards and alerting rules.
 
-M3 existed because Uber's dimensional metrics volume would wreck a naive Graphite. The failure mode at smaller companies is installing M3/Prometheus/Victoria and then tagging metrics with trip_id. Cardinality is the outage. Mid-size steal: recording rules, tag allowlists, and a budget per team in series count.
+## Open-sourcing it
 
-The concrete failure mode is a deploy that adds a label; ingest falls behind; alerts evaluate on stale data; people disable alerts. Another is mixed retention: you need 15s for 24h and 1m for 90d, and one setting for both either bankrupts you or blinds you. Operational gotcha: aggregators that are themselves a SPOF. Watch the watchers with a second, dumb heartbeat. Uber could dedicate a metrics org. You can run Grafana Cloud or a single Prometheus with Thanos and the same social rules. Exemplars and traces still need a correlation id; M3 does not replace logs. If on-call dashboards are 60 unscoped queries, they will time out during the incident. Precompute the board. The steal is treating metric series as a finite resource, with the same seriousness as disk on the primary database. A metrics platform that cannot be paged for its own lag is incomplete.
+Uber **open-sourced M3 in 2018**, explicitly as infrastructure for a scale problem the open-source ecosystem **didn't yet handle well**:
 
-## What you can borrow
+- **very high-cardinality** metrics (many unique label combinations, common when you tag metrics by **host**, **service** and **endpoint**),
+- **long retention** windows,
+- **multi-tenant** use, across an organization with **hundreds of independent teams** all writing to the same shared platform.
 
-- Decompose an observability pipeline into ingestion, aggregation, storage, and query layers so each can scale independently rather than forcing one system to do everything well.
-- Downsample and aggregate deliberately: very few queries actually need full-resolution data held forever.
-- Build compatibility with existing tooling and query languages into new infrastructure; forcing a wholesale instrumentation rewrite kills adoption.
-- Cardinality, not raw data volume, is often the real scaling constraint on metrics systems: design for it explicitly rather than discovering it in production.
+That combination (**massive scale**, **multi-tenancy**, and **compatibility with existing tooling**) is a fairly specific niche.
+
+M3 became one of the **reference options** for organizations that outgrew simpler **single-node** time-series setups.
+
+## How high-cardinality metrics stacks go wrong
+
+M3 existed because Uber's **dimensional metrics volume** would wreck a naive **Graphite**.
+
+**Tagging metrics with trip_id.** At smaller companies, the failure is installing M3, Prometheus or Victoria, then **tagging metrics with trip_id**. **Cardinality is the outage.**
+
+A mid-size version:
+
+- **recording rules**,
+- **tag allowlists**,
+- a **budget per team**, counted in **series**.
+
+**One new label.** A deploy **adds a label**. Ingestion **falls behind**. Alerts **evaluate on stale data**. People **disable the alerts**.
+
+**One retention setting for everything.** **Mixed retention needs.** You need **15-second** resolution for **24 hours**, and **1-minute** for **90 days**.
+
+**One setting for both** either **bankrupts** you, or **blinds** you.
+
+**Aggregators as single points of failure.** **Aggregators can themselves be a single point of failure.** **Watch the watchers**, with a **second, simple heartbeat**.
+
+**Right-size it.** Uber could dedicate a whole metrics organization. You can run **Grafana Cloud**, or a **single Prometheus with Thanos**, plus the **same social rules**.
+
+**Metrics don't replace logs.** **Exemplars and traces** still need a **correlation ID**. **M3 doesn't replace logs.**
+
+**Dashboards that time out.** If on-call dashboards are **60 unscoped queries**, they'll **time out during the incident**. **Precompute the board.**
+
+The lesson worth borrowing: treat metric **series as a finite resource**, with the same seriousness as **disk space on your primary database**.
+
+**Unmonitored lag.** A metrics platform that **can't page someone for its own lag** is **incomplete**.
+
+## What to take away
+
+- Split an observability pipeline into ingestion, aggregation, storage and query layers, so each can scale independently instead of one system trying to do everything well.
+- Downsample and aggregate deliberately. Very few queries really need full-resolution data kept forever.
+- Build compatibility with existing tools and query languages into new infrastructure. Forcing a wholesale instrumentation rewrite kills adoption.
+- Cardinality, not raw data volume, is often the real scaling limit for metrics systems. Design for it explicitly, instead of discovering it in production.
