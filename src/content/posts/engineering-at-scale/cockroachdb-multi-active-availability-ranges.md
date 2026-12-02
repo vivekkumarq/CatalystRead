@@ -19,29 +19,64 @@ sources:
     url: "https://www.cockroachlabs.com/docs/stable/multiregion-overview.html"
 ---
 
-CockroachDB's pitch against a classic primary/replica RDBMS is geographic and operational: keep SQL, but make the unit of replication a range of keys, each with its own Raft group, so a node loss is not a failover of the entire database. "Multi-active availability" in Cockroach Labs' language means more than one region can serve traffic for the data that lives there, rather than every write flying to a single active primary in Virginia. The details are ranges, leaseholders, and survival goals you must actually choose.
+CockroachDB's pitch against a classic primary-and-replica relational database is **geographic and operational**.
+
+Keep SQL, but make the unit of replication a **range of keys**, each with its own **Raft** group. Then losing a node isn't a failover of the whole database.
+
+**"Multi-active availability"**, in Cockroach Labs' language, means more than one region can serve traffic for the data that lives there. Not every write has to fly to a single active primary in Virginia.
+
+The details are ranges, leaseholders, and **survival goals** you have to actually choose.
 
 ## Ranges are little databases
 
-A table is split into ranges (on the order of 512 MiB by default, splitting and merging as they grow). Each range has replicas, typically three or five, and a Raft leader. The leaseholder, often the leader, serves reads that must be up to date. This is how you scale: add nodes, move replicas, split hot ranges. It is also how you get a hot range: a monotonically increasing key (timestamp-as-PK) that always appends to the last range, so one Raft group takes all writes.
+A table is split into **ranges**, around 512 MiB each by default. They split and merge as they grow.
 
-Multi-region tables add locality: regional by row, regional by table, global tables. A `REGIONAL BY ROW` table can keep a user's data near them. Global tables (think: small reference data) use a different replication pattern that is expensive if you pretend a huge table is global. Survival goals (`ZONE` vs `REGION`) change how many failures you can take and how many round trips a commit needs. These are not knobs to max out "for safety" without reading the latency bill.
+- Each range has **replicas**, typically three or five.
+- Each has a **Raft leader**.
+- The **leaseholder** (often the leader) serves reads that must be up to date.
+
+This is how you scale: add nodes, move replicas, split hot ranges.
+
+It's also how you get a **hot range**. A monotonically increasing key (like a timestamp as the primary key) always appends to the last range, so one Raft group takes every write.
+
+**Multi-region tables** add locality:
+
+- **Regional by row**: a user's data can be kept near them.
+- **Regional by table**.
+- **Global tables**: for small reference data. They use a different replication pattern that gets expensive if you pretend a huge table is global.
+
+**Survival goals** (`ZONE` versus `REGION`) change how many failures you can survive, and how many round trips a commit needs. They aren't knobs to max out "for safety" without reading the latency bill.
 
 ## Leases, clocks, and moving data
 
-Cockroach uses hybrid-logical clocks and, in newer versions, tighter coordination to keep snapshot isolation sound. Lease transfers and snapshotting of ranges are background operations that can surprise you under load if a rebalance storm coincides with a traffic peak. The cluster is always a bit in motion. Treat rebalancing as production traffic.
+Cockroach uses **hybrid-logical clocks** and, in newer versions, tighter coordination, to keep snapshot isolation correct.
 
-Follow-the-workload and locality-aware lease preferences try to put leaseholders near clients. If your app is in three regions but the table is not configured, you still have a long commit.
+**Lease transfers and range snapshots** happen in the background. They can surprise you under load, if a rebalancing storm lines up with a traffic peak. The cluster is always a little bit in motion. Treat rebalancing as production traffic.
 
-## Failure modes of range-based SQL
+**Follow-the-workload** and **locality-aware lease preferences** try to put leaseholders near the clients. But if your app runs in three regions and the table isn't configured for it, you still pay for a long commit.
 
-The concrete failure is an index on a high-cardinality column that creates a hotspot, or a secondary index that must be updated in a range far from the row's home. Mid-size steal: check the hot-ranges dashboard before you blame "Raft."
+## How range-based SQL goes wrong
 
-Operational gotcha: `SELECT COUNT(*)` at app startup on a huge table, which fans out to every range. Another is running with replication factor 3 in one AZ and calling it multi-AZ. Replica placement policies must be verified, not assumed. Schema changes in Cockroach are online but not free; a bad index build will compete with production. Multi-region add/remove of regions is a migration, not a checkbox. If you need SERIALIZABLE (the default) and you retry less than you should, you will surface transaction contention errors to users. Client retry loops are part of the architecture. Steal the range idea even on other databases: shard by a key that is not an incrementing ID. Watch range count and rebalance queues like you watch CPU.
+**Hotspots from indexes.** An index on a high-cardinality column creates a hotspot, or a secondary index has to be updated in a range far from the row's home. Check the hot-ranges dashboard before blaming "Raft".
 
-## What you can borrow
+**`SELECT COUNT(*)` at app startup** on a huge table, which fans out to every range.
 
-- Replicate in small key ranges so failover is per shard, not per cluster.
-- Design keys and indexes to avoid a single hot range.
-- Choose multi-region survival goals with a latency budget, not as a slogan.
-- Put retry logic in clients; contention under serializable isolation is expected.
+**Fake multi-zone.** Running with replication factor 3, all in one availability zone, and calling it multi-zone. Verify replica placement policies. Don't assume them.
+
+**Schema changes aren't free.** They're online, but a bad index build will compete with production.
+
+**Region changes are migrations.** Adding or removing regions is a migration, not a checkbox.
+
+**Not retrying enough.** With SERIALIZABLE isolation (the default), if your app retries less than it should, transaction-contention errors surface to users. Client retry loops are part of the architecture.
+
+You can borrow the range idea on other databases too:
+
+- shard by a key that isn't an incrementing ID,
+- watch the range count and rebalancing queues as closely as CPU.
+
+## What to take away
+
+- Replicate in small key ranges, so failover happens per shard, not per cluster.
+- Design keys and indexes to avoid one hot range.
+- Choose multi-region survival goals with a latency budget in hand, not as a slogan.
+- Put retry logic in clients. Contention under serializable isolation is expected.

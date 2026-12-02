@@ -19,29 +19,76 @@ sources:
     url: "https://clickhouse.com/docs/en/optimize/sparse-primary-indexes"
 ---
 
-ClickHouse is fast at scanning because it is columnar, compressed, and sparse-indexed. It is fast at ingest because it does not maintain a B-tree of rows for every insert. MergeTree writes a sorted, immutable "part" (a directory of columns) and later merges parts into larger ones in the background, like an LSM tree with analytics-shaped extras: primary key is an ordered prefix for skipping granules, not a unique constraint unless you say so. Once you internalize parts, a lot of ClickHouse operations stop looking like bugs.
+ClickHouse is fast at **scanning** because it's columnar, compressed and sparsely indexed.
+
+It's fast at **ingesting** because it doesn't maintain a B-tree of rows for every insert. Instead, **MergeTree**:
+
+1. writes each insert as a sorted, immutable **part** (a directory of column files),
+2. later **merges** parts into bigger ones in the background.
+
+It's like an LSM tree, with extras shaped for analytics.
+
+The **primary key** is an ordered prefix used to **skip** chunks of data (granules). It isn't a uniqueness constraint, unless you make it one.
+
+Once you understand parts, a lot of ClickHouse behaviour stops looking like bugs.
 
 ## Inserts want batches
 
-A tiny insert creates a tiny part. Too many parts and the server hits `too many parts`, merges fall behind, and queries suffer. The fix is batching (thousands of rows per insert), async inserts, or a buffer table. The primary key / order by determines physical sort. Choose it for the filters you actually run (`(event_date, user_id)` vs a UUID that never helps skip).
+A tiny insert creates a tiny part. With too many parts:
 
-Granules (default 8192 rows) are the skip unit. Sparse index is not a B-tree lookup of one row. Point gets of a single UUID in a huge table are the wrong sport; use a key-value store.
+- the server hits `too many parts`,
+- merges fall behind,
+- queries suffer.
+
+The fix is **batching** (thousands of rows per insert), async inserts, or a buffer table.
+
+The primary key (the `ORDER BY`) decides the physical sort order. Choose it for the filters you actually run. `(event_date, user_id)` helps skipping. A UUID that's never filtered on doesn't.
+
+**Granules** (8,192 rows by default) are the unit of skipping. The sparse index isn't a B-tree lookup of one row.
+
+Fetching a single UUID from a huge table is the wrong sport for ClickHouse. Use a key-value store.
 
 ## Mutations, deletes, and ReplacingMergeTree
 
-`ALTER DELETE` is a mutation that rewrites parts. It is not an OLTP delete. GDPR deletes are a planning item. `ReplacingMergeTree` and `CollapsingMergeTree` encode updates as extra rows that collapse at merge time: queries may see duplicates until merge (or you use `FINAL`, which is expensive). This is the contract. If you need immediate unique rows, you picked a difficult path in ClickHouse.
+**`ALTER DELETE` is a mutation** that rewrites parts. It isn't an OLTP delete. GDPR deletes need planning.
 
-Materialized views on MergeTree are insert triggers into other MergeTrees. They are fantastic and they multiply part pressure.
+**`ReplacingMergeTree` and `CollapsingMergeTree`** represent updates as extra rows, which collapse together at merge time.
 
-## Failure modes of MergeTree
+- Until the merge happens, queries may see duplicates.
+- Or you use `FINAL`, which is expensive.
 
-The concrete failure is an insert-per-event from a microservice, 20k parts later, cluster stuck. Mid-size steal: a Kafka engine or a batcher, and alerts on `parts_to_delay_insert`.
+That's the contract. If you need unique rows immediately, you've picked a difficult path in ClickHouse.
 
-Operational gotcha: `OPTIMIZE TABLE FINAL` on a huge table during business hours because a dashboard wanted `FINAL` semantics. Another is a partition key that is too fine (partition per hour per customer) so you have millions of partitions. Partition by month or day, not by high-cardinality id. TTL can drop old partitions cheaply if you partitioned by time; TTL on a non-partition expression may rewrite. Compression codecs per column (`ZSTD`, `Delta`) are free performance if you set them on the right types. If you skip `ORDER BY` design, every query is a full scan with extra steps. Steal the LSM lesson: background merge is the write path. Budget merge CPU. Watch selected granules vs total granules in query logs; if they are equal, your order-by is wrong. Do not run ClickHouse like Postgres with ORM updates. Append facts. A useful extra is a dedicated buffer or Kafka consumer group per table so retries do not create duplicate parts with different checksums that never collapse. Idempotency keys in the batch (or a ReplacingMergeTree version column) keep replays honest. Operators should know how long the longest merge is allowed to run before it is declared stuck; a merge that sits for hours is a silent capacity leak.
+**Materialized views** on MergeTree are insert triggers that write into other MergeTrees. They're fantastic, and they multiply the pressure from parts.
 
-## What you can borrow
+## How MergeTree goes wrong
 
-- Batch inserts so the engine merges parts, not a folder of one-row files.
-- Design `ORDER BY` for skip, not for uniqueness theater.
-- Treat mutations as batch jobs; encode updates as additional rows if you can.
-- Partition by time for cheap drops; alert on part count.
+**One insert per event.** A microservice inserts every event individually. 20,000 parts later, the cluster is stuck.
+
+The fix: a Kafka engine table or a batcher, plus alerts on `parts_to_delay_insert`.
+
+**`OPTIMIZE TABLE FINAL` during business hours** on a huge table, because a dashboard wanted `FINAL` semantics.
+
+**Partitions that are too fine.** A partition per hour per customer means millions of partitions. Partition by month or day, not by a high-cardinality ID.
+
+**TTL on the wrong expression.** TTL can drop old partitions cheaply, *if* you partitioned by time. TTL on a non-partition expression may rewrite data instead.
+
+**Ignoring compression codecs.** Per-column codecs (`ZSTD`, `Delta`) are free performance, if you set them on the right types.
+
+**Skipping `ORDER BY` design.** Then every query is a full scan with extra steps.
+
+Some more lessons:
+
+- **The background merge is the write path.** Budget CPU for merges.
+- **Check your query logs.** Compare granules selected against total granules. If they're equal, your `ORDER BY` is wrong.
+- **Don't run ClickHouse like Postgres** with ORM updates. Append facts.
+- **Give each table its own buffer or Kafka consumer group**, so retries don't create duplicate parts with different checksums that never collapse.
+- **Keep replays honest** with idempotency keys in each batch, or a version column in a ReplacingMergeTree.
+- **Set a limit on merge time.** Operators should know how long the longest merge may run before it counts as stuck. A merge that sits for hours is a silent capacity leak.
+
+## What to take away
+
+- Batch inserts, so the engine merges parts, not a folder of one-row files.
+- Design `ORDER BY` for skipping, not for uniqueness theatre.
+- Treat mutations as batch jobs. Represent updates as extra rows if you can.
+- Partition by time for cheap drops, and alert on part counts.
