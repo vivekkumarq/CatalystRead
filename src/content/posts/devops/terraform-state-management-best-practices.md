@@ -12,11 +12,15 @@ tags:
   - Cloud
 ---
 
-Terraform's configuration files get all the attention in code review, but the state file is where most real incidents happen. State is the only record Terraform has of what it believes exists in the real world, and when that record diverges from reality (or two people write to it at once) the fallout ranges from a confusing plan to an accidental resource deletion. Treating state as an afterthought is the single most common mistake in teams adopting Terraform.
+Terraform's configuration files get all the attention in code review, but the **state file** is where most real incidents happen.
 
-## Remote backends and locking are not optional
+State is Terraform's only record of what it believes exists in the real world. When that record drifts from reality, or two people write to it at the same moment, the result ranges from a confusing plan to an accidentally deleted production resource. Treating state as an afterthought is the most common mistake teams make when adopting Terraform.
 
-Local state files (`terraform.tfstate` sitting in a repo or a laptop) fail the moment more than one person touches the infrastructure. Two applies running concurrently against local state will corrupt it or silently overwrite each other's changes. A remote backend with locking is table stakes for anything beyond a solo experiment:
+## Remote state and locking aren't optional
+
+A local state file, `terraform.tfstate` sitting in a repo or on a laptop, breaks as soon as more than one person works on the infrastructure. Two applies running at once against local state will corrupt it, or silently overwrite each other's changes.
+
+For anything beyond a solo experiment, use a **remote backend with locking**:
 
 ```hcl
 terraform {
@@ -30,11 +34,11 @@ terraform {
 }
 ```
 
-The `dynamodb_table` entry provides state locking: Terraform writes a lock record before any plan or apply and refuses to proceed if another operation already holds it. Without this, a second `terraform apply` kicked off mid-run by CI or a teammate can interleave writes and leave state inconsistent with reality.
+The `dynamodb_table` line provides the lock. Before any plan or apply, Terraform writes a lock record, and it refuses to start if someone else already holds one. Without it, a second `terraform apply`, started by CI or a teammate mid-run, can interleave its writes and leave state out of step with reality.
 
-## Splitting state by blast radius
+## Split state by blast radius
 
-A single monolithic state file covering an entire environment means every apply touches everything Terraform manages, and a mistake in one resource's plan can threaten unrelated resources through Terraform's dependency graph. Splitting state along natural boundaries (networking, data stores, application infrastructure) limits blast radius:
+One big state file for a whole environment means every apply touches everything Terraform manages, and a mistake in one resource's plan can threaten unrelated resources through the dependency graph. Split state along natural boundaries, like networking, data stores and application infrastructure, to limit the damage a mistake can do:
 
 ```
 environments/
@@ -44,22 +48,24 @@ environments/
     app-cluster/    # own state file
 ```
 
-Cross-state references use `terraform_remote_state` or, more commonly now, values passed through a shared data source like SSM Parameter Store, avoiding a hard coupling between state files that would force them to always apply in lockstep.
+To share values between state files, use `terraform_remote_state` or, more commonly today, a shared store such as SSM Parameter Store. That avoids tying state files together so tightly that they always have to be applied together.
 
-## Handling drift without guessing
+## Dealing with drift without guessing
 
-Drift happens constantly in real accounts: someone changes a security group rule in the console during an incident, or an auto-scaling event modifies a tag. `terraform plan` will show that drift on the next run, but blindly applying to "fix" it can undo a legitimate emergency change. Run refresh-only plans to see drift without proposing changes:
+**Drift**, where real resources no longer match the state, happens all the time. Someone changes a security group rule in the console during an incident; an auto-scaling event changes a tag.
+
+`terraform plan` will show the drift on its next run, but blindly applying to "fix" it can undo a legitimate emergency change. Run a refresh-only plan to see drift without proposing any changes:
 
 ```bash
 terraform plan -refresh-only -out=refresh.tfplan
 terraform show refresh.tfplan
 ```
 
-That separates "here's what changed outside Terraform" from "here's what I'm about to change," which matters a lot when the drift was intentional and needs to be reflected back into the `.tf` files rather than reverted.
+That separates "here's what changed outside Terraform" from "here's what I'm about to change". It matters a lot when the drift was intentional and should be copied back into your `.tf` files rather than reverted.
 
-## Avoiding state file secrets exposure
+## State files contain secrets
 
-State files store resource attributes in plain text, including ones you'd consider sensitive: database passwords set via a resource argument, generated TLS keys, connection strings. Anyone with read access to the state file has read access to those values regardless of how carefully the `.tf` files themselves handle secrets.
+State files store resource attributes in plain text, including sensitive ones: database passwords passed as resource arguments, generated TLS keys, connection strings. Anyone who can read the state file can read those values, however carefully your `.tf` files handle secrets.
 
 ```hcl
 resource "aws_db_instance" "main" {
@@ -68,28 +74,40 @@ resource "aws_db_instance" "main" {
 }
 ```
 
-Mitigate this by enabling backend encryption at rest (as in the S3 example above), restricting state bucket access as tightly as production database access itself, and preferring resources that reference secrets managers over ones that embed generated secrets directly. `terraform state show` should be treated as a command that can leak credentials, not a harmless inspection tool.
+To limit the risk:
+
+- Turn on encryption at rest for the backend, as in the S3 example above.
+- Lock down access to the state bucket as tightly as access to the production database itself.
+- Prefer resources that point to a secrets manager over ones that embed generated secrets.
+
+Treat `terraform state show` as a command that can leak credentials, not a harmless way to look around.
 
 ## A worked example
 
-Remote state S3 + Dynamo lock (or Terraform Cloud). State split per env/account. CI applies with OIDC. `terraform plan` in PRs. You never commit `terraform.tfstate`. Sensitive outputs marked. A drift job weekly.
+- Remote state in S3 with DynamoDB locking, or Terraform Cloud.
+- Separate state per environment and per account.
+- CI applies changes using OIDC credentials, not long-lived keys.
+- `terraform plan` runs on every pull request.
+- `terraform.tfstate` is never committed.
+- Sensitive outputs are marked as sensitive.
+- A weekly job checks for drift.
 
-Moving resources: `moved` blocks, not delete/create.
+When you move resources around in your code, use `moved` blocks rather than letting Terraform delete and recreate them.
 
-## Failure modes
+## Common mistakes
 
-Local state on a laptop. One state for the whole company. Manual applies with different versions. Force-unlock as habit. Storing secrets as plain state attributes (they still end up in state, minimize). Parallel applies. Editing state JSON by hand.
+- Local state on someone's laptop.
+- One state file for the whole company.
+- Manual applies from machines with different Terraform versions.
+- Running `force-unlock` out of habit.
+- Secrets stored as plain state attributes. Some always end up there, so keep them to a minimum.
+- Parallel applies.
+- Editing the state JSON by hand.
+- Typing `terraform destroy` in production from muscle memory, or `-auto-approve`-ing a destroy you didn't read.
+- State committed to Git. Two people apply, one overwrites the other, and Terraform plans to destroy the production database because the state lost track of it.
 
-`terraform destroy` in prod from muscle memory.
+## When Terraform is the wrong tool
 
-## When this is the wrong tool
+For a one-off experiment you'll throw away today, clicking in the console is fine. Terraform is the wrong way to deploy application versions; GitOps does that better. Not every SaaS needs a provider, and sometimes a script is more honest. If an API isn't idempotent, Terraform will hurt.
 
-ClickOps for a one-off experiment you will throw away today. Terraform is the wrong tool to deploy app versions (GitOps). Not every SaaS needs a provider. A script may be less fiction. If the API has no idempotency, TF will hurt. Do not manage Kubernetes Deployments in TF while also using Argo on the same objects.
-
-## A worked failure mode
-
-State is a git-committed file. Two people apply; one overwrites the other's resources, Terraform plans a destroy of production RDS because the state lost the mapping. Another team uses a remote backend without lock; same race. Secrets land in state as plaintext attributes. The failure is state as a casual file. Use remote state, locking, least-privilege access, encryption, and never `-auto-approve` a destroy you did not read.
-
-Terraform state gymnastics are the wrong tool if you should not be managing that API with Terraform. Do not split state so finely you cannot boot an environment. One blob in git is the wrong backend. Use remote locked state when more than one human can apply.
-
-A second, quieter failure is operational: the idea is copied from a talk into a path that has no rollback, no owner, and no metric that would show the invariant breaking. For "Terraform State Management Best Practices", that usually means a Friday deploy with production as the first realistic test. Write down the user-visible symptom, the invariant, and the revert before you scale the pattern. If revert is a data rewrite, you do not have a revert. You have a project. Practice the failure in staging with production-sized data at least once, or you will practice it on customers.
+Don't manage Kubernetes Deployments in Terraform while Argo also manages the same objects. And don't split state so finely that you can no longer bring up an environment. Use remote, locked state as soon as more than one person can apply.

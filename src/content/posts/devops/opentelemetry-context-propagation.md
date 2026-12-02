@@ -18,26 +18,49 @@ sources:
     url: "https://opentelemetry.io/docs/concepts/context-propagation/"
 ---
 
-A trace is a tree only if every hop **propagates context**. OpenTelemetry stores span identity in a `Context`, and **propagators** inject it into HTTP headers, gRPC metadata, or messaging headers. The default for HTTP is W3C **Trace Context**: `traceparent` (`00-<trace-id>-<parent-id>-<flags>`) and optional `tracestate`. If one Spring filter, one nginx, or one Lambda forgets to forward `traceparent`, you get a new root span and a useless UI.
+A distributed trace only forms a proper tree if every hop **passes the context along**. If any service in the chain forgets, the trace breaks into disconnected pieces.
 
-## Inject, extract, do not invent
+OpenTelemetry keeps the current span's identity in a `Context`. **Propagators** copy it into HTTP headers, gRPC metadata or message headers. For HTTP, the default is W3C **Trace Context**:
 
-Incoming request: `extract` headers into context, start a child span, make that context current. Outgoing request: `inject` the current context. SDKs do this in HTTP clients when you use the instrumented one. `RestTemplate` without the interceptor, a raw `java.net.http.HttpClient`, a JS `fetch` wrapper, and a Kafka producer without the propagator are the usual gaps.
+- `traceparent`, which looks like `00-<trace-id>-<parent-id>-<flags>`;
+- `tracestate`, which is optional.
+
+If one Spring filter, one nginx or one Lambda forgets to forward `traceparent`, the next service starts a brand-new trace, and your tracing UI becomes useless.
+
+## Extract, inject, don't invent
+
+Every service does two things:
+
+- **On an incoming request:** `extract` the headers into a context, start a child span, and make that context current.
+- **On an outgoing request:** `inject` the current context into the headers.
+
+SDKs do this automatically when you use their instrumented HTTP clients. The usual gaps are clients that aren't instrumented:
+
+- a `RestTemplate` without the interceptor;
+- a raw `java.net.http.HttpClient`;
+- a hand-written JavaScript `fetch` wrapper;
+- a Kafka producer without the propagator.
 
 ```text
 traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
 ```
 
-**Baggage** is a separate W3C header for key-value pairs you choose to propagate (tenant, experiment). It is not a secret channel. Every hop may log it. Do not put PII in baggage. Sampling flags in `traceparent` must stay consistent or a child may be recorded while the parent was dropped: backends differ in how they stitch that.
+**Baggage** is a separate W3C header for key-value pairs you choose to pass along, such as a tenant or an experiment name. It isn't a secret channel: any hop may log it, so never put personal data in it.
 
-## Messaging and async
+The sampling flag in `traceparent` must stay consistent. Otherwise a child span may be recorded while its parent was dropped, and backends differ in how they stitch that together.
 
-A thread pool must wrap `Context.current()` / `Scope` (Java) or `context.with()` (Python). Virtual threads still need the wrapper if you hop off the carrier incorrectly. Kafka: inject into record headers; consumers extract before processing. Losing context at a queue is the second most common break after HTTP.
+## Async code and messaging
 
-Service meshes (Istio, Linkerd) may propagate trace headers for you **and** start their own spans. Align the propagator (W3C vs B3). Mixed B3 and W3C without a composite propagator is a coin flip per service.
+When work moves to a thread pool, the context has to move with it. Wrap the task with `Context.current()` and a `Scope` in Java, or `context.with()` in Python. Virtual threads need the same wrapping if work hops off its carrier thread the wrong way.
 
-## Testing
+For Kafka, inject the context into record headers, and have consumers extract it before processing. Losing context at a queue is the second most common break, after HTTP.
 
-A contract test: send a `traceparent`, assert the outbound call reused the trace id. Chaos: drop the header, assert you **create** a new trace rather than crash. Sampling: 1% at the edge, not 1% independently at each service (that yields 1%^n).
+**Service meshes** like Istio and Linkerd may forward trace headers for you, **and** create their own spans. Make sure everyone agrees on the header format. Mixing B3 and W3C formats without a composite propagator is a coin flip at every service.
 
-Read the W3C spec's field definitions (they are short) and the OTel propagation conceptual docs. Then grep the repo for HTTP clients that are not the instrumented bean. The missing middleware is the missing trace.
+## Testing it
+
+- **Contract test:** send a request with a `traceparent`, and check that the service's outgoing call kept the same trace id.
+- **Chaos test:** drop the header, and check the service **starts** a new trace instead of crashing.
+- **Sampling:** decide once at the edge, say 1%, not 1% independently at each service. With five services, that would record 1% of 1% of 1%... almost nothing.
+
+The W3C spec's field definitions are short and worth reading, as are OpenTelemetry's docs on propagation. Then search your codebase for HTTP clients that aren't the instrumented ones. The missing middleware is the missing trace.

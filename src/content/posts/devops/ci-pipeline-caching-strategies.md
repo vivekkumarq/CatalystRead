@@ -12,11 +12,13 @@ tags:
   - Infrastructure
 ---
 
-A pipeline that reinstalls every dependency and rebuilds every layer on every commit isn't just slow. It's expensive, and it trains engineers to avoid pushing small commits because the feedback loop is too painful. Caching fixes both problems, but only if the cache key strategy matches how your project's dependencies actually change. A cache that's too broad serves stale artifacts; one that's too narrow never hits.
+A pipeline that reinstalls every dependency and rebuilds everything on every commit isn't just slow. It's expensive, and it teaches engineers to avoid pushing small commits because waiting for feedback is too painful.
 
-## Keying caches on the right lockfile
+Caching fixes both problems, but only if the **cache key** matches how your dependencies actually change. Too broad a key serves stale files; too narrow a key never gets a hit.
 
-The single most impactful cache in most pipelines is the dependency cache, and its correctness hinges entirely on the cache key. Keying on a lockfile hash, not a branch name or a static string, means the cache invalidates exactly when dependencies actually change:
+## Key the cache on the lockfile
+
+In most pipelines the biggest win is the **dependency cache**, and whether it's correct depends entirely on its key. Key it on a hash of the lockfile, not on a branch name or a fixed string, and the cache is invalidated exactly when dependencies change:
 
 ```yaml
 # GitHub Actions example
@@ -28,11 +30,13 @@ The single most impactful cache in most pipelines is the dependency cache, and i
       npm-${{ runner.os }}-
 ```
 
-The `restore-keys` fallback matters as much as the primary key: if no exact match exists, it restores the most recent partial match instead of starting from nothing, which still saves most of the download time even when the lockfile changed slightly.
+The `restore-keys` fallback matters as much as the main key. If there's no exact match, it restores the most recent close match instead of starting from nothing. That still saves most of the download time when the lockfile changed only slightly.
 
-## Caching build outputs, not just dependencies
+## Cache build outputs, not just dependencies
 
-Dependency caching gets most of the attention, but incremental build caches (compiler output, bundler artifacts) are often the bigger win for larger codebases. Tools like Turborepo, Nx, and Bazel support remote caching where a build step run once, anywhere, is reused by every subsequent CI run that has the same inputs:
+Dependency caching gets the attention, but caching **build outputs** (compiler output, bundler artefacts) is often a bigger win in larger codebases.
+
+Tools like Turborepo, Nx and Bazel support **remote caching**: a build step that has run once, anywhere, is reused by every later run with the same inputs.
 
 ```yaml
 - name: Build
@@ -42,11 +46,11 @@ Dependency caching gets most of the attention, but incremental build caches (com
     TURBO_TEAM: ${{ vars.TURBO_TEAM }}
 ```
 
-With content-addressed remote caching, a developer's local build and CI's build can share the same cache entries, so a PR that only touches one package skips rebuilding the other forty entirely.
+Because cache entries are keyed by content, a developer's local build and CI can share them. A PR that touches one package skips rebuilding the other forty entirely.
 
-## Docker layer caching in ephemeral runners
+## Docker layer caching on throwaway runners
 
-Standard CI runners are ephemeral, so Docker's local layer cache doesn't persist between jobs by default. Every build starts cold unless you explicitly export and import it. BuildKit's registry cache backend solves this by pushing cache layers to a registry alongside the image itself:
+Standard CI runners are thrown away after each job, so Docker's local layer cache doesn't carry over and every build starts cold. BuildKit's registry cache fixes this by pushing cache layers to a registry next to the image:
 
 ```bash
 docker buildx build \
@@ -56,40 +60,49 @@ docker buildx build \
   --push .
 ```
 
-`mode=max` caches every intermediate layer, not just the final ones, which costs more registry storage but produces much higher hit rates on multi-stage builds where earlier stages are reused across many downstream targets.
+`mode=max` caches every intermediate layer, not just the final ones. It uses more registry storage but gets far more hits on multi-stage builds, where early stages are reused by many later ones.
 
 ## Avoiding stale-cache bugs
 
-The failure mode that erodes trust in caching is a cache that silently serves outdated artifacts after a dependency or config change that the cache key didn't capture. Two practices avoid most of this: include every file that affects the build output in the cache key hash (not just the primary lockfile, also `.nvmrc`, Dockerfiles, build config), and set a reasonable cache expiry or version prefix you can bump manually:
+What destroys trust in caching is a cache that quietly serves outdated output after a change its key didn't notice. Two habits prevent most of this.
+
+**Put everything that affects the build into the key**, not just the main lockfile: also `.nvmrc`, Dockerfiles and build config.
+
+**Add a version prefix you can bump by hand:**
 
 ```yaml
 key: npm-v2-${{ runner.os }}-${{ hashFiles('package-lock.json', '.nvmrc') }}
 ```
 
-Bumping `v2` to `v3` invalidates every existing cache entry instantly, which is the escape hatch you want available when a cache corruption or format change requires a clean slate without waiting for keys to naturally roll over.
+Changing `v2` to `v3` invalidates every existing cache entry instantly. That's the escape hatch you want when the cache gets corrupted, or its format changes, and you need a clean slate without waiting for keys to roll over naturally.
 
-Caching is not a "set it once" optimization: cache hit rates should be a metric you actually watch. A dependency cache with a 40% hit rate is a sign the key strategy needs revisiting, not that caching doesn't work for your project.
+Caching isn't set-and-forget. Watch your cache **hit rate** as a real metric. A dependency cache with a 40% hit rate means the key strategy needs work, not that caching doesn't suit your project.
 
 ## A worked example
 
-GitHub Actions cache keyed on `hashFiles('lockfile')` for `node_modules` or better, a package manager cache (`~/.npm`). Docker layer cache with BuildKit. Compiler cache (ccache, Gradle). Caches are restore-keys fallback to a prefix. You measure wall time before/after on a cold and warm runner.
+- Cache the package manager's download directory (`~/.npm`) keyed on `hashFiles` of the lockfile. That's usually better than caching `node_modules`.
+- Use BuildKit for Docker layer caching.
+- Use a compiler cache, like ccache or Gradle's build cache.
+- Give every cache a `restore-keys` fallback to a prefix.
+- Measure wall-clock time before and after, on both a cold and a warm runner.
 
-A poisoned cache: bump the key prefix `v2-`.
+If a cache gets poisoned, bump the key prefix, for example to `v2-`.
 
-## Failure modes
+## Common mistakes
 
-Caching `dist` that includes secrets. Keys that never change. Keys that always change (timestamp). Sharing caches across OS/arch. npm cache without lockfile. Huge caches that take longer to download than to build. Stale test caches hiding failures.
+- Caching a `dist` folder that contains secrets.
+- Keys that never change, or keys that always change because they include a timestamp.
+- Sharing caches across different operating systems or CPU architectures.
+- An npm cache with no lockfile.
+- Caches so big they take longer to download than the build itself.
+- Stale test caches hiding real failures.
+- Caches that are written but never restored.
+- Keying `node_modules` only on the branch name, so a lockfile bump on main never reaches feature branches and tests run against yesterday's dependencies.
+- Caching Docker layers that contain secrets from build `ARG`s.
+- PR pipelines with enough permission to write to the production cache key. That's cache poisoning.
 
-Write-only caches that never restore.
+Key on lockfiles and toolchain versions, keep PR caches separate, and never cache credentials.
 
-## When this is the wrong tool
+## When caching isn't the answer
 
-A 20s build. Caching is the wrong fix for a 40-minute e2e suite: split tests. Do not cache the entire `$HOME`. Hermetic Bazel remote cache is a different product. If runners are ephemeral and cache backend is slow, local disks on sticky runners may win. Skip caching randomized test data.
-
-## A worked failure mode
-
-CI caches `node_modules` keyed only on branch name. A lockfile bump on main does not invalidate feature-branch caches; tests run against yesterday's deps and pass. Another cache stores Docker layers with secrets from `ARG`. Cache poisoning from a PR pipeline writes to the production cache key because permissions were wide. The failure is cache keys and trust boundaries. Key on lockfiles and toolchain versions, isolate PR caches, and never cache credentials.
-
-CI cache is the wrong tool to hide an unpinned dependency. Do not cache build outputs you cannot reproduce. If the job is 40 seconds, skip the cache complexity. Cache when the key is correct and the savings dwarf the risk of stale artifacts.
-
-The wrong-tool test is easier with a concrete customer. If a user can lose money, lose access, or see someone else's data when "CI Pipeline Caching Strategies That Actually Save Time" is slightly misapplied, do not let the pattern ride on defaults. Tighten the API, add an assertion in CI, and refuse silent fallbacks that look like success. Most production failures here are not exotic; they are a missing bound, a missing key, or a missing check that the original paper assumed a careful operator would have.
+A 20-second build doesn't need it. Caching won't fix a 40-minute end-to-end test suite; split the tests. Don't cache all of `$HOME`. Bazel's hermetic remote cache is a different product altogether. If your runners are short-lived and the cache backend is slow, local disks on long-lived runners may be faster. Don't cache randomised test data, don't use caching to hide an unpinned dependency, and don't cache outputs you can't reproduce. Cache when the key is correct and the time saved clearly outweighs the risk of stale files.

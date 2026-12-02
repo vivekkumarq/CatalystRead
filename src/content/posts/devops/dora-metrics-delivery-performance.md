@@ -17,66 +17,66 @@ sources:
     url: "https://itrevolution.com/product/accelerate/"
 ---
 
-The DORA research program (Forsgren, Humble, Kim, and later Google Cloud's reports) correlated four delivery metrics with organizational performance. They are useful because they are few. They become harmful when a VP treats them as a scoreboard for individuals, or when a team optimizes the numerator by changing the definition of "deploy."
+The DORA research programme, by Nicole Forsgren, Jez Humble and Gene Kim and later continued in Google Cloud's reports, found four software delivery measures that line up with how well organisations perform. They're useful precisely because there are only four.
 
-## The four measures, operationally
+They become harmful when a VP uses them as a scoreboard for individuals, or when a team improves the number by quietly changing what counts as a "deploy".
 
-**Deployment frequency** is how often you ship to production, not how often you merge to main. A batch of ten services released by one pipeline is one production event if users see them together; counting each microservice separately inflates the number without shrinking batch size.
+## The four measures, in practice
 
-**Lead time for changes** is commit (or first PR commit) to production, not ticket-in-Jira to commit. If your clock starts when someone remembers to move a ticket, you are measuring process theater. The research cares about the *delivery system*: how long code sits before it is in users' hands.
+**Deployment frequency:** how often you ship to **production**, not how often you merge to main. If one pipeline releases ten services together and users see them together, that's one production event. Counting each microservice separately inflates the number without making batches any smaller.
 
-**Change failure rate** needs a definition of failure written down: rollback, hotfix, or Sev-1 caused by the release. Without that, people stop tagging incidents as related to deploys.
+**Lead time for changes:** from commit (or the first commit of a PR) to production, not from "ticket created in Jira" to commit. If your clock starts when someone remembers to move a ticket, you're measuring paperwork. The research is about the **delivery system**: how long code waits before it reaches users.
 
-**Time to restore** is incident clock, not "when we posted in Slack." Start at user impact, end at mitigated. A four-hour "investigation" with a one-line revert at minute five should not look like a four-hour outage.
+**Change failure rate:** what share of releases cause a problem. Write down what counts as a failure: a rollback, a hotfix, or a serious incident caused by the release. Without a definition, people quietly stop linking incidents to deploys.
 
-## Gaming, and how to notice it
+**Time to restore:** from when users were affected to when the problem was mitigated, not "when we posted in Slack". A four-hour "investigation" where a one-line revert at minute five fixed things shouldn't look like a four-hour outage.
 
-- Tiny no-op deploys to raise frequency.
-- Lead time that excludes weekends by using business hours only, then comparing to a 24/7 competitor.
-- Moving work to "config" or feature flags so the git commit looks instant while the real launch is a week of manual checklist.
-- Restoring service by disabling the feature for everyone, then not counting the remaining broken cohort.
+## Gaming, and how to spot it
 
-None of these are illegal. They just disconnect the metric from the thing the research was about: small batches, fast feedback, and recovery skill.
+- Tiny do-nothing deploys to raise frequency.
+- Lead time measured in business hours only, excluding weekends, then compared with a competitor that runs 24/7.
+- Moving work into "config" or feature flags, so the commit looks instant while the real launch is a week of manual checklists.
+- "Restoring" service by switching a feature off for everyone, then not counting the users who are still broken.
 
-## Use them as system sensors
+None of these is against the rules. They just disconnect the numbers from what the research was about: small batches, fast feedback, and skill at recovering.
 
-Plot the four together. High frequency with high fail rate is a pipeline that ships unfinished work. Low frequency with long restore is a scary combination: you do not practice recovery. Improving CI cache and test selection often moves lead time more than a pep talk about culture.
+## Use them as sensors for the whole system
 
-Read *Accelerate* for the survey methodology and the warning that copying elite percentiles without copying the practices (trunk-based development, test automation, loosely coupled architecture) is cargo cult. The numbers are a diagnostic. The work is still in the pipeline and the architecture.
+Plot all four together:
 
-## A worked reading of a dashboard
+- **High frequency with a high failure rate:** a pipeline that ships unfinished work.
+- **Low frequency with long restore times:** worrying. You're not getting practice at recovering.
 
-Frequency is daily, lead time is four days, change-fail is 25%, restore is 90 minutes. The story is not “we deploy a lot.” It is “code sits in review or a slow e2e, then production breaks often, and we are merely okay at recovery.” The first lever is usually the wait before the first production-bound artifact (review SLA, flaky tests), not a pep talk about deploying more. After you shrink lead time, watch fail rate: if it climbs, you sped up an unsafe pipeline.
+Speeding up CI caching and test selection often improves lead time more than any pep talk about culture.
 
-Compare quarters, not individuals. A team that owns a hardware integration will not match a serverless CRUD squad; the research compared *organizations* and capabilities, not tickets per engineer.
+Read *Accelerate* for how the surveys were done, and for its warning: copying elite numbers without copying the practices behind them (trunk-based development, test automation, loosely coupled architecture) is cargo cult. The numbers are a diagnosis. The work is still in your pipeline and your architecture.
 
-## Failure modes
+## Reading a real dashboard
 
-**Per-person scoreboards.** People split PRs and stop touching risky code. The metric dies as a system sensor.
+Say you deploy daily, lead time is four days, the change failure rate is 25%, and restore takes 90 minutes.
 
-**Clock games.** Lead time from “pipeline start” instead of first commit; frequency that counts helm-only no-ops.
+The story isn't "we deploy a lot". It's "code waits a long time in review or a slow end-to-end suite, then production breaks often, and we're only okay at recovering".
 
-**One metric OKRs.** “Increase deploy frequency 2×” without a fail-rate cap produces the no-op deploy pattern.
+The first thing to fix is usually that wait before code becomes production-bound, through review turnaround times and flaky tests, not a speech about deploying more. Once lead time shrinks, watch the failure rate. If it climbs, you've just sped up an unsafe pipeline.
 
-**Mixing batch size with microservice count.** Ten repos released together are one user-facing change.
+Compare quarters, not individuals. A team that owns a hardware integration won't match a serverless CRUD team, and the research compared **organisations** and capabilities, not tickets per engineer.
 
-## When not to use DORA as the frame
+## Common mistakes
 
-A platform team that ships once a quarter because of a store review still has internal CD (build, test, promote) worth measuring, but public “elite” percentiles will only shame them. Research prototypes with no production users do not need restore-time dashboards. If you lack even a definition of production deploy, fix that event first: DORA on top of undefined deploys is fiction.
+- **Per-person scoreboards.** People split PRs and avoid risky work, and the metric stops working as a sensor.
+- **Clock games.** Measuring lead time from "pipeline started" instead of the first commit, or counting Helm-only no-op releases as deploys.
+- **Single-metric OKRs.** "Double deploy frequency" with no cap on failure rate produces do-nothing deploys.
+- **Confusing batch size with service count.** Ten repos released together are one change from the user's point of view.
 
-## Review checklist
+Here's a real version: a team games lead time by opening PRs for work already merged locally, and leaves hotfixes out of the failure rate. The dashboards look elite, while customers wait six weeks for a feature stuck behind a flag that never turns on. Another organisation pages engineers for not shipping daily on a hardware product with a certification gate. DORA is a diagnostic tool, not a stick.
 
-- Written definitions: deploy, failure, restore start/stop, lead-time start.
-- All four plotted together; no individual ranking.
-- Gaming patterns reviewed quarterly (no-ops, flag-hidden launches).
-- Practices (trunk, tests, coupling) are the work items, not “hit elite.”
+## When DORA isn't the right frame
 
-## A worked failure mode
+A team that can only ship publicly once a quarter, because of app store review, still has an internal pipeline (build, test, promote) worth measuring, but public "elite" figures will only shame them. A research prototype with no production users doesn't need restore-time dashboards. Work that isn't software deployment, like research or legal, doesn't fit at all. And if you haven't even defined what a production deploy is, fix that first; DORA on top of an undefined event is fiction.
 
-A team games lead time by opening PRs that are already merged locally and by excluding hotfixes from change-fail rate. Dashboards go elite; customers still wait six weeks for a feature behind a flag that never turns on. Another org pages engineers for failing to ship daily on a hardware product with a certification gate. The failure is treating DORA as a scoreboard instead of a diagnostic. Use the four metrics to find bottlenecks (review queues, flaky tests, scary deploys), not to punish.
+## Checklist
 
-## When this is the wrong tool
-
-DORA charts are the wrong tool if leaders will rank teams with them. They are a poor fit for work that is not software deploy (research, legal). Do not optimize deploy count by shipping empty commits. Use DORA when you want to improve flow and have a shared definition of a production change.
-
-When this pattern is stretched past its assumptions, the first outage looks like a mysterious performance cliff instead of a design limit. "DORA Metrics: What Four Numbers Measure, and What They Hide" fails that way when traffic mix, data shape, or team skill does not match the blog that sold the approach. Keep a kill switch: feature flag, smaller blast radius, or an older path that still works. Measure the thing the idea claims to improve, not a vanity graph. If you cannot name a workload where you would refuse to use it, you have not finished the design.
+- Written definitions of a deploy, a failure, when restore starts and stops, and when lead time starts.
+- All four metrics plotted together, with no ranking of individuals.
+- A quarterly look for gaming patterns, like do-nothing deploys and launches hidden behind flags.
+- Work items aimed at the practices (trunk-based development, tests, decoupling), not at "hitting elite".

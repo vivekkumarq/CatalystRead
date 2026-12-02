@@ -12,15 +12,22 @@ tags:
   - Reliability
 ---
 
-The Horizontal Pod Autoscaler adds and removes replicas from a CPU (or custom) signal. The Vertical Pod Autoscaler suggests or applies CPU/memory requests so each pod is sized closer to what it uses. They solve different problems. Running both on the same workload without a plan is how you get a replica count and a request size chasing each other.
+Kubernetes has two pod autoscalers, and they solve different problems:
 
-## HPA is for load that looks like more copies
+- The **Horizontal Pod Autoscaler** (HPA) adds and removes **copies** of a pod (replicas) based on CPU or a custom signal.
+- The **Vertical Pod Autoscaler** (VPA) suggests, or applies, CPU and memory **requests**, so each pod is sized closer to what it really uses.
 
-Stateless HTTP services with even-ish work per request are the happy path. You need:
+Run both on the same workload without a plan, and the replica count and the request size end up chasing each other.
 
-- **Requests set honestly.** HPA uses utilization against requests, not limits. If you requested 100m to be polite and the pod uses 800m, utilization is nonsense and scale-up never matches reality.
-- **A signal that leads the user-visible SLO.** CPU works until the bottleneck is a lock, a downstream DB, or event-loop lag. Custom metrics (RPS per pod, queue depth, P99 from Prometheus adapter) exist because CPU lied.
-- **Stabilization windows.** Scale-down delay is not cowardice. Traffic has spikes. Immediate scale-down after a World Cup goal is how you pay the cold-start tax twice.
+## HPA: for load where more copies help
+
+Stateless HTTP services, where each request is roughly the same amount of work, are the ideal case. You need three things.
+
+**Honest requests.** HPA measures usage against **requests**, not limits. If you politely requested 100m of CPU and the pod actually uses 800m, the utilisation number is nonsense and scaling never matches reality.
+
+**A signal that moves before users feel pain.** CPU works until the real bottleneck is a lock, a downstream database, or event-loop lag. Custom metrics, like requests per second per pod, queue depth, or p99 latency through the Prometheus adapter, exist because CPU lied.
+
+**Stabilisation windows.** A delay before scaling down isn't cowardice; traffic is spiky. Scale down the moment a spike ends, like right after a goal in a World Cup final, and you pay the cold-start cost twice when the next spike arrives.
 
 ```yaml
 behavior:
@@ -32,51 +39,48 @@ behavior:
         periodSeconds: 60
 ```
 
-## VPA is for "this process needs more RAM than we guessed"
+## VPA: for "this needs more RAM than we guessed"
 
-Batch jobs, sidecars with slowly growing caches, and services you cannot shard yet. VPA in recommendation mode is the safe default: it writes suggested requests you apply in the next deploy. Auto mode that evicts pods to apply new sizes is a readiness event: treat it like a rolling deploy, not a background optimizer.
+VPA suits batch jobs, sidecars whose caches slowly grow, and services you can't split into more copies yet.
 
-Do not VPA-auto a latency-sensitive service that is also HPA'd on CPU unless you have read the current Kubernetes docs on the interaction. Request changes alter utilization, which alters HPA, which alters load per pod, which alters VPA. Oscillation looks like "Kubernetes is haunted."
+**Recommendation mode** is the safe default. VPA writes suggested requests, and you apply them in your next deploy. **Auto mode**, which evicts pods to resize them, causes readiness events, so treat it like a rolling deploy, not a quiet background optimiser.
 
-## Cluster autoscaler is the third loop
+Don't run VPA in auto mode on a latency-sensitive service that HPA also scales on CPU, unless you've read the current Kubernetes docs on how they interact. Changing requests changes utilisation, which changes HPA's replica count, which changes the load per pod, which changes VPA's recommendation. That oscillation looks like "Kubernetes is haunted".
 
-HPA can want 40 pods. The cluster must have nodes. If node provisioning takes eight minutes, your HPA max is a fiction during a spike. Over-provision a small buffer pool, or use in-place scale-up features where they exist, or accept that the SLO during a flash crowd includes "we were waiting for VMs."
+## The cluster autoscaler is a third loop
 
-Autoscaling is a control system. Name the setpoint (utilization, lag), the actuator (replicas vs requests vs nodes), and the delay. If you cannot draw those three, you are not tuning HPA. You are adding YAML until the graph looks calm in staging.
+HPA can ask for 40 pods, but the cluster needs nodes to put them on. If a new node takes eight minutes to arrive, your HPA maximum is fiction during a spike. Keep a small buffer of spare capacity, use in-place scale-up where it exists, or accept that your SLO during a sudden rush includes "we were waiting for VMs".
 
-## A worked HPA miss
+Autoscaling is a **control system**. Name three things:
 
-CPU HPA target 70%, requests 100m, actual use 600m at 10 RPS per pod. Utilization is 600%, already maxed, but the limiter is a downstream database: more pods make more connections and p99 gets worse. Custom metric should have been queue depth or RPS with a max replica cap tied to DB pool budget. After switching to RPS-per-pod and a scaleDown window of 300s, replica count stops following every brief spike.
+- the **setpoint**: target utilisation or lag;
+- the **actuator**: replicas, requests or nodes;
+- the **delay**.
 
-VPA recommendation on the same service then shows memory 512Mi vs requested 128Mi. Apply that on the next deploy *without* VPA auto-evict, then re-check HPA: higher requests lower CPU utilization for the same work, so HPA may scale down. Change one loop at a time.
+If you can't draw those three, you're not tuning HPA. You're adding YAML until the staging graph looks calm.
 
-## Failure modes
+## A worked example of HPA getting it wrong
 
-**Requests as fiction.** HPA math is utilization vs requests. Polite tiny requests guarantee nonsense.
+An HPA targets 70% CPU, pods request 100m, and actually use 600m at 10 requests a second each. Utilisation reads 600%, already at the maximum. But the real limit is a downstream database: more pods mean more connections, and p99 gets **worse**.
 
-**HPA+VPA auto together.** Request changes move utilization, which moves replicas, which moves per-pod load, which moves VPA. Oscillation.
+The right signal was queue depth, or requests per second per pod, with a maximum replica count tied to the database's connection pool budget. After switching to requests per pod and a 300-second scale-down window, the replica count stops chasing every brief spike.
 
-**No max replicas.** A retry storm scales to the ceiling and takes the cluster with it. Max must exist and match a known downstream budget.
+VPA's recommendation for the same service then shows it really uses 512Mi of memory against 128Mi requested. Apply that on the next deploy, **without** VPA auto-eviction, and re-check HPA afterwards. Higher requests lower the CPU utilisation figure for the same work, so HPA may scale down. Change one loop at a time.
 
-**Scale-to-zero on a latency SLO.** Cold start is part of the SLO; if you cannot pay it, keep a min replica.
+## Common mistakes
+
+- **Fictional requests.** HPA's maths is usage divided by requests, so tiny polite requests guarantee nonsense.
+- **HPA and VPA auto on the same pods.** Each change moves the other, and they oscillate. Teams have been paged every night by exactly this loop: VPA raises requests, HPA scales in, the remaining pods run out of memory, and VPA raises again.
+- **No maximum replica count.** A retry storm scales to the ceiling and takes the cluster with it. Set a maximum that matches a known downstream budget.
+- **Scaling to zero with a latency target.** Cold starts count against the SLO. If you can't afford them, keep a minimum number of replicas.
 
 ## When not to autoscale
 
-Sticky in-memory sessions, single-writer leaders, and licensed pods with a hard cap. Cron jobs that already request what they need. If load is a daily known peak, a scheduled replica count is simpler and easier to explain than a mis-tuned HPA. VPA auto-evict is the wrong tool for a latency-sensitive singleton.
+Sticky in-memory sessions, single-writer leaders and licensed pods with a hard cap don't suit autoscaling. Cron jobs that already request what they need don't either. If your load peaks at a predictable time every day, a scheduled replica count is simpler and easier to explain than a badly tuned HPA. HPA on a single-replica StatefulSet makes no sense, and VPA auto mode is wrong for a latency-critical JVM with no restart budget. Never autoscale on a metric that doesn't actually measure the work.
 
-## Review checklist
+## Checklist
 
-- Requests match reality; HPA signal leads the SLO (CPU or custom).
-- Stabilization windows on scale-down; max replicas tied to a dependency budget.
-- VPA recommendation mode first; do not combine VPA-auto with CPU HPA casually.
-- Cluster node provisioning delay is in the capacity story.
-
-## A worked failure mode
-
-HPA on CPU and VPA on the same pods fight: VPA raises requests, utilization drops, HPA scales in, remaining pods OOM, VPA raises again. PagerDuty oscillates nightly. A custom metric on queue depth was the real need. The failure is two controllers on one knob. Pick HPA for replica count on a saturation metric; use VPA (or a rightsizing job) offline; never both live on the same workload without a documented policy.
-
-## When this is the wrong tool
-
-HPA is the wrong tool for a StatefulSet with one replica. VPA in auto mode is the wrong tool for a latency-critical JVM without a restart budget. Do not autoscale on a metric that does not bound work. Set requests honestly first.
-
-A second, quieter failure is operational: the idea is copied from a talk into a path that has no rollback, no owner, and no metric that would show the invariant breaking. For "HPA and VPA: Autoscaling Pods Without Oscillating Through PagerDuty", that usually means a Friday deploy with production as the first realistic test. Write down the user-visible symptom, the invariant, and the revert before you scale the pattern. If revert is a data rewrite, you do not have a revert. You have a project. Practice the failure in staging with production-sized data at least once, or you will practice it on customers.
+- Requests match reality, and the HPA signal leads the SLO, whether CPU or custom.
+- Scale-down has a stabilisation window, and the maximum replica count is tied to a dependency's budget.
+- VPA runs in recommendation mode first, and isn't casually combined with CPU-based HPA.
+- The time it takes to add nodes is part of your capacity plan.

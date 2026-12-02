@@ -12,13 +12,20 @@ tags:
   - Containers
 ---
 
-Most teams write a Dockerfile once, watch it build, and never think about it again until CI starts taking twelve minutes for a one-line change. The culprit is almost always cache invalidation: a single misplaced instruction near the top of the file that busts every layer below it on every build. Understanding how the layer cache actually decides what to reuse is the difference between a two-second incremental build and a full rebuild from scratch.
+Most teams write a Dockerfile once, watch it build, and never think about it again, until CI takes twelve minutes for a one-line change. The cause is nearly always the **build cache**: one badly placed instruction near the top of the file that forces every step below it to rebuild every time.
 
-## How the cache key is computed
+Understanding how Docker decides what to reuse is the difference between a two-second rebuild and a full rebuild from scratch.
 
-Each instruction in a Dockerfile produces a layer, and Docker checks whether it can reuse a cached layer by hashing the instruction plus its inputs. For `RUN`, that's the command string itself. For `COPY` and `ADD`, it's the checksum of the files being copied, not just the command text. The moment one layer misses the cache, every subsequent layer rebuilds too, even if nothing downstream actually changed.
+## How Docker decides what to reuse
 
-This is why dependency installation should happen before application code is copied in:
+Each instruction in a Dockerfile produces a **layer**. Docker reuses a cached layer if the instruction and its inputs haven't changed:
+
+- For `RUN`, it compares the command text.
+- For `COPY` and `ADD`, it compares a checksum of the **files** being copied, not just the command.
+
+Here's the important part: as soon as one layer misses the cache, **every layer after it** rebuilds too, even if nothing below actually changed.
+
+That's why you install dependencies **before** copying in your application code:
 
 ```dockerfile
 FROM node:20-slim AS deps
@@ -33,11 +40,17 @@ COPY . .
 RUN npm run build
 ```
 
-Because `package-lock.json` rarely changes between commits, the `npm ci` layer stays cached across most builds, and only the final `COPY . .` and build step pay the cost of the actual code change.
+`package-lock.json` rarely changes between commits, so the `npm ci` layer stays cached on most builds. Only the final `COPY . .` and the build step pay for the code you actually changed.
 
-## Ordering instructions by volatility
+## Order instructions from stable to changing
 
-A good rule of thumb: order Dockerfile instructions from least to most frequently changing. OS packages change rarely, so they go first. Application dependencies change occasionally. Source code changes constantly, so it goes last. Violate that order and you turn a stable base into a moving target:
+A good rule: order instructions from **least** to **most** frequently changing.
+
+1. Operating system packages change rarely, so they go first.
+2. Application dependencies change occasionally.
+3. Source code changes constantly, so it goes last.
+
+Break that order and you turn a stable base into a moving target:
 
 ```dockerfile
 # Bad: source copied before dependency install
@@ -50,11 +63,11 @@ RUN pip install -r requirements.txt
 COPY . .
 ```
 
-The "bad" version invalidates the pip install on every single code change, since `COPY . .` includes the source tree that changes constantly.
+The "bad" version reinstalls every pip package on every code change, because `COPY . .` includes source files that change all the time.
 
-## Multi-stage builds for smaller, cleaner layers
+## Multi-stage builds: smaller images, cleaner caching
 
-Multi-stage builds don't just shrink the final image, they also isolate cache-breaking operations from the runtime stage. Compilers, build tools, and test dependencies live in an early stage and never touch the final image:
+**Multi-stage builds** don't just shrink the final image. They also keep cache-busting work away from what you ship. Compilers, build tools and test dependencies live in an early stage and never reach the final image:
 
 ```dockerfile
 FROM golang:1.22 AS builder
@@ -69,11 +82,11 @@ COPY --from=builder /app /app
 ENTRYPOINT ["/app"]
 ```
 
-The distroless final stage has no shell, no package manager, and a tiny attack surface, while the builder stage retains full caching benefits on its own.
+The final **distroless** stage has no shell and no package manager, so there's very little for an attacker to use, while the builder stage still gets full caching.
 
-## Using BuildKit's cache mounts
+## BuildKit cache mounts
 
-Package managers like `apt`, `npm`, and `go mod` maintain their own local cache directories that get wiped between builds unless you persist them explicitly. BuildKit's `--mount=type=cache` solves this without polluting the image layer itself:
+Package managers like `apt`, `npm` and `go mod` keep their own download caches, and those are wiped between builds unless you keep them. BuildKit's `--mount=type=cache` keeps them without baking them into the image:
 
 ```dockerfile
 RUN --mount=type=cache,target=/root/.cache/go-build \
@@ -81,17 +94,18 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
     go build -o /app ./cmd/server
 ```
 
-That cache persists across builds on the same builder instance, independent of the layer cache, which matters a lot for languages with slow, incremental compilers. In CI, pair this with a remote cache backend (`--cache-to type=registry`) so ephemeral runners still get warm caches instead of starting cold every run.
+That cache survives between builds on the same builder, separately from the layer cache. It matters a lot for languages with slow compilers.
 
-Getting layer ordering right and adopting cache mounts usually cuts build times by more than half on real-world images, and it costs nothing at runtime. It's purely a build-time discipline.
+In CI, pair it with a remote cache (`--cache-to type=registry`), so short-lived runners start with a warm cache instead of a cold one every time.
 
-## A worked failure mode
+Getting layer order right and adding cache mounts usually cuts build times by more than half on real images. It costs nothing at runtime; it's purely build-time discipline.
 
-A Dockerfile `COPY .` early, then `RUN npm install`. Any README tweak busts dependency cache; CI adds 4 minutes. A secret is `ENV`'d in a layer and remains in history after "deletion." Multi-stage is skipped, so compilers ship to prod. The failure is cache-key ignorance and leaking layers. Copy lockfiles first, run installs, copy source last, use multi-stage, and scan history for secrets.
+## A real way this goes wrong
 
-## When this is the wrong tool
+A Dockerfile does `COPY .` early, then `RUN npm install`. Any README edit busts the dependency cache and adds 4 minutes to CI. A secret set with `ENV` in one layer stays in the image history even after it's "deleted" in a later one. Multi-stage builds are skipped, so compilers ship to production.
 
-Micro-optimizing layers is the wrong tool if the build downloads the internet on an unpinned base tag every time. Do not squash layers to hide secrets; they are still in older tags. A 20-line image is fine. Cache discipline pays when CI minutes and deploy size are real costs.
+The fixes: copy lockfiles first, run installs, copy source last, use multi-stage builds, and scan image history for secrets.
 
-Copy-paste from an internal success is still a failure mode. The last team had different traffic, a different datastore, and six months of scars. "Docker Image Layers and Build Cache Optimization" should be adopted with the scars attached: the dashboard they wished they had, the migration they feared, the incident that made the rule. If those artifacts are missing, you are adopting a slide. Spend a day interviewing the last on-call before you spend a quarter implementing their diagram.
-If a dry-run in staging with production-like volume does not reproduce the benefit, do not scale the idea on a hope and a dashboard. Ship the smaller version that you can revert in one deploy.
+## When this isn't worth the effort
+
+Fine-tuning layers won't help if every build downloads half the internet from an unpinned base tag. Don't squash layers to hide secrets either; they're still in older tags. A 20-line image is fine as it is. Cache discipline pays off when CI minutes and deploy size are real costs.

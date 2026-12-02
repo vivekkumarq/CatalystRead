@@ -12,7 +12,7 @@ tags:
   - Infrastructure
 ---
 
-Both blue-green and canary deployments exist to solve the same underlying problem (releasing new code without a hard cutover that instantly exposes every user to a bad build) but they trade off risk exposure, infrastructure cost, and rollback speed in different ways. Picking between them isn't about which is "more modern"; it's about which failure mode you're more willing to accept.
+Blue-green and canary deployments solve the same problem: releasing new code without a hard switch-over that exposes every user to a bad build at once. They differ in how much risk you take on, what the infrastructure costs, and how fast you can roll back. Choosing between them isn't about which is "more modern"; it's about which way of failing you'd rather accept.
 
 ```flow
 {
@@ -92,9 +92,9 @@ Both blue-green and canary deployments exist to solve the same underlying proble
 }
 ```
 
-## Blue-green: instant cutover, instant rollback
+## Blue-green: switch everything at once, switch back at once
 
-Blue-green maintains two complete, identical production environments. At any time, one (say, blue) serves all live traffic while the other (green) sits idle or receives the new release. Once green is verified, traffic switches over entirely, usually at the load balancer or DNS level:
+Blue-green keeps **two complete, identical production environments**. One (say, blue) serves all live traffic while the other (green) gets the new release. Once green is checked, all traffic switches over in one go, usually at the load balancer or DNS:
 
 ```yaml
 # Service selector flip is the actual cutover moment
@@ -111,11 +111,16 @@ spec:
       targetPort: 8080
 ```
 
-The appeal is rollback speed: if green misbehaves, flipping the selector back to blue is immediate, with zero redeploy time, because blue never stopped running. The cost is that you're running two full production-sized environments simultaneously during every release, which roughly doubles compute spend for the deployment window and complicates anything stateful: database migrations in particular need to be backward-compatible with both versions until the cutover completes.
+The big attraction is **rollback speed**. If green misbehaves, you flip the selector back to blue instantly, with no redeploy, because blue never stopped running.
 
-## Canary: gradual exposure, gradual confidence
+The costs:
 
-Canary releases route a small percentage of real traffic to the new version while the rest continues to the stable one, then ramp that percentage up as confidence builds, typically gated by error rate and latency metrics rather than a fixed timer:
+- During every release you're running two full production-sized environments, roughly doubling compute spend for that window.
+- Anything with state gets harder. Database migrations in particular must work with **both** versions until the switch-over is finished.
+
+## Canary: a little traffic first, then more
+
+A canary release sends a **small slice of real traffic** to the new version while everyone else stays on the stable one. Then it increases that slice as confidence grows, usually gated on error rates and latency rather than a fixed timer. The name comes from the canaries miners took underground as an early warning.
 
 ```yaml
 apiVersion: argoproj.io/v1alpha1
@@ -135,23 +140,34 @@ spec:
       stableService: api-stable
 ```
 
-Argo Rollouts (or similar controllers for other platforms) can wire this to automated analysis: querying Prometheus for the canary's error rate at each step and aborting the rollout automatically if it exceeds a threshold, without a human needing to watch a dashboard in real time.
+Argo Rollouts, or similar controllers on other platforms, can automate the checking. At each step it queries Prometheus for the canary's error rate and aborts the rollout automatically if it crosses a threshold, so nobody has to stare at a dashboard.
 
-The trade-off is exposure time and complexity: a bad canary still affects some percentage of real users during the ramp-up window, and rollback isn't instantaneous. It means shifting weight back to zero, which can take a few minutes rather than one atomic switch. Canary also requires request-level routing granularity (a service mesh or ingress controller that supports weighted traffic splitting), which blue-green doesn't need at all.
+The trade-offs:
 
-## When each one actually fits
+- **Some real users are exposed.** A bad canary still affects that slice of users during the ramp-up.
+- **Rollback isn't instant.** It means shifting the weight back to zero, which can take a few minutes rather than one switch.
+- **You need traffic splitting.** It needs request-level weighted routing, from a service mesh or ingress controller, which blue-green doesn't need at all.
 
-Blue-green suits services where a bad deploy is catastrophic and needs to be reversible in seconds (payment processing, authentication) and where the infrastructure cost of running two full environments is acceptable. It's a poor fit for services with expensive-to-duplicate state, like a large stateful cache that would need to be warmed twice.
+## When each one fits
 
-Canary suits high-traffic services where a statistically meaningful signal (error rate, latency percentiles) can be gathered from a small slice of traffic quickly, and where the team has invested in the traffic-splitting and automated-analysis tooling to make the ramp-up actually safer than a straight cutover, not just slower. For a low-traffic internal service, a 10% canary might see so few requests that a genuine regression doesn't show up as statistically significant until it's already at 100% weight, in that case, blue-green's clean binary switch is often the more honest safety mechanism.
+**Blue-green** suits services where a bad deploy is catastrophic and must be reversible in seconds, like payments or login, and where running two full environments is affordable. It's a poor fit for services with expensive-to-copy state, such as a large cache that would have to be warmed twice.
 
-Plenty of mature platforms run both: blue-green for a handful of critical, stateful services, canary for the high-volume stateless ones where gradual exposure actually earns its complexity.
+**Canary** suits high-traffic services, where a small slice of traffic gives you a meaningful signal on error rates and latency quickly, and where the team has built the traffic-splitting and automatic analysis needed to make it genuinely safer, not just slower.
 
-## A worked failure mode
+For a low-traffic internal service, a 10% canary might see so few requests that a real problem doesn't become statistically visible until you're already at 100%. There, blue-green's clean on-or-off switch is often the more honest safety net.
 
-Blue-green cutover switches 100% of traffic to a build that still points at a migrated schema the old binary cannot read. Rollback is instant to green, which then writes a second incompatible row version. A canary of 5% would have shown 500s on the new write path. The opposite failure: a canary that is so small and sticky that only internal IPs hit it, then a 100% push at Friday 6pm. The failure is a rollout strategy without a compatibility window and without a real sample of traffic. Expand/contract schema, watch a golden metric, and cap blast radius.
+Many mature platforms use both: blue-green for a handful of critical, stateful services, and canary for high-volume stateless ones where gradual exposure earns its complexity.
 
-## When this is the wrong tool
+## A real way this goes wrong
 
-Blue-green is the wrong tool if you cannot afford two copies of a stateful set. Canaries are the wrong tool if you have no metrics. Do not canary a one-way data rewrite. A feature flag on a single behavior may beat a fleet strategy. Pick blue-green for binary cutovers you tested; pick canary when you need statistical confidence on heterogeneous traffic.
-If a dry-run in staging with production-like volume does not reproduce the benefit, do not scale the idea on a hope and a dashboard. Ship the smaller version that you can revert in one deploy.
+A blue-green switch sends 100% of traffic to a build, but the database schema has already been migrated in a way the old build can't read. Rollback to the old environment is instant, and it then starts writing a second, incompatible version of rows. A 5% canary would have shown errors on the new write path first.
+
+The opposite mistake: a canary so small and sticky that only internal IP addresses ever reach it, followed by a 100% push at 6 p.m. on a Friday.
+
+The underlying mistake is a rollout strategy with no compatibility window and no real sample of traffic. Use expand-and-contract schema changes, watch one key metric, and cap how many users a mistake can reach.
+
+## When neither is right
+
+Blue-green is wrong if you can't afford two copies of a stateful system. A canary is useless if you have no metrics to judge it by. Don't canary a one-way data rewrite. And sometimes a feature flag on a single behaviour beats any fleet-wide strategy.
+
+Pick blue-green for all-or-nothing switches you've tested; pick canary when you need statistical confidence across varied real traffic. And if a staging dry-run at production-like volume doesn't show the benefit, ship a smaller version you can revert in one deploy.
